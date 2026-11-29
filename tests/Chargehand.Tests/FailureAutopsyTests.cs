@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Driven;
 using Chargehand.Modules.Oversight.Api;
@@ -147,6 +150,60 @@ public sealed class FailureAutopsyTests : IDisposable
 
         Assert.Equal([("verification", 2), ("auth", 1)], top.Select(c => (c.Class, c.Count)));
         Assert.Equal(["b", "c"], top[0].RunIds);
+    }
+
+    // chargehand learn failures
+
+    [Fact]
+    public async Task The_cli_prints_the_top_clusters_table_and_a_bad_flag_is_a_usage_error()
+    {
+        var store = Store;
+        foreach (var (run, cls) in new[] { ("a", "auth"), ("b", "verification"), ("c", "verification") })
+        {
+            await store.AppendAsync(LearningTests.Record(run, outcome: LearningOutcome.Failed), default);
+            await store.AppendAsync(new AutopsyRecord(run, Now, cls), default);
+        }
+        await store.AppendAsync(LearningTests.Record("old", outcome: LearningOutcome.Failed, at: Now.AddDays(-30)), default);
+        await store.AppendAsync(new AutopsyRecord("old", Now, "secret_guard"), default);
+        StringWriter output = new(), error = new();
+
+        Assert.Equal(0, await LearningCli.FailuresAsync(["--since", "7d", "--top", "1"], store, output, error, Now, default));
+
+        Assert.Contains("| verification | 2 | b, c |", output.ToString());
+        Assert.DoesNotContain("auth", output.ToString());
+
+        StringWriter badOut = new(), badErr = new();
+        Assert.Equal(2, await LearningCli.FailuresAsync(["--top", "0"], store, badOut, badErr, Now, default));
+        Assert.Contains("usage: chargehand learn failures", badErr.ToString());
+        Assert.Equal("", badOut.ToString());
+    }
+
+    // GET /v1/learn/failures
+
+    [Fact]
+    public async Task The_server_answers_the_clusters_as_json_filters_by_since_and_top_and_needs_the_key()
+    {
+        var store = Store;
+        await store.AppendAsync(LearningTests.Record("a", outcome: LearningOutcome.Failed, at: DateTimeOffset.UtcNow.AddHours(-1)), default);
+        await store.AppendAsync(new AutopsyRecord("a", Now, "auth"), default);
+        await store.AppendAsync(LearningTests.Record("b", outcome: LearningOutcome.Failed, at: DateTimeOffset.UtcNow.AddDays(-40)), default);
+        await store.AppendAsync(new AutopsyRecord("b", Now, "oom_kill"), default);
+        DrivenRunTests.Rig? rig = null;
+        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply), driven: (root, log) => (rig = new DrivenRunTests.Rig(dir: root, log: log, learning: store)).Run);
+        using var _ = rig;
+
+        var recent = await s.Http.GetFromJsonAsync<JsonElement>("/v1/learn/failures?since=7d&top=1");
+        var cluster = Assert.Single(recent.GetProperty("clusters").EnumerateArray());
+        Assert.Equal(("auth", 1), (cluster.GetProperty("class").GetString(), cluster.GetProperty("count").GetInt32()));
+        Assert.Equal(["a"], cluster.GetProperty("run_ids").EnumerateArray().Select(e => e.GetString()));
+
+        var wide = await s.Http.GetFromJsonAsync<JsonElement>("/v1/learn/failures?since=60d");
+        Assert.Equal(2, wide.GetProperty("clusters").GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Http.GetAsync("/v1/learn/failures?since=soon")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await s.Http.GetAsync("/v1/learn/failures?top=0")).StatusCode);
+        using var anonymous = new HttpClient { BaseAddress = s.BaseAddress };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/learn/failures")).StatusCode);
     }
 
     [Fact]
