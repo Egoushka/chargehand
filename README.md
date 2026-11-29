@@ -67,12 +67,21 @@ supports the claim is planned, not built ([roadmap](ROADMAP.md)).
 
 Ask Claude Code a question about your own repository, with no clone of chargehand.
 
-You need:
+Install the .NET 10 SDK, which provides `dnx`:
 
-- the .NET 10 SDK (`dotnet --version` prints `10.x`), which provides `dnx`;
-- Claude Code 2.1.283 on `PATH` (`claude --version`), signed in (run `claude` once);
-- a token for the workers: `claude setup-token` prints one for your subscription (an `ANTHROPIC_API_KEY` works too and
-  bills per token).
+```bash
+curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
+```
+
+Install Claude Code 2.1.283 — it needs Node 22 or later (Node 18 and 20 fail with `EBADENGINE`) — then sign in
+(run `claude` once), or get a token for the workers with `claude setup-token` (an `ANTHROPIC_API_KEY` works too and
+bills per token):
+
+```bash
+npm install -g @anthropic-ai/claude-code@2.1.283
+```
+
+Then add chargehand as an MCP server:
 
 ```bash
 claude mcp add chargehand -e CLAUDE_CODE_OAUTH_TOKEN=<token> -- dnx Chargehand@0.19.4 --yes -- mcp
@@ -82,27 +91,9 @@ Replace `0.19.4` with the newest version of the [`Chargehand` package](https://w
 nuget.org and pin it: the package changes before 1.0. In a Claude Code session in the repository you want to ask
 about, say: *use chargehand to find where retries are decided, and cite the code.* The answer lists claims, each
 with its file and lines. Other editors and agents (Cursor, VS Code, Codex, Gemini CLI and more) are in
-[Connect your editor or agent](docs/guide/clients.md).
-
-**From a clone,** to ask one question about chargehand itself without MCP: it needs the .NET 10 SDK, git and the same
-Claude Code, signed in. With no profile, the workers use the CLI's own login and default model.
-
-```bash
-git clone https://github.com/Egoushka/chargehand.git && cd chargehand
-cat > request.json <<EOF
-{
-  "contract_version": "request/v1",
-  "text": "Where does a split node decide whether to fork the first node's session? Cite the code.",
-  "context": { "interactive": false, "preset": "default",
-               "repository": { "path": "$PWD", "commit": "$(git rev-parse HEAD)" } }
-}
-EOF
-dotnet run --project src/Chargehand.Cli -- run < request.json
-```
-
-It prints `result/v1` on stdout: claims with citations, open questions, a confidence and the cost. The
-[quickstart guide](docs/guide/quickstart.md) explains every field, OpenCode instead of Claude Code, and what to do
-when a run fails.
+[Connect your editor or agent](docs/guide/clients.md). To ask one question about chargehand itself from a clone,
+without MCP, see the [quickstart guide](docs/guide/quickstart.md), which also covers OpenCode instead of Claude Code
+and what to do when a run fails.
 
 ## How it works
 
@@ -128,7 +119,6 @@ before a pull request opens. [ARCHITECTURE.md](ARCHITECTURE.md) maps the code.
 | Cost of a split against one plain session | 1.53× ($0.00754 vs $0.00492 a run) for a blind score of 0.967 vs 0.950 | [phase 4](docs/benchmarks.md) |
 | Deliberate prompt regressions Prompt CI blocked | 1 of 2, and only after the score added completeness | [Prompt CI](docs/benchmarks.md) |
 | Quality benchmark on public repositories | 13 tasks over 4 pinned repositories; no real run yet | [benchmark](docs/guide/benchmark.md) |
-| Users | 1, me | counted |
 
 ## Lessons
 
