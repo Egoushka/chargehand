@@ -54,6 +54,8 @@ const string Usage = """
                                    how their pull requests ended (reads learning.jsonl next to the run log; the server writes it)
       learn publish [--out <file>] the unattended merge rate: { merged, batches, asOf } over every driven task, for an external status page
                                    (not bench publish's replay-benchmark rate); prints to stdout, or writes --out
+      learn fixes                  proposals written once a human fix of the same category recurred (issue #987), for a person to act on
+                                   (reads proposals.jsonl next to the batch state; HumanEditTracker writes it)
       cost [--json]                dollars per merged pull request per repository and preset over 7 and 30 days, and the spend that left
                                    nothing (run log joined to the outcomes the server recorded in learning.jsonl)
       watch <run-id> [--url <server>]
@@ -294,6 +296,8 @@ var (root, runLogPath) = InstallPaths.Resolve(profile.RunLog, Directory.GetCurre
 var runLog = new JsonlRunLog(runLogPath);
 // What finished driven tasks taught (ADR 0045): the server appends to it, `learn report` reads it.
 var learning = new Chargehand.Modules.Oversight.Api.JsonlLearningStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "learning.jsonl"));
+// Human-fix proposals (issue #987): HumanEditTracker writes here, next to the batch state the server keeps; `learn fixes` reads it back for a person.
+var proposals = new Chargehand.Modules.Oversight.Api.JsonlProposalSink(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "batches", "proposals.jsonl"));
 // One pool for memory and services (ADR 0034). Connections open on first use, so a command that uses neither never connects; disposed when the process ends.
 await using var mcpPool = new McpConnectionPool(profile.McpServers ?? new Dictionary<string, McpServerSettings>(), profile.Secret);
 var services = new ServiceResolver(mcpPool);
@@ -321,6 +325,8 @@ switch (argv)
         return await Chargehand.Modules.Oversight.Api.LearningCli.ReplayAsync(replayOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["learn", "report", .. var learnOptions]:
         return await Chargehand.Modules.Oversight.Api.LearningCli.RunAsync(learnOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
+    case ["learn", "fixes", .. var fixesOptions]:
+        return await Chargehand.Modules.Oversight.Api.LearningCli.FixesAsync(fixesOptions, proposals, Console.Out, Console.Error, ct);
     case ["learn", "publish", .. var publishOptions]:
         return await Chargehand.Modules.Oversight.Api.UnattendedMergeRate.RunAsync(publishOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["cost", .. var costOptions]:
