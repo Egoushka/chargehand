@@ -26,8 +26,8 @@ internal static partial class FanoutApplier
 {
     public const int MinParts = 2;
 
-    /// <summary>The batch's task ceiling (request/v1, <c>PlanApplier.MaxTasks</c>): parts plus the join count against it.</summary>
-    public const int MaxBatchTasks = 20;
+    /// <summary>The batch's task ceiling (request/v1): parts plus the join count against it, same cap as the real planner's.</summary>
+    public const int MaxBatchTasks = Chargehand.Modules.Batches.Api.PlanApplier.MaxTasks;
 
     private static readonly IReadOnlyDictionary<string, decimal> DefaultSizeCaps = new Dictionary<string, decimal> { ["S"] = 2m, ["M"] = 6m, ["L"] = 18m };
 
