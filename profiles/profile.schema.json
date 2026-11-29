@@ -301,6 +301,7 @@
       "description": "Driven writing sessions (ADR 0039): each task runs in its own container and ends in a draft pull request. Off unless enabled.",
       "properties": {
         "enabled": { "type": "boolean", "description": "Default false." },
+        "blind_tests": { "type": "boolean", "description": "docs/specs/2026-11-11-blind-tests.md: lets a batch opt in with driven.blind_tests on the request. Default false." },
         "max_parallel": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Tasks running at once in one batch. Default 2. How many really run is governed by admission (memory, pressure, load) and the rate-limit pause." },
         "max_parallel_total": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Tasks running at once across batches. Default 4. The runner's --max-containers must allow them." },
         "max_session_calls": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Research and review runs that sessions may have executing at once, across all sessions. Default 2; with more sessions than this, a session's call waits for a slot." },

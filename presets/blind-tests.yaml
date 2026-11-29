@@ -1,0 +1,37 @@
+# blind-tests (docs/specs/2026-11-11-blind-tests.md): the sibling session that writes acceptance tests from the issue alone, isolated from the
+# implementer's task. Same shape as presets/driven.yaml, with its own smaller max_usd: the blind task does less (tests only, no implementation).
+schema: preset/v1
+name: blind-tests
+version: 0.1.0
+allowed_actions: [answer, ask, deny]
+node_kinds:
+  session:
+    model: provider/worker-model
+    opencode_agent: build
+    permissions:
+      - { action: "*", resource: "*", effect: allow }
+      - { action: edit, resource: "*", effect: deny }
+      - { action: shell, resource: "*", effect: deny }
+      - { action: webfetch, resource: "*", effect: deny }
+      - { action: external_directory, resource: "*", effect: deny }
+      - { action: subagent, resource: "*", effect: deny }
+      - { action: read, resource: "*.env", effect: deny }
+      - { action: read, resource: "*.env.*", effect: deny }
+      - { action: read, resource: "*.env.example", effect: allow }
+      - { action: read, resource: "*.env.enc", effect: allow }   # SOPS ciphertext: GitOps repos track it
+      - { action: read, resource: "*.env.test.*", effect: allow }   # test sources named after what they test (options.env.test.js) are code
+      - { action: read, resource: "*.env.spec.*", effect: allow }
+      - { action: read, resource: "*.env.*.local", effect: deny }   # .env.test.local and the like hold real values
+      - { action: question, resource: "*", effect: deny }
+    budget: { max_input_tokens: 2000000, max_usd: 1.00 }
+driven:
+  max_minutes: 45
+  no_progress_minutes: 10
+  max_turns: 80
+  max_tokens: 2000000
+  memory_mb: 4096
+  cpus: 2
+  pids: 512
+  allow: [api.anthropic.com, registry.npmjs.org, api.nuget.org, pypi.org, files.pythonhosted.org]
+critic: { enabled: false }
+approval: {}

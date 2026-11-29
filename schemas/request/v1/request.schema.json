@@ -92,7 +92,8 @@
         "draft_pr": { "const": true, "description": "Always true: pull requests are opened as drafts and never merged." },
         "bench": { "type": "boolean", "description": "The batch is a benchmark run (ADR 0052). Its tasks' learning records are tagged bench and left out of budgets, learn reports, the console and the pull request read-back unless asked for. Default false." },
         "arm": { "type": "string", "enum": ["chargehand", "bare"], "description": "The benchmark's arm (ADR 0080). bare runs each task as one plain headless agent session on the checkout and pushes the branch it leaves: no plan, governor, checks, check retries, handover notes, verification or pull request. Needs bench: true. Default chargehand." },
-        "plan": { "type": "boolean", "description": "Run the planning step before the batch (ADR 0049): one cheap read-only run sizes tasks that have no size, splits a large task into an ordered chain and assigns shared numbers. true forces it, false skips it; left out, the profile's driven.planning.enabled decides. A task's own size and depends_on always win. The plan is the batch result's plan artifact." }
+        "plan": { "type": "boolean", "description": "Run the planning step before the batch (ADR 0049): one cheap read-only run sizes tasks that have no size, splits a large task into an ordered chain and assigns shared numbers. true forces it, false skips it; left out, the profile's driven.planning.enabled decides. A task's own size and depends_on always win. The plan is the batch result's plan artifact." },
+        "blind_tests": { "type": "boolean", "description": "docs/specs/2026-11-11-blind-tests.md: opt the batch into a sibling task per task, `<id>.blind`, that writes acceptance tests from the issue alone, run on presets/blind-tests.yaml with no depends_on. Default false." }
       }
     },
     "caller_blocks": {

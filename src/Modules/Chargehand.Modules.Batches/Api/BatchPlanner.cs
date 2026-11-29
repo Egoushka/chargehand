@@ -88,20 +88,24 @@ public static partial class PlanApplier
 
     private static readonly string[] Sizes = ["S", "M", "L"];
 
-    public static (IReadOnlyList<ResolvedTask> Tasks, BatchPlan Plan) Apply(IReadOnlyList<ResolvedTask> tasks, PlanProposal proposal, string source)
+    /// <param name="blindTests">docs/specs/2026-11-11-blind-tests.md: the batch's own <c>driven.blind_tests</c>. true: every task gets a sibling <c>&lt;id&gt;.blind</c> task with no <c>depends_on</c>,
+    /// sharing the batch's repository and base commit (<see cref="RequestContext.Repository"/>, set once for the whole request).</param>
+    public static (IReadOnlyList<ResolvedTask> Tasks, BatchPlan Plan) Apply(IReadOnlyList<ResolvedTask> tasks, PlanProposal proposal, string source, bool blindTests = false)
     {
-        var batch = new Applying(tasks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal), tasks.Count);
+        var batch = new Applying(tasks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal), tasks.Count, blindTests);
         foreach (var task in tasks)
             ApplyTo(task, proposal.Tasks.FirstOrDefault(p => p.Id == task.Id), batch);
         return (batch.Result, new BatchPlan(source, proposal.RunId, "applied", null, proposal.Checked, proposal.Note, batch.Entries, batch.Dropped));
     }
 
-    /// <summary>The batch as the plan is applied to it, task by task: the ids taken, the task count so far and the numbers given.</summary>
-    private sealed class Applying(HashSet<string> ids, int total)
+    /// <summary>The batch as the plan is applied to it, task by task: the ids taken, the task count so far, the numbers given and whether it opted into blind tasks.</summary>
+    private sealed class Applying(HashSet<string> ids, int total, bool blindTests = false)
     {
         public HashSet<string> Ids { get; } = ids;
 
         public int Total { get; set; } = total;
+
+        public bool BlindTests { get; } = blindTests;
 
         public List<ResolvedTask> Result { get; } = [];
 
@@ -130,9 +134,21 @@ public static partial class PlanApplier
             var goal = AppendNumbers(task.Goal, numbers.GetValueOrDefault(1));
             batch.Result.Add(task with { Goal = goal, Size = size, SizeFrom = sizeFrom == "plan" ? "plan" : null });
             batch.Entries.Add(new PlanEntry(task.Id, size, sizeFrom, task.DependsOn ?? [], null, numbers.GetValueOrDefault(1), kept));
+            if (batch.BlindTests)
+                AddBlindSibling(task, batch);
             return;
         }
         Chain(task, parts!, numbers, batch);
+    }
+
+    /// <summary>docs/specs/2026-11-11-blind-tests.md point 1: the sibling task <c>&lt;id&gt;.blind</c>, with no <c>depends_on</c> (so it never starts from the implementer's branch). Its goal, isolation
+    /// and handover are a later issue; here it only exists so the batch runs it.</summary>
+    private static void AddBlindSibling(ResolvedTask task, Applying batch)
+    {
+        var id = $"{task.Id}.blind";
+        batch.Ids.Add(id);
+        batch.Result.Add(new ResolvedTask(id, null, task.Goal));
+        batch.Entries.Add(new PlanEntry(id, null, null, []));
     }
 
     private static string? Kept(ResolvedTask task, ProposedTask? proposed, string? planSize, IReadOnlyList<ProposedPart>? parts, Applying batch)

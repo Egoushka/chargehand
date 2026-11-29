@@ -272,8 +272,10 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
 /// <param name="ImageVariants">ADR 0058: for an image of <c>Images</c> (which <c>Services.Images</c> draws from), the image to use on a runner of another platform.</param>
 /// <param name="Environment">ADR 0078: <c>image</c> (the default, also when unset): the toolchains are the session image's. <c>mise</c>: the first of <c>Images</c> is the mise base image; an install helper installs what the repository
 /// pins into a per-repository home volume before each session, <c>Services.Caches</c> and <c>Services.Images</c> are ignored, and the repository's CI verifies (the driver runs the declared check before the push).</param>
+/// <param name="BlindTests">docs/specs/2026-11-11-blind-tests.md: lets a batch opt in with the request's own <c>driven.blind_tests</c>. Default false.</param>
 public sealed partial record DrivenSettings(
     bool Enabled = false,
+    bool BlindTests = false,
     int MaxParallel = 2,
     int MaxParallelTotal = 4,
     IReadOnlyList<string>? Images = null,

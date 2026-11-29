@@ -68,7 +68,7 @@ public sealed partial class BatchLifecycle
             return (tasks, PlanApplier.Skipped(source, "this server has no planner", null, tasks));
         try
         {
-            return PlanApplier.Apply(tasks, await planner.ProposeAsync(new PlanInput(request, tasks, runId), ct), source);
+            return PlanApplier.Apply(tasks, await planner.ProposeAsync(new PlanInput(request, tasks, runId), ct), source, request.Driven?.BlindTests ?? false);
         }
         catch (Exception e) when (e is PlanException or ChargehandException or HttpRequestException or IOException)
         {

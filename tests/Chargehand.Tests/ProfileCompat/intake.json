@@ -30,6 +30,7 @@
   "driven": {
     "names_runners": false,
     "enabled": true,
+    "blind_tests": false,
     "max_parallel": 2,
     "max_parallel_total": 4,
     "images": null,

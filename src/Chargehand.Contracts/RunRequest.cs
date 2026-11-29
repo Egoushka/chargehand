@@ -59,6 +59,10 @@ public sealed record RequestDriven(
     /// <summary>The batch runs the benchmark's control arm: a plain agent session per task.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsBare => Arm == BareArm;
+
+    /// <summary>docs/specs/2026-11-11-blind-tests.md: opts the batch into a sibling <c>&lt;id&gt;.blind</c> task per task, run on <c>presets/blind-tests.yaml</c>. Null or false: no blind tasks, as before.
+    /// A separate property, not a constructor parameter, so the published record's constructor shape stays unchanged (the public API is additive-only).</summary>
+    public bool? BlindTests { get; init; }
 }
 
 /// <param name="MaxTurns">Replaces the preset's <c>max_turns</c> for this task's sessions; null: the preset's.</param>
