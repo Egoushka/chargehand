@@ -64,3 +64,9 @@ Option 3.
 - Required status checks: `ci-gate` + `prompt-ci` become `fast-tier` + `prompt-ci`. `prompt-ci` still posts its own status.
 - `dotnet format` is its own `format` job, in `ci-gate`'s `needs`, so it runs beside build and test.
 - `sonar.yml` is deleted: its 100 recorded runs all skipped the analysis step; nothing was ever sent to SonarQube.
+
+## Amendment 2026-11-29
+
+- The push-to-main run skips a push that changes only the prose files `changes` already treats as docs (`paths-ignore` on
+  `push` only; a pull request still uses `changes`), and a newer push to main cancels the run in flight: the newest
+  commit is the one that must be green, and a 24-minute build per merge queued up in bursts.

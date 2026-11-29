@@ -2,19 +2,22 @@ name: ci
 
 # Owner pull requests run no job here: the `fast-tier` status that `ws ship` posts after the local fast tier is their gate
 # (ADR 0033, amendment 2026-11-25). Fork and bot pull requests (Dependabot, release-please) run everything, and the last
-# job posts `fast-tier` for the bot ones. The full suite runs once, on push to main, after the merge.
+# job posts `fast-tier` for the bot ones. The full suite runs on push to main, after the merge: a push that changes only the
+# prose files below runs nothing, and a newer push to main supersedes a run still in flight (the build job takes about 24
+# minutes, so a burst of merges used to queue one full run each; the newest commit is the one that must be green).
 on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore: [README.md, ROADMAP.md, CONTRIBUTING.md, "docs/**/*.md"]
 
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes the run in flight; main keeps every run.
+# A newer push to a pull request or to main supersedes the run in flight.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   # ADR 0033: a pull request that touches only prose skips the build jobs. Nothing else reads these files: tests read
