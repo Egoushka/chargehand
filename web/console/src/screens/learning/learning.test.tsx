@@ -45,6 +45,7 @@ const group = (over: Partial<LearnGroup> = {}): LearnGroup => ({
   checkpointed_completed_rate: null,
   prs: { total: 0, merged_unchanged: 0, merged_edited: 0, merged: 0, closed: 0, open: 0 },
   merged_unchanged_rate: null,
+  spend_by_pr_outcome: [],
   ...over,
 });
 

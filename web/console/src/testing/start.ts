@@ -78,6 +78,7 @@ const group = (
     open: tasks - Math.round(tasks * 0.5),
   },
   merged_unchanged_rate: 0.5,
+  spend_by_pr_outcome: [],
 });
 
 /**

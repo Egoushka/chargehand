@@ -30,6 +30,7 @@ const group = (repository: string, merged: number, resolved: number): LearnGroup
     open: 0,
   },
   merged_unchanged_rate: resolved === 0 ? null : merged / resolved,
+  spend_by_pr_outcome: [],
 });
 
 const earned: AutonomyEntry = {

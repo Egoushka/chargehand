@@ -131,7 +131,13 @@ const prCounts = (rs: Rec[]): PrCounts => {
   };
 };
 
-const PR_OUTCOME_ORDER: PrOutcome[] = ['merged_unchanged', 'merged_edited', 'merged', 'closed', 'open'];
+const PR_OUTCOME_ORDER: PrOutcome[] = [
+  'merged_unchanged',
+  'merged_edited',
+  'merged',
+  'closed',
+  'open',
+];
 
 /** Spend split by what became of the pull request, summed the way LearningReport.Group does. */
 const prOutcomeSpend = (rs: Rec[]): LearnPrOutcomeSpend[] =>
