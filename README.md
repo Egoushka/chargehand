@@ -71,6 +71,7 @@ Install the .NET 10 SDK, which provides `dnx`:
 
 ```bash
 curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
+export PATH="$HOME/.dotnet:$PATH"
 ```
 
 Install Claude Code 2.1.283 — it needs Node 22 or later (Node 18 and 20 fail with `EBADENGINE`) — then sign in
