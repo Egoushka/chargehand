@@ -34,7 +34,7 @@ public static class SweepSchedule
 
     private static IEnumerable<DateTimeOffset> Slots(SweepSettings s, TimeZoneInfo zone, DateOnly first, int days)
     {
-        var times = s.Times.Select(t => TimeOnly.ParseExact(t, "HH:mm", CultureInfo.InvariantCulture)).Distinct().Order().ToList();
+        var times = s.AllTimes.Select(t => TimeOnly.ParseExact(t, "HH:mm", CultureInfo.InvariantCulture)).Distinct().Order().ToList();
         var allowed = s.RunDays.ToHashSet();
         for (var i = 0; i < days; i++)
         {
