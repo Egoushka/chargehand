@@ -688,6 +688,49 @@ public class LearningTests
         Assert.Contains("12 tasks since", text);
     }
 
+    // Issue #991: spend joined to what became of the pull request.
+
+    [Fact]
+    public void A_groups_spend_is_split_by_pull_request_outcome()
+    {
+        var m = LearningReport.Build(Synthetic(), Now.AddDays(-30)).Groups.Single(g => g is { Repository: "o/r", SizeClass: "M" });
+
+        // Pull requests 1 (usd 1) merged unchanged, 2 and 3 (usd 2, 3) merged edited, 4 (usd 4) closed, 5 (usd 5) still open; 6-10 have no pull request at all.
+        Assert.Equal(
+        [
+            new PrOutcomeSpend(PrOutcomes.MergedUnchanged, 1, 1, 1m, 1m),
+            new PrOutcomeSpend(PrOutcomes.MergedEdited, 2, 2, 2m, 3m),
+            new PrOutcomeSpend(PrOutcomes.Merged, 0, 0, null, null),
+            new PrOutcomeSpend(PrOutcomes.Closed, 1, 1, 4m, 4m),
+            new PrOutcomeSpend(PrOutcomes.Open, 1, 1, 5m, 5m),
+        ], m.SpendByPrOutcome);
+    }
+
+    [Fact]
+    public void A_group_with_no_pull_request_has_a_zero_task_entry_for_every_outcome()
+    {
+        var s = LearningReport.Build(Synthetic(), Now.AddDays(-30)).Groups.Single(g => g.SizeClass == "S");
+
+        Assert.Equal(
+            new[] { PrOutcomes.MergedUnchanged, PrOutcomes.MergedEdited, PrOutcomes.Merged, PrOutcomes.Closed, PrOutcomes.Open }.Select(o => new PrOutcomeSpend(o, 0, 0, null, null)),
+            s.SpendByPrOutcome);
+    }
+
+    [Fact]
+    public void The_text_report_has_a_section_of_spend_by_pull_request_outcome()
+    {
+        var text = LearningReport.Render(LearningReport.Build(Synthetic(), Now.AddDays(-30)));
+
+        Assert.Contains("| repository | size | pr outcome | tasks | spend median | spend p80 |", text);
+        Assert.Contains("| o/r | M | merged_unchanged | 1 | 1.00 | 1.00 |", text);
+        Assert.Contains("| o/r | M | merged_edited | 2 | 2.00 | 3.00 |", text);
+        Assert.Contains("| o/r | M | closed | 1 | 4.00 | 4.00 |", text);
+        Assert.Contains("| o/r | M | open | 1 | 5.00 | 5.00 |", text);
+        // No pull requests at all in the S group, and no merged (unedited by a fix) pull request in M: neither has a row.
+        Assert.DoesNotContain("| o/r | S | ", text[(text.IndexOf("pr outcome", StringComparison.Ordinal))..]);
+        Assert.DoesNotContain("| o/r | M | merged |", text);
+    }
+
     [Theory]
     [InlineData("30d", 30)]
     [InlineData("1d", 1)]

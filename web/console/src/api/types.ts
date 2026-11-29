@@ -231,6 +231,15 @@ export interface LearnPrCounts {
   open: number;
 }
 
+/** Spend of a group's pull requests of one outcome (`merged_unchanged`, `merged_edited`, `merged`, `closed`, `open`): median/p80 over the ones with a known spend (issue #991). */
+export interface LearnPrOutcomeSpend {
+  outcome: string;
+  tasks: number;
+  spend_known: number;
+  median_usd: number | null;
+  p80_usd: number | null;
+}
+
 /**
  * GET /v1/learn: one row per repository and size class. Spend is the dollar equivalent of the tokens, over the `spend_known`
  * tasks that could be priced (nearest-rank percentiles); a rate is a share of `tasks`, or null when its denominator is none.
@@ -254,6 +263,8 @@ export interface LearnGroup {
   checkpointed_completed_rate: number | null;
   prs: LearnPrCounts;
   merged_unchanged_rate: number | null;
+  /** Spend split by what became of the pull request, one entry per outcome; an outcome with no pull request of it still appears, with zero tasks. */
+  spend_by_pr_outcome: LearnPrOutcomeSpend[];
 }
 
 /** What a repository has earned (ADR 0097), whatever `since` says. */

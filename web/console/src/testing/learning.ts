@@ -14,7 +14,7 @@ import type {
   SeriesPoint,
 } from '../api/analytics';
 import type { BatchBody, BatchTaskBody, BudgetSourceBody } from '../api/batch';
-import type { LearnGroup, LearnReport, RunSummary } from '../api/types';
+import type { LearnGroup, LearnPrOutcomeSpend, LearnReport, RunSummary } from '../api/types';
 import { percentile } from '../charts/stats';
 import * as fx from './fixtures';
 
@@ -130,6 +130,22 @@ const prCounts = (rs: Rec[]): PrCounts => {
     open: count('open'),
   };
 };
+
+const PR_OUTCOME_ORDER: PrOutcome[] = ['merged_unchanged', 'merged_edited', 'merged', 'closed', 'open'];
+
+/** Spend split by what became of the pull request, summed the way LearningReport.Group does. */
+const prOutcomeSpend = (rs: Rec[]): LearnPrOutcomeSpend[] =>
+  PR_OUTCOME_ORDER.map((outcome) => {
+    const ofOutcome = rs.filter((r) => r.pr === outcome);
+    const spends = ofOutcome.flatMap((r) => (r.usd == null ? [] : [r.usd]));
+    return {
+      outcome,
+      tasks: ofOutcome.length,
+      spend_known: spends.length,
+      median_usd: percentile(spends, 50),
+      p80_usd: percentile(spends, 80),
+    };
+  });
 
 const sumOf = (rs: Rec[], pick: (r: Rec) => number) => rs.reduce((s, r) => s + pick(r), 0);
 
@@ -294,6 +310,7 @@ export function learnReport(since: string | undefined, now = Date.now()): LearnR
         checkpointed_completed_rate: rate(cpDone, cp.length),
         prs,
         merged_unchanged_rate: rate(prs.merged_unchanged, resolved),
+        spend_by_pr_outcome: prOutcomeSpend(rs),
       });
     }
   }

@@ -7,13 +7,22 @@ namespace Chargehand.Modules.Oversight.Api;
 /// <summary>Pull requests of a group by what became of them. <c>Open</c> includes those whose outcome was never read.</summary>
 public sealed record PrCounts(int Total, int MergedUnchanged, int MergedEdited, int Merged, int Closed, int Open);
 
+/// <summary>Spend of a group's pull requests of one <see cref="PrOutcomes"/> value: the figure that joins <see cref="PrCounts"/> to spend, so a group can say whether the pull requests
+/// merged unchanged cost less than the ones edited, closed or still open (issue #991).</summary>
+/// <param name="SpendKnown">Of <paramref name="Tasks"/>, the ones with a known spend.</param>
+/// <param name="MedianUsd">Nearest-rank median of those; null when none is known.</param>
+/// <param name="P80Usd">The 80th percentile of the same.</param>
+public sealed record PrOutcomeSpend(string Outcome, int Tasks, int SpendKnown, decimal? MedianUsd, decimal? P80Usd);
+
 /// <param name="SpendMedianUsd">Nearest-rank median of the tasks whose spend is known; null when none is.</param>
 /// <param name="SpendP80Usd">The 80th percentile of the same.</param>
 /// <param name="Checkpointed">Tasks with at least one checkpoint decision, acted on or only logged.</param>
 /// <param name="CheckpointedCompleted">Of those, the ones that completed: in <c>observe</c> mode a stop the task did not need, in <c>enforce</c> mode a task that finished after its continuation. The false-stop proxy ADR 0045 asks for.</param>
 /// <param name="MergedUnchangedRate">Of the pull requests that were merged or closed, the share merged with the head chargehand left; null when none is resolved.</param>
+/// <param name="SpendByPrOutcome">Spend split by what became of the pull request (<see cref="PrOutcomes"/>), one entry per value, in <see cref="PrCounts"/>'s order; a value with no pull request of it still appears, with zero tasks.</param>
 public sealed record LearningGroup(string Repository, string SizeClass, int Tasks, int SpendKnown, decimal? SpendMedianUsd, decimal? SpendP80Usd, int Completed, int Partial,
-    double CompletionRate, double PartialRate, int Checkpointed, double CheckpointRate, int CheckpointedCompleted, double? CheckpointedCompletedRate, PrCounts Prs, double? MergedUnchangedRate);
+    double CompletionRate, double PartialRate, int Checkpointed, double CheckpointRate, int CheckpointedCompleted, double? CheckpointedCompletedRate, PrCounts Prs, double? MergedUnchangedRate,
+    IReadOnlyList<PrOutcomeSpend> SpendByPrOutcome);
 
 /// <param name="Since">Only tasks that ended at or after this; null: all.</param>
 /// <param name="BudgetRefusals">Tasks a gateway's budget refusal ended and merged pull requests per repository over 7 and 30 days before now, whatever <paramref name="Since"/> says
@@ -25,6 +34,8 @@ public sealed record LearningSummary(DateTimeOffset? Since, int Tasks, IReadOnly
 public static partial class LearningReport
 {
     private static readonly string[] SizeOrder = ["S", "M", "L"];
+
+    private static readonly string[] PrOutcomeOrder = [PrOutcomes.MergedUnchanged, PrOutcomes.MergedEdited, PrOutcomes.Merged, PrOutcomes.Closed, PrOutcomes.Open];
 
     public static LearningSummary Build(IReadOnlyList<LearningEntry> entries, DateTimeOffset? since = null)
     {
@@ -48,9 +59,15 @@ public static partial class LearningReport
             withPr.Count(e => e.PrOutcome?.Outcome == PrOutcomes.Merged), withPr.Count(e => e.PrOutcome?.Outcome == PrOutcomes.Closed),
             withPr.Count(e => e.PrOutcome is null || e.PrOutcome.Outcome == PrOutcomes.Open));
         var resolved = prs.MergedUnchanged + prs.MergedEdited + prs.Merged + prs.Closed;
+        var spendByOutcome = PrOutcomeOrder.Select(outcome =>
+        {
+            var ofOutcome = withPr.Where(e => (e.PrOutcome?.Outcome ?? PrOutcomes.Open) == outcome).ToList();
+            var outcomeSpends = ofOutcome.Select(e => e.Record.Spend.UsdEstimate).OfType<decimal>().ToList();
+            return new PrOutcomeSpend(outcome, ofOutcome.Count, outcomeSpends.Count, LearningStats.Percentile(outcomeSpends, 50), LearningStats.Percentile(outcomeSpends, 80));
+        }).ToList();
         return new LearningGroup(repository, size, entries.Count, spends.Count, LearningStats.Percentile(spends, 50), LearningStats.Percentile(spends, 80), completed, partial,
             Rate(completed, entries.Count)!.Value, Rate(partial, entries.Count)!.Value, checkpointed.Count, Rate(checkpointed.Count, entries.Count)!.Value, checkpointedCompleted,
-            Rate(checkpointedCompleted, checkpointed.Count), prs, Rate(prs.MergedUnchanged, resolved));
+            Rate(checkpointedCompleted, checkpointed.Count), prs, Rate(prs.MergedUnchanged, resolved), spendByOutcome);
     }
 
     private static double? Rate(int part, int whole) => whole == 0 ? null : Math.Round((double)part / whole, 3);
@@ -69,6 +86,12 @@ public static partial class LearningReport
         sb.AppendLine("Spend is the dollar equivalent of the session's tokens (nearest-rank percentiles, tasks with a known spend). "
             + "Checkpointed: tasks with a checkpoint decision, acted on or only logged; completed after checkpoint: the share of those that still completed, ADR 0045's false-stop proxy. "
             + "Pull requests merged unchanged: of those merged or closed, the share merged with the head chargehand left; open ones are not counted.");
+        sb.AppendLine().AppendLine("| repository | size | pr outcome | tasks | spend median | spend p80 |").AppendLine("|---|---|---|---|---|---|");
+        foreach (var g in summary.Groups)
+            foreach (var o in g.SpendByPrOutcome.Where(o => o.Tasks > 0))
+                sb.AppendLine(CultureInfo.InvariantCulture, $"| {g.Repository} | {g.SizeClass} | {o.Outcome} | {o.Tasks} | {Usd(o.MedianUsd)} | {Usd(o.P80Usd)} |");
+        sb.AppendLine().AppendLine("Spend by pull request outcome: the same nearest-rank percentiles as above, split by what became of the pull request (issue #991). "
+            + "A repository and size class with no pull request of an outcome has no row for it.");
         return sb.ToString();
     }
 
