@@ -278,6 +278,39 @@ describe('lessons', () => {
     );
   });
 
+  it('notice when pull requests merged unchanged cost a different amount than ones merged after edits (#991)', () => {
+    const cheaperUnchanged = group({
+      spend_known: 30,
+      spend_by_pr_outcome: [
+        { outcome: 'merged_unchanged', tasks: 4, spend_known: 4, median_usd: 1, p80_usd: 1.5 },
+        { outcome: 'merged_edited', tasks: 4, spend_known: 4, median_usd: 3, p80_usd: 4 },
+        { outcome: 'merged', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+        { outcome: 'closed', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+        { outcome: 'open', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+      ],
+    });
+    const [lesson] = lessons([cheaperUnchanged], DEFAULT_RULE);
+    expect(lesson?.id.split(':')[0]).toBe('pr-outcome-spend');
+    expect(lesson?.text).toBe(
+      'In acme/ledger, size M, pull requests merged unchanged cost less than the ones merged after edits.',
+    );
+    expect(lesson?.evidence).toBe(
+      'Median spend: merged unchanged ≈ $1.00 (4 priced), merged after edits ≈ $3.00 (4 priced).',
+    );
+
+    const tooFewPriced = group({
+      spend_known: 30,
+      spend_by_pr_outcome: [
+        { outcome: 'merged_unchanged', tasks: 1, spend_known: 1, median_usd: 1, p80_usd: 1 },
+        { outcome: 'merged_edited', tasks: 1, spend_known: 1, median_usd: 3, p80_usd: 3 },
+        { outcome: 'merged', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+        { outcome: 'closed', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+        { outcome: 'open', tasks: 0, spend_known: 0, median_usd: null, p80_usd: null },
+      ],
+    });
+    expect(lessons([tooFewPriced], DEFAULT_RULE)).toEqual([]);
+  });
+
   it('say how many groups have too short a history for a budget of their own', () => {
     const [thin] = lessons(
       [group({ spend_known: 3 }), group({ size_class: 'L', spend_known: 25 })],

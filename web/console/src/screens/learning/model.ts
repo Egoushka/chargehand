@@ -202,8 +202,9 @@ export const MAX_PER_KIND = 2;
 
 /**
  * The server stores no lessons. These are what a reader would notice in the table, said once with the counts they stand on:
- * a size class that rarely completes, checkpoints that were wrong, pull requests people rewrite, histories too short for a
- * budget. Each is a rule on `GET /v1/learn` and nothing else, so it can be checked against the table above it.
+ * a size class that rarely completes, checkpoints that were wrong, pull requests people rewrite, pull requests that cost
+ * more or less depending on what became of them (issue #991), histories too short for a budget. Each is a rule on
+ * `GET /v1/learn` and nothing else, so it can be checked against the table above it.
  */
 export function lessons(groups: readonly LearnGroup[], rule: HistoryRule): Lesson[] {
   const out: Lesson[] = [];
@@ -243,6 +244,31 @@ export function lessons(groups: readonly LearnGroup[], rule: HistoryRule): Lesso
         source: `${src} · prs, merged_unchanged_rate`,
       });
     }
+    const unchangedSpend = g.spend_by_pr_outcome.find((o) => o.outcome === 'merged_unchanged');
+    const editedSpend = g.spend_by_pr_outcome.find((o) => o.outcome === 'merged_edited');
+    if (
+      unchangedSpend &&
+      editedSpend &&
+      unchangedSpend.spend_known >= 3 &&
+      editedSpend.spend_known >= 3 &&
+      unchangedSpend.median_usd != null &&
+      editedSpend.median_usd != null &&
+      editedSpend.median_usd > 0 &&
+      (unchangedSpend.median_usd / editedSpend.median_usd <= 0.67 ||
+        unchangedSpend.median_usd / editedSpend.median_usd >= 1.5)
+    ) {
+      const cheaper = unchangedSpend.median_usd < editedSpend.median_usd ? 'unchanged' : 'edited';
+      out.push({
+        id: `pr-outcome-spend:${where}`,
+        text: `In ${where}, pull requests merged ${cheaper} cost ${cheaper === 'unchanged' ? 'less' : 'more'} than the ones merged after edits.`,
+        evidence: `Median spend: merged unchanged ${formatUsd(unchangedSpend.median_usd, true)} (${formatCount(unchangedSpend.spend_known)} priced), merged after edits ${formatUsd(editedSpend.median_usd, true)} (${formatCount(editedSpend.spend_known)} priced).`,
+        act:
+          cheaper === 'unchanged'
+            ? 'A pull request that needs edits after chargehand costs more: read the edits to see what drives the difference.'
+            : 'Pull requests merged unchanged cost more than edited ones here: check whether "unchanged" tasks are a larger or different kind of work.',
+        source: `${src} · spend_by_pr_outcome`,
+      });
+    }
   }
   const thin = groups.filter((g) => g.spend_known < rule.minTasks);
   if (groups.length > 0 && thin.length > 0) {
@@ -257,7 +283,13 @@ export function lessons(groups: readonly LearnGroup[], rule: HistoryRule): Lesso
   return out;
 }
 
-const PRIORITY = ['low-completion', 'edited-merges', 'early-checkpoint', 'thin-history'];
+const PRIORITY = [
+  'low-completion',
+  'edited-merges',
+  'pr-outcome-spend',
+  'early-checkpoint',
+  'thin-history',
+];
 
 /** Lessons in the order worth reading: tasks that fail first, then rewritten pull requests, then checkpoints, then thin history. */
 export function rankLessons(all: readonly Lesson[]): Lesson[] {
