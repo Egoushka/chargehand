@@ -38,6 +38,9 @@ internal sealed class TestServer : IAsyncDisposable
 
     public string WorkerRoot => _root.Path;
 
+    /// <summary>The server's own container, for a test that needs to reach past the routes (a hosted service, for one).</summary>
+    public IServiceProvider Services => _app.Services;
+
     public RunTokenService Tokens => _app.Services.GetRequiredService<RunService>().Tokens;
 
     public RunService Service => _app.Services.GetRequiredService<RunService>();
