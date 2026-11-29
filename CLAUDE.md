@@ -72,3 +72,4 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Never `pkill -f` or `pgrep -f` with a pattern that appears in your own command line; it matches your own shell.
 
 - `.claude/worktrees/agent-*` in a checkout come from Claude Code subagents, not from chargehand, and pile up (about 4 GB/day on nickel). `scripts/sweep-worktrees.sh [--apply] [repo]` removes the clean ones already in origin/main (ancestor or patch-id match); squash-merged ones it keeps, remove those by hand.
+- `prompt-ci` `gate` runs on the self-hosted `chargehand-eval` runner; a runner that is off used to leave the required status pending for up to a day. `gate-watchdog` in `prompt-ci.yml` now fails the status after 30 minutes unqueued and cancels the run: push or relabel to retry once the runner is back.
