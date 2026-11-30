@@ -75,13 +75,17 @@ internal sealed class BoardRig : IDisposable
 
     public double Load { get; set; }
 
+    public HashSet<string> Present { get; } = ["/srv/ws/personal/repo"];
+
+    private bool Exists(string path) => Present.Contains(path);
+
     public BoardIntake Intake { get; private set; }
 
     private string StatePath => Path.Combine(_dir.Path, "intake", "board.json");
 
     public BoardState State => BoardState.Load(StatePath);
 
-    private BoardIntake Build() => new(Settings, Board, Log, Heads, BoardState.Load(StatePath), () => Load, Time, Warnings.Add);
+    private BoardIntake Build() => new(Settings, Board, Log, Heads, BoardState.Load(StatePath), () => Load, Time, Warnings.Add, exists: Exists);
 
     /// <summary>A new process on the same state file.</summary>
     public void Restart() => Intake = Build();
