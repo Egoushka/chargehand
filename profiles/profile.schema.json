@@ -207,7 +207,11 @@
         "models_file": { "type": "string", "minLength": 1, "description": "Path of the mounted, read-only list of free models (TOML), read on every run. Missing or malformed: no free model." },
         "deny_path_segments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "default": ["work", ".devbox"], "description": "A repository whose real path has one of these as a directory name, or that holds a symlink to one, never goes to a free model." },
         "providers": { "type": "array", "items": { "type": "string", "minLength": 1 }, "default": ["opencode"], "description": "The providers the OpenCode server holds; a listed model of another provider is not offered." },
-        "github_token_secret": { "type": "string", "minLength": 1, "description": "The secret item holding a GitHub token for the visibility lookup; none: the lookup is unauthenticated, so a private repository reads as unknown and gets the private tier, which is the safe side." }
+        "github_token_secret": { "type": "string", "minLength": 1, "description": "The secret item holding a GitHub token for the visibility lookup; none: the lookup is unauthenticated, so a private repository reads as unknown and gets the private tier, which is the safe side." },
+        "ledger_file": { "type": "string", "minLength": 1, "description": "File that gets one JSON line per model call, free or paid (docs/adr/0104-drain-free-first.md). Absent: no ledger." },
+        "max_output_tokens": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 }, "propertyNames": { "enum": ["ask", "review", "plan", "mechanical", "critic", "edit"] }, "description": "Output-token cap per task class, asked for in the brief. Absent classes use the built-in starting values." },
+        "cooldown_minutes": { "type": "integer", "minimum": 1, "default": 60, "description": "How long a free model that hit its rate limit is skipped by later runs." },
+        "quality_presets": { "type": "array", "items": { "type": "string", "minLength": 1 }, "default": ["gate", "escalate"], "description": "Presets that go straight to the paid slot, for quality." }
       }
     },
     "public_free": {
