@@ -22,7 +22,13 @@ public class BestOfNTests
             var now = Interlocked.Increment(ref InFlight);
             int seen;
             while ((seen = MaxInFlight) < now && Interlocked.CompareExchange(ref MaxInFlight, now, seen) != seen) { }
-            await Task.Delay(30, ct);
+            // Hold until a second attempt is in flight (or time out), so overlap is observable without a fixed sleep.
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            while (Volatile.Read(ref MaxInFlight) < 2 && started.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                ct.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
             Interlocked.Decrement(ref InFlight);
             return new AttemptResult(model, free, passes(attempt), new TokenCounts(100, 10, 0, 0, 0));
         }
