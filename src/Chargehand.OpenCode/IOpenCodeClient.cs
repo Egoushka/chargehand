@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Chargehand.OpenCode;
 
@@ -58,14 +59,19 @@ public interface IOpenCodeClient
 }
 
 /// <param name="Model">Null: the server's base configuration default (ADR 0026).</param>
+/// <param name="Route">The run's route (#983), sent as the <c>x-route</c> request header, not as a body field; never serialized.
+/// Null: no header is sent.</param>
 public sealed record CreateSessionBody(
     string Agent,
     ModelBody? Model,
     LocationBody Location,
     IReadOnlyList<RuleBody> Permissions,
-    IReadOnlyDictionary<string, string> Metadata);
+    IReadOnlyDictionary<string, string> Metadata,
+    [property: JsonIgnore] string? Route = null);
 
-public sealed record ModelBody(string ProviderID, string Id, string? Variant = null);
+/// <param name="Options">Provider options forwarded to the model call (#983); e.g. <c>{ "service_tier": tier }</c> for the run's
+/// tier. Null or empty: none sent.</param>
+public sealed record ModelBody(string ProviderID, string Id, string? Variant = null, IReadOnlyDictionary<string, object>? Options = null);
 
 public sealed record LocationBody(string Directory);
 

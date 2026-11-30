@@ -52,7 +52,7 @@ public sealed class BoardProducerTests : IDisposable
 
     private BoardProducer Producer() => new(WorkKinds.Parse(Toml), _board, _pool, _night, _time, _ => { });
 
-    private static BoardItem Item(string id, string work, string state = "planned", string repo = "owner/app") => new(id, "Title " + id, "Ask " + id, state, work, repo);
+    private static PlannedBoardItem Item(string id, string work, string state = "planned", string repo = "owner/app") => new(id, "Title " + id, "Ask " + id, state, work, repo);
 
     [Fact]
     public void Parse_reads_the_kinds_shape()
@@ -120,13 +120,13 @@ public sealed class BoardProducerTests : IDisposable
 
     private sealed class FakeBoard : IBoardSource
     {
-        public Dictionary<string, BoardItem[]> Items { get; } = [];
+        public Dictionary<string, PlannedBoardItem[]> Items { get; } = [];
         public List<string> Asked { get; } = [];
 
-        public Task<IReadOnlyList<BoardItem>> ListAsync(string kind, CancellationToken ct)
+        public Task<IReadOnlyList<PlannedBoardItem>> ListAsync(string kind, CancellationToken ct)
         {
             Asked.Add(kind);
-            return Task.FromResult<IReadOnlyList<BoardItem>>(Items.GetValueOrDefault(kind, []));
+            return Task.FromResult<IReadOnlyList<PlannedBoardItem>>(Items.GetValueOrDefault(kind, []));
         }
     }
 
