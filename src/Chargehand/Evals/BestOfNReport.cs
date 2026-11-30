@@ -47,6 +47,7 @@ public sealed record BestOfNReport(string Source, bool Fixture, BestOfNArm BestO
             else
                 unpriced.Add(call.Model);
         }
+        free += rows.Sum(r => r.Ranking?.Evidence.Where(e => e.Kind == "critic").Sum(e => e.Tokens.Input + e.Tokens.Output + e.Tokens.Reasoning + e.Tokens.CacheRead + e.Tokens.CacheWrite) ?? 0);
         var passed = rows.Count(r => r.Passed);
         var rate = rows.Count == 0 ? 0 : (double)passed / rows.Count;
         return new BestOfNArm(rows.Count, passed, rate, usd, free + paid, free, paid, rows.Count(r => r.Escalation is not null),

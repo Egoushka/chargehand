@@ -4,7 +4,7 @@ namespace Chargehand.Evals;
 
 /// <summary>One attempt at an edit task in its own sandbox, after the repo's tests and gate ran on it.</summary>
 /// <param name="Free">The model is on the free private tier: the call costs nothing, its tokens are still counted.</param>
-public sealed record AttemptResult(string Model, bool Free, bool Passed, TokenCounts Tokens, string? Error = null)
+public sealed record AttemptResult(string Model, bool Free, bool Passed, TokenCounts Tokens, string? Error = null, string? Output = null)
 {
     public long TotalTokens => Tokens.Input + Tokens.Output + Tokens.Reasoning + Tokens.CacheRead + Tokens.CacheWrite;
 }
@@ -36,7 +36,7 @@ public sealed record BestOfNOptions(int N, IReadOnlyList<string> FreeModels, IRe
 /// <param name="Arm"><c>best_of_n</c> or <c>single</c> (one run of the paid model, the baseline).</param>
 /// <param name="Winner">Index into <paramref name="Attempts"/> of the passing attempt that was taken (the lowest index), else null.</param>
 /// <param name="Fixture">The row is an example, not a recorded run.</param>
-public sealed record BestOfNRecord(string Arm, string TaskId, int N, IReadOnlyList<AttemptResult> Attempts, int? Winner, AttemptResult? Escalation, bool Fixture = false)
+public sealed record BestOfNRecord(string Arm, string TaskId, int N, IReadOnlyList<AttemptResult> Attempts, int? Winner, AttemptResult? Escalation, bool Fixture = false, RankResult? Ranking = null)
 {
     public const string BestOfNArm = "best_of_n";
     public const string SingleArm = "single";
@@ -55,7 +55,7 @@ public sealed record BestOfNRecord(string Arm, string TaskId, int N, IReadOnlyLi
 /// Best-of-N on free models (docs/specs/2026-11-30-best-of-n.md): N attempts in parallel, each in its own sandbox; the repo's
 /// tests and gate pick the winner; the task goes to the paid model only when none passed. Employer data never reaches it.
 /// </summary>
-public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemptRunner paid)
+public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemptRunner paid, IReadOnlyList<IPairwiseCritic>? critics = null, string consumer = "chargehand-edit")
 {
     public async Task<BestOfNRecord> RunAsync(string taskId, bool employerData, CancellationToken ct)
     {
@@ -64,12 +64,26 @@ public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemp
         options.Validate();
 
         var attempts = await Task.WhenAll(Enumerable.Range(0, options.N).Select(i => Attempt(taskId, i, ct)));
-        var winner = Array.FindIndex(attempts, a => a.Passed);
-        if (winner >= 0)
-            return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, winner, null);
+        var ranking = await Ranker.RankAsync(new RankRequest(new RankTask(taskId, consumer, "edit", taskId),
+            [.. attempts.Select((a, i) => new Candidate(i.ToString(System.Globalization.CultureInfo.InvariantCulture), a.Output ?? ""))],
+            new JudgeConfig([new AttemptTests(attempts)], critics ?? [], AllowedCriticModels: options.PrivateFree)), ct);
+        if (ranking.Ranking[0].Passed)
+            return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, int.Parse(ranking.Ranking[0].Id, System.Globalization.CultureInfo.InvariantCulture), null, Ranking: ranking);
 
         var escalation = await paid.RunAsync(taskId, options.N, options.EscalationModel, ct);
-        return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, null, escalation);
+        return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, null, escalation, Ranking: ranking);
+    }
+
+    /// <summary>The repo's tests and gate already ran inside each attempt; this hands their verdicts to the ranker.</summary>
+    private sealed class AttemptTests(AttemptResult[] attempts) : ITestJudge
+    {
+        public string Name => "repo-tests";
+
+        public Task<TestVerdict> JudgeAsync(RankTask task, Candidate candidate, CancellationToken ct)
+        {
+            var a = attempts[int.Parse(candidate.Id, System.Globalization.CultureInfo.InvariantCulture)];
+            return Task.FromResult(new TestVerdict(a.Passed, a.Passed ? 1 : 0, a.Error ?? (a.Passed ? "tests and gate passed" : "tests or gate failed"), a.Tokens));
+        }
     }
 
     private async Task<AttemptResult> Attempt(string taskId, int index, CancellationToken ct)
