@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.33](https://github.com/Egoushka/chargehand/compare/v0.19.32...v0.19.33) (2026-11-30)
+
+
+### Features
+
+* **automation:** construct the board producer from pool.board, so planned board items reach the pool ([#1107](https://github.com/Egoushka/chargehand/issues/1107)) ([b74dcbc](https://github.com/Egoushka/chargehand/commit/b74dcbc7b13628afa5d8be5ffcf81d71b5621f4b))
+
+
+### Performance Improvements
+
+* **ledger:** read the run log incrementally; hold review starts after a refusal ([#1110](https://github.com/Egoushka/chargehand/issues/1110)) ([117f771](https://github.com/Egoushka/chargehand/commit/117f77124a509b3263e46d7cd94a8919012feb81))
+
 ## [0.19.32](https://github.com/Egoushka/chargehand/compare/v0.19.31...v0.19.32) (2026-11-29)
 
 
