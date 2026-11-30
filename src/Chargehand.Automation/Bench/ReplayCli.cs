@@ -10,9 +10,13 @@ public static class ReplayCli
     public const string Usage = """
         usage: chargehand bench replay import --repo <clone> --url <https upstream> --license <spdx> --out <dir> (--prs <replay-prs.json> | --github <owner/name> [--count <n>]) [--name <set name>]
                chargehand bench replay baseline <dir>/task-set.json --repo <clone> [--only <id,id>] [--max-parallel <n>] [--work <dir>]
+               chargehand bench replay select <candidates.json> [--count <n>] [--seed <n>] [--after <date>] [--out <file>]
+               chargehand bench replay harbor <dir>/task-set.json --out <dir> [--only <id,id>]
           import     reads merged pull requests, rebuilds each one's parent and the test files it merged, and writes task-set.json, replay.json, accept/<id>.sh and oracle/<id>/ to --out
                      (keep --out under the gitignored runs/: the tasks are real work). --github lists the latest merged pull requests with `gh`; --prs reads the same from a file.
                      A pull request that cannot be a task is listed with a named reason and left out
+          select     draws the replay set from candidates (replay-candidates/v1) by stratified draw with a recorded seed: size bands, a cap per repository, repositories, ecosystems and both authors (spec decision 4); prints the counts and what the pool could not meet
+          harbor     writes each task in Harbor's layout (instruction.md, environment/Dockerfile, tests/test.sh) for the cross-check
           baseline   runs every task's acceptance script on its parent (must fail) and on the merged commit (must pass), on this machine, with no model; exit 0 when every task is valid
         """;
 
@@ -24,6 +28,8 @@ public static class ReplayCli
             {
                 ["import", .. var rest] => await ImportAsync(rest, output, error, ct),
                 ["baseline", .. var rest] => await BaselineAsync(rest, output, error, ct),
+                ["select", .. var rest] => Select(rest, output, error),
+                ["harbor", .. var rest] => Harbor(rest, output, error),
                 _ => Fail(error, Usage),
             };
         }
@@ -53,6 +59,36 @@ public static class ReplayCli
         foreach (var problem in problems)
             error.WriteLine($"task set problem: {problem}");
         return problems.Count == 0 ? 0 : 1;
+    }
+
+    private static int Select(IReadOnlyList<string> args, TextWriter output, TextWriter error)
+    {
+        var o = Options(args);
+        if (o.Positional is null) return Fail(error, $"select needs a candidates file.\n{Usage}");
+        var rules = new ReplaySelectionRules(
+            int.Parse(o.Get("count") ?? "20", CultureInfo.InvariantCulture),
+            int.Parse(o.Get("seed") ?? "1", CultureInfo.InvariantCulture),
+            PreferAfter: o.Get("after") is { } d ? DateTimeOffset.Parse(d, CultureInfo.InvariantCulture) : null);
+        var pick = ReplaySelector.Draw(ReplaySelector.ReadCandidates(o.Positional), rules);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{pick.Chosen.Count} chosen (seed {rules.Seed}); bands {string.Join(", ", pick.Bands.Select(b => $"{b.Key} {b.Value}"))}; {pick.Chosen.Select(c => c.Repository).Distinct().Count()} repositories, {pick.Chosen.Select(c => c.Ecosystem).Distinct().Count()} ecosystems; {pick.AfterCutoff} after the cutoff; {pick.DroppedInvalid} dropped for an invalid oracle"));
+        foreach (var p in pick.Problems) error.WriteLine($"selection problem: {p}");
+        if (o.Get("out") is { } outFile)
+            File.WriteAllText(outFile, System.Text.Json.JsonSerializer.Serialize(pick.Chosen.Select(c => c.Id), ReplaySelector.Options));
+        return pick.Problems.Count == 0 ? 0 : 1;
+    }
+
+    private static int Harbor(IReadOnlyList<string> args, TextWriter output, TextWriter error)
+    {
+        var o = Options(args);
+        if (o.Positional is null || o.Missing("out") is { } missing) return Fail(error, $"harbor needs a task-set file and --out.\n{Usage}");
+        var set = TaskSetLoader.Load(o.Positional, out var problems) ?? throw new BenchException(string.Join("; ", problems));
+        var manifest = JsonSerializer.Deserialize<ReplayManifest>(File.ReadAllText(Path.Combine(set.Directory!, ReplayManifest.FileName)), ReplayManifest.Options)
+            ?? throw new BenchException("replay.json is empty");
+        var only = o.Get("only")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var written = ReplayHarbor.Export(set, manifest, set.Directory!, Path.GetFullPath(o["out"]!), only);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{written.Count} tasks written in Harbor's layout to {o["out"]}"));
+        return 0;
     }
 
     private static async Task<int> BaselineAsync(IReadOnlyList<string> args, TextWriter output, TextWriter error, CancellationToken ct)

@@ -140,6 +140,8 @@ public sealed class Orchestrator(
             subscription.Clear();
             route = null;
             string? freeNow = null;
+            FreeOffer? offered = null;
+            var brief = "";
             string? ranModel = null;
             string? ranRuntime = null;
             List<IAsyncDisposable> leases = [];
@@ -171,6 +173,8 @@ public sealed class Orchestrator(
                 if (freeFirst is not null && !pooled)
                 {
                     offer = await freeFirst.OfferAsync(presetName, kind, request.Context.Repository?.Path, request.Context.Repository?.Commit, freeTried, ct);
+                    offered = offer;
+                    brief = freeFirst.Brief(offer.Task);
                     freeNote ??= FreeFirstGate.Describe(offer);
                     if (offer.Models.Count > 0)
                     {
@@ -271,7 +275,7 @@ public sealed class Orchestrator(
                                 [Inline("improved_request", "text/x-diff", detail.GetProperty("diff").GetString()!)]),
                             _ when preset.Approval?.Requires(spec) == true && request.Context.Approved != true => Stop(ResultStatus.NeedsInput,
                                 $"Preset {presetName} asks for approval: risk {Name(spec.Risk)}, estimate up to ${spec.Estimate.UsdHigh}.", ["Resend with context.approved = true to run it."]),
-                            _ => await Execute(request, spec, plan, kindName, kind, workerModel, instructions, chain, callerBlocks, runId, traceId, run, extensions, progress, sandbox, worker, local, ct, budgetIsCap, intakeModelId, subscription),
+                            _ => await Execute(brief.Length == 0 ? request : request with { Text = request.Text + brief }, spec, plan, kindName, kind, workerModel, instructions, chain, callerBlocks, runId, traceId, run, extensions, progress, sandbox, worker, local, ct, budgetIsCap, intakeModelId, subscription),
                         };
                     }
                 }
@@ -292,6 +296,7 @@ public sealed class Orchestrator(
             if (freeFirst is not null && ranModel is not null)
             {
                 attempts.Add(new RunAttempt(ranModel, ranRuntime!, freeNow is not null, FreeFirstGate.Outcome(result), FreeFirstGate.Detail(result)));
+                freeFirst.Record(runId, offered, freeNow is not null, ranModel, freeTried.Count > 0, result);
                 if (freeNow is not null && FreeFirstGate.FallsThrough(result))
                 {
                     // A free attempt wrote nothing (writing nodes are never offered), so the next model runs the same request from the start.

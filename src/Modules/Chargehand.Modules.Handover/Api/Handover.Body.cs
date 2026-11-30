@@ -20,6 +20,7 @@ public sealed partial class Handover
             : string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Verification (chargehand's own run in a fresh container, {VerificationSourceText(verification.Source)}): `{string.Join(' ', verification.Argv)}` exited {verification.ExitCode} in {verification.Duration.TotalSeconds:0}s.\n"));
         text.Append(System.Globalization.CultureInfo.InvariantCulture, $"Changed files: {changed.Count}.\n");
+        text.Append(BlindNote(verification));
         if (droppedJunk is { Count: > 0 })
             text.Append("\nchargehand dropped scratch output from the branch's commits before pushing (issue 914): ").Append(Named([.. droppedJunk])).Append(".\n");
         if (verificationPaths.Count > 0)
