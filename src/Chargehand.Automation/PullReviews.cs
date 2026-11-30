@@ -45,13 +45,18 @@ internal sealed class PullReviews(AutomationGitHub settings, IIntakeHost host, I
     /// included. The request is kept in memory only: a restart before the review starts drops it.</summary>
     public void Request(string repository, int number) => _requested.Add(Asked(repository, number));
 
+    /// <summary>How long no review is tried after the server refused one.</summary>
+    internal static readonly TimeSpan RefusalHold = TimeSpan.FromMinutes(10);
+
+    private DateTimeOffset _refusedUntil;
+
     public bool HasRequests(string repository) => _requested.Any(r => r.StartsWith(repository + "#", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Starts a review for each pull request whose head commit has none (<paramref name="all"/> off: only for the requested ones). No free slot or a busy server leaves the rest for a later poll. A repository the
     /// owner left out of reviews (<paramref name="policy"/>) is skipped, and its pull requests are reviewed once it is put back.</summary>
     public async Task StartAsync(string name, AutomationRepository repository, CheckoutSources checkouts, IBatchStarter starter, IntakeSources policy, bool all, CancellationToken ct)
     {
-        if (!policy.ReviewsOn(name))
+        if (!policy.ReviewsOn(name) || time.GetUtcNow() < _refusedUntil)
             return;
         var pulls = await host.OpenPullsAsync(name, ct);
         // A request for a pull request that is no longer open is dropped.
@@ -128,6 +133,8 @@ internal sealed class PullReviews(AutomationGitHub settings, IIntakeHost host, I
         if (started.RunId is not { } run)
         {
             warn($"intake: {name}#{pull.Number}: the server did not start the review: {started.Refusal}");
+            // A refusal (a spent daily cap, say) holds for every repository: asking again each poll re-listed the pull requests, their comments and diffs and fetched their heads, for the same answer.
+            _refusedUntil = time.GetUtcNow() + RefusalHold;
             return false;
         }
         var now = time.GetUtcNow();
