@@ -5,6 +5,100 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.34](https://github.com/Egoushka/chargehand/compare/v0.19.33...v0.19.34) (2026-11-30)
+
+
+### Features
+
+* **server:** log per-thread and per-process CPU and GC once a minute ([#1112](https://github.com/Egoushka/chargehand/issues/1112)) ([5be904b](https://github.com/Egoushka/chargehand/commit/5be904bd9e6e4536dee93ff50c4ae01e0a0d8402))
+
+## [0.19.33](https://github.com/Egoushka/chargehand/compare/v0.19.32...v0.19.33) (2026-11-30)
+
+
+### Features
+
+* **automation:** construct the board producer from pool.board, so planned board items reach the pool ([#1107](https://github.com/Egoushka/chargehand/issues/1107)) ([b74dcbc](https://github.com/Egoushka/chargehand/commit/b74dcbc7b13628afa5d8be5ffcf81d71b5621f4b))
+
+
+### Performance Improvements
+
+* **ledger:** read the run log incrementally; hold review starts after a refusal ([#1110](https://github.com/Egoushka/chargehand/issues/1110)) ([117f771](https://github.com/Egoushka/chargehand/commit/117f77124a509b3263e46d7cd94a8919012feb81))
+
+## [0.19.32](https://github.com/Egoushka/chargehand/compare/v0.19.31...v0.19.32) (2026-11-29)
+
+
+### Features
+
+* **automation:** board producer turns planned wheelhouse items into pool items (A7) ([#1082](https://github.com/Egoushka/chargehand/issues/1082)) ([d61f338](https://github.com/Egoushka/chargehand/commit/d61f338dd37c66616e6c484d4df514f02215e7d5)), closes [#1080](https://github.com/Egoushka/chargehand/issues/1080)
+
+## [0.19.31](https://github.com/Egoushka/chargehand/compare/v0.19.30...v0.19.31) (2026-11-25)
+
+
+### Features
+
+* **landing:** stage 0 preconditions, results and stateless-token redaction ([#1074](https://github.com/Egoushka/chargehand/issues/1074)) ([7df182c](https://github.com/Egoushka/chargehand/commit/7df182c1a2aec3b667f8293fc35fed6678d8f931)), closes [#1071](https://github.com/Egoushka/chargehand/issues/1071)
+
+
+### Bug Fixes
+
+* **free-first:** a free usage limit is a rate limit, and a failed attempt records its error ([#1073](https://github.com/Egoushka/chargehand/issues/1073)) ([5b2f88d](https://github.com/Egoushka/chargehand/commit/5b2f88da42c9f1a326183236bd9808aaba24dd39))
+
+## [0.19.30](https://github.com/Egoushka/chargehand/compare/v0.19.29...v0.19.30) (2026-11-25)
+
+
+### Features
+
+* **accounts:** third_party model accounts need a dollar cap and a repository list clear of work ([#1063](https://github.com/Egoushka/chargehand/issues/1063)) ([ed799d6](https://github.com/Egoushka/chargehand/commit/ed799d6be735408f45620553a1c691969b010755))
+* **free-first:** runs try the free models of their task class, then the paid slot ([#1072](https://github.com/Egoushka/chargehand/issues/1072)) ([07fca3a](https://github.com/Egoushka/chargehand/commit/07fca3ac478729a85a073ad496b2be936bbc8dda))
+
+
+### Bug Fixes
+
+* **handover:** drop gitlinks from hand-overs and the stop snapshot ([#1049](https://github.com/Egoushka/chargehand/issues/1049)) ([83783d5](https://github.com/Egoushka/chargehand/commit/83783d5e5e4523ceaaf2500937e5bb011a43a53f))
+* **pool:** count a lost run as a breaker failure ([#1047](https://github.com/Egoushka/chargehand/issues/1047)) ([adb40e1](https://github.com/Egoushka/chargehand/commit/adb40e1d92856b32848d60c152a8899e22205e4a))
+
+
+### Performance Improvements
+
+* **pool:** index items on (repository, issue) ([#1048](https://github.com/Egoushka/chargehand/issues/1048)) ([90bb935](https://github.com/Egoushka/chargehand/commit/90bb93511d8d04915b863d418de61b1b41b2a222))
+
+## [0.19.29](https://github.com/Egoushka/chargehand/compare/v0.19.28...v0.19.29) (2026-11-16)
+
+
+### Features
+
+* **intake:** quiet review mode, a clean review clears a merge without a comment ([#975](https://github.com/Egoushka/chargehand/issues/975)) ([389c9da](https://github.com/Egoushka/chargehand/commit/389c9da7c9704f7ccf75eb93b23a3d95827d3e98))
+
+## [0.19.28](https://github.com/Egoushka/chargehand/compare/v0.19.27...v0.19.28) (2026-11-16)
+
+
+### Bug Fixes
+
+* **sweep:** ship the split preset's prompt block ([#972](https://github.com/Egoushka/chargehand/issues/972)) ([3aca067](https://github.com/Egoushka/chargehand/commit/3aca067eaed98d85b25c5b78876e14c4655c420a))
+
+## [0.19.27](https://github.com/Egoushka/chargehand/compare/v0.19.26...v0.19.27) (2026-11-16)
+
+
+### Bug Fixes
+
+* **sweep:** split an epic from the managed clone when the checkout is read-only ([#970](https://github.com/Egoushka/chargehand/issues/970)) ([128f87d](https://github.com/Egoushka/chargehand/commit/128f87d43bdc762d6932cc2ae3c0aa6613008bc4))
+
+## [0.19.26](https://github.com/Egoushka/chargehand/compare/v0.19.25...v0.19.26) (2026-11-15)
+
+
+### Features
+
+* **accounts:** forecast subscription rate-limit windows ([#928](https://github.com/Egoushka/chargehand/issues/928)) ([31bea02](https://github.com/Egoushka/chargehand/commit/31bea02faface87c12beec1d3beccd8852b8f223))
+* **intake:** ask subgate before a start and queue it on a hold ([#964](https://github.com/Egoushka/chargehand/issues/964)) ([1cbe472](https://github.com/Egoushka/chargehand/commit/1cbe472986dc2cd6cc9e8d2b559504575c20f124))
+* **learning:** failure autopsy into the learning log ([#929](https://github.com/Egoushka/chargehand/issues/929)) ([d67fe38](https://github.com/Egoushka/chargehand/commit/d67fe38863274c4866ab124e510318106c985e2f))
+* **oversight:** signals engine, plain-English watchers judged by a cheap model under a daily cap ([#966](https://github.com/Egoushka/chargehand/issues/966)) ([fc68c68](https://github.com/Egoushka/chargehand/commit/fc68c6880bdc4e62f0b437b1feea9d157522aba0))
+* **sweep:** chargehand finds, sorts, does, reviews and merges issues on its own ([#949](https://github.com/Egoushka/chargehand/issues/949)) ([550fe9c](https://github.com/Egoushka/chargehand/commit/550fe9c2a41ada93d66dd1aec4bce228d23e2e0e))
+
+
+### Bug Fixes
+
+* **economics:** CanRoute honours weekly-cap pacing ([#941](https://github.com/Egoushka/chargehand/issues/941)) ([71ca3f8](https://github.com/Egoushka/chargehand/commit/71ca3f80afdd2c3ffcd1b116dae4295eb24fb3ff))
+
 ## [0.19.25](https://github.com/Egoushka/chargehand/compare/v0.19.24...v0.19.25) (2026-11-14)
 
 

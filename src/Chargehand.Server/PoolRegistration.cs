@@ -1,3 +1,4 @@
+using Chargehand.Automation;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Pool.Api;
@@ -15,16 +16,22 @@ internal static class PoolRegistration
         var path = pool.Database ?? throw new InvalidOperationException("http.pool needs a database path (pool.db beside the run log)");
         Action<string> write = line => System.Console.Error.WriteLine("chargehand serve: " + line);
         services.AddSingleton(_ => SqlitePoolStore.Open(path));
+        services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
-            sp.GetRequiredService<TaskPool>, pool, write));
+            sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>()));
         services.AddSingleton(sp =>
         {
             var runs = sp.GetRequiredService<RunService>();
             var dismissals = settings.InboxDismissalsPath is { } file ? new InboxDismissals(file) : null;
             var context = new ConsoleContext(settings, runs, log, driven, new SecretPresence(settings.SecretPresent), dismissals);
             var decisions = new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, pool.MaxOpenDecisions);
-            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
+            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
         });
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write));
+        if (pool.Board is { } board)
+            services.AddHostedService(sp => new BoardProducerService(
+                new BoardProducer(WorkKinds.Parse(File.ReadAllText(board.KindsFile!)), new WhBoardSource(board.Wh!, board.KindsFile!), sp.GetRequiredService<TaskPool>(),
+                    new HourNightWindow(board.NightStartHourUtc, board.NightEndHourUtc), settings.Clock ?? TimeProvider.System, write),
+                TimeSpan.FromSeconds(board.EverySeconds), write));
     }
 }

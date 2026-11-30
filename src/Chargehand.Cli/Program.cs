@@ -121,6 +121,8 @@ const string Usage = """
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 var argv = args.ToList();
+// What the issue sweep shares with intake (its GitHub host, heads and state), set by GitHubIntake below; the server composes the sweep from it.
+Chargehand.Automation.SweepParts? sweepParts = null;
 var profilePath = Environment.GetEnvironmentVariable("CHARGEHAND_PROFILE") ?? "profiles/local.json";
 if (argv.Count >= 2 && argv[0] == "--profile")
 {
@@ -576,21 +578,59 @@ Chargehand.Modules.Forge.Api.IIntegrationHost? IntegrationHost(Chargehand.Config
         new Chargehand.Modules.Forge.Api.GitHubInstallationTokens(api, appId, installationId, () => profile.Secret(privateKeySecret), TimeProvider.System));
 }
 
+// Board intake (ADR 0102): null unless the profile has automation.board. The intake key is read from its file at each call; its state sits next to the run log.
+Chargehand.Automation.BoardIntake? BoardIntake()
+{
+    if (profile.Automation?.Board is not { Url: { } url, KeyFile: { } keyFile } board)
+        return null;
+    var api = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/') + "/") };
+    var state = Chargehand.Automation.BoardState.Load(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake", "board.json"));
+    return new Chargehand.Automation.BoardIntake(board, new Chargehand.Automation.BoardHost(api, () => File.ReadAllText(keyFile)), runLog,
+        new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, ManagedClones()), state, clones: ManagedClones());
+}
+
 // GitHub intake (ADR 0051): null unless the profile has automation.github. It reads and comments as the integrator's GitHub App; its state sits next to the run log.
-Chargehand.Automation.GitHubIntake? GitHubIntake(Chargehand.Driven.DrivenRun? drivenRun)
+Chargehand.Automation.GitHubIntake? GitHubIntake(Chargehand.Driven.DrivenRun? drivenRun, IWorkerRuntime sortingRuntime)
 {
     if (profile.Automation?.Github is not { } github || profile.Driven is not { Integrator: { AppId: { } appId, PrivateKeySecret: { } privateKeySecret, InstallationId: var installationId } } driven)
+    {
+        if (profile.Driven?.Integrator is { } noIntake)
+            foreach (var gap in Chargehand.Automation.GitHubIntake.MergeChainGaps(profile.Automation?.Github, noIntake, null))
+                Console.Error.WriteLine($"chargehand: warning: {gap}");
         return null;
+    }
     var api = new HttpClient { BaseAddress = GitHubApiRoot(driven) };
     var tokens = new Chargehand.Modules.Forge.Api.GitHubInstallationTokens(api, appId, installationId, () => profile.Secret(privateKeySecret), TimeProvider.System);
     var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake");
     var state = Chargehand.Automation.IntakeState.Load(Path.Combine(directory, "github.json"));
     // The App's repositories (discover) and those whose checkout cannot be written are cloned under worker_root and fetched with the App's token, on this host only.
     var clones = new Chargehand.Automation.ManagedClones(profile.ClonesRoot, tokens.GetAsync);
-    return new Chargehand.Automation.GitHubIntake(github, new Chargehand.Automation.GitHubIntakeHost(api, tokens), runLog, new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, clones), state,
-        integrator: new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), sources: Chargehand.Automation.IntakeSources.Load(Path.Combine(directory, "sources.json")), clones: clones,
+    // An issue the sweep queued in the task pool is not started again by its label; the pool's file is the one the server opens (WAL), and none without http.pool.
+    var poolFile = profile.Http?.Pool is { } poolSettings ? poolSettings.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") : null;
+    var poolStore = poolFile is null ? null : Chargehand.Modules.Pool.Api.SqlitePoolStore.Open(poolFile);
+    // The App's own pull requests are reviewed too, and a clean review of one is what lets the integrator enable auto-merge.
+    github = github with { AppLogin = github.AppLogin ?? (driven.Integrator.AppSlug is { Length: > 0 } slug ? $"{slug}[bot]" : null) };
+    var sourcesFile = Chargehand.Automation.IntakeSources.Load(Path.Combine(directory, "sources.json"));
+    foreach (var gap in Chargehand.Automation.GitHubIntake.MergeChainGaps(github, driven.Integrator, sourcesFile))
+        Console.Error.WriteLine($"chargehand: warning: {gap}");
+    var approver = new Chargehand.Modules.Handover.Api.Integrator(new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), new Chargehand.Modules.Forge.Api.GitHubIntegrationHost(api, tokens), driven.Integrator.CiFix, forge: driven.Forge);
+    // The owner's subscription_hold_percent from the console reaches the next batch's gateway without a restart.
+    if (drivenRun is not null)
+        drivenRun.HoldPercentOverride = () => sourcesFile.Sweep.HoldPercent;
+    if (profile.Automation?.Sweep is { Enabled: true } && poolStore is null)
+        Console.Error.WriteLine("chargehand: warning: automation.sweep needs http.pool (the sweep queues ready issues there); the sweep is off");
+    var intakeHost = new Chargehand.Automation.GitHubIntakeHost(api, tokens);
+    var intakeHeads = new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, clones);
+    var trusted = new HashSet<string>(github.AllowedAuthors ?? [], StringComparer.OrdinalIgnoreCase);
+    if (github.AppLogin is { Length: > 0 } appLogin)
+        trusted.Add(appLogin);
+    sweepParts = new Chargehand.Automation.SweepParts(intakeHost, intakeHeads, state, github.Repositories ?? new Dictionary<string, Chargehand.Modules.Intake.Api.AutomationRepository>(), trusted,
+        new Chargehand.Automation.ModelSweepSorter(sortingRuntime, Orchestrator.ParseModel(profile.IntakeModel)), profile.Automation?.Sweep ?? new Chargehand.Modules.Intake.Api.SweepSettings(), directory);
+    return new Chargehand.Automation.GitHubIntake(github, intakeHost, runLog, intakeHeads, state,
+        integrator: new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), sources: sourcesFile, clones: clones,
         subscriptionResetsAt: now => drivenRun?.RateLimitPauses(now) is { Count: > 0 } pauses ? pauses.Max(p => p.ResetsAt) : null,
         poolsRoomAt: drivenRun is null ? null : (path, ct) => drivenRun.PoolsRoomAtAsync(Chargehand.Automation.GitHubIntake.Preset, path, ct),
+        pooled: poolStore is null ? null : poolStore.HasOpenItemAsync, approver: approver,
         subgateHoldUntil: github.Subgate is { } subgate ? SubgateHold(subgate) : null);
 }
 
@@ -753,6 +793,27 @@ PublicFreeGate? PublicFree(IWorkerRuntime runtime)
     });
 }
 
+/// <summary>Free models first (ADR 0103): the OpenCode server of the profile's <c>opencode</c> block as the runtime of free attempts, whatever the server runtime is. A server that cannot be reached
+/// turns the feature off for this process with a warning, so every run uses its own model.</summary>
+async Task<FreeFirstGate?> FreeFirst(IWorkerRuntime paid)
+{
+    if (profile.FreeFirst is not { } settings || profile.Opencode is not { } oc)
+        return null;
+    try
+    {
+        IWorkerRuntime free = paid is OpenCodeWorkerRuntime
+            ? paid
+            : await OpenCodeWorkerRuntime.ConnectAsync(new OpenCodeClient(new HttpClient { BaseAddress = new Uri(oc.Url) }, profile.Secret(oc.PasswordSecret)), oc.Version, ct);
+        var token = settings.GithubTokenSecret is { } item ? profile.Secret(item) : null;
+        return new FreeFirstGate(profile, settings, new GitHubRepositoryVisibility(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }, token), free, message => Console.Error.WriteLine($"chargehand: {message}"));
+    }
+    catch (Exception e) when (e is ChargehandException or HttpRequestException or InvalidOperationException)
+    {
+        Console.Error.WriteLine($"chargehand: free_first is off: the OpenCode server is not usable ({e.Message})");
+        return null;
+    }
+}
+
 async Task<int> Serve()
 {
     if (profile.Http is not { } http)
@@ -780,7 +841,7 @@ async Task<int> Serve()
     using var peerClones = PeerClones();
     var events = EventLog(http.Events);
     var orchestrator = new Orchestrator(profile, runtime, runtimeVersion, root, runLog, await PromptVersions(), Memory(), services, enhancer: Enhancer(), runtimeFor: runtimeFor,
-        publicFree: PublicFree(runtime), reuseReviews: true, peerClones: peerClones, events: events?.Log);
+        publicFree: PublicFree(runtime), reuseReviews: true, peerClones: peerClones, events: events?.Log, freeFirst: await FreeFirst(runtime));
     var drivenRun = DrivenRunFor(orchestrator);
     var app = ChargehandServer.Create(new ServerSettings(http.Port, profile.Secret(http.ApiKeySecret), Path.Combine(root, "presets"),
         http.Listen, http.AllowedHosts, http.MaxConcurrentRuns, profile.Driven?.MaxSessionCalls ?? 2,
@@ -790,7 +851,7 @@ async Task<int> Serve()
         Conversations: http.Conversations, ConversationsDirectory: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "conversations"),
         ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events), Signals: SignalWatcherFor(http.Events, events, orchestrator),
         Pool: http.Pool is { } pool ? pool with { Database = pool.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") } : null),
-        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun), Schedules(drivenRun), PhoneAnswers());
+        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts, BoardIntake());
     await app.StartAsync(ct);
     Console.Error.WriteLine($"chargehand serve: {string.Join(", ", app.Urls)} (/v1/runs, MCP /v1/mcp{(http.Ui ? ", console /console/" : "")})");
     await app.WaitForShutdownAsync(ct);

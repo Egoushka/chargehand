@@ -121,11 +121,16 @@
       "breaker_cooldown_minutes": 120,
       "priority_labels": null,
       "harvest": null,
-      "subgate": null
+      "review_block_confidence": 0.8,
+      "app_login": null,
+      "subgate": null,
+      "review_comments": true
     },
     "schedules": null,
     "account": null,
-    "notify": null
+    "notify": null,
+    "sweep": null,
+    "board": null
   },
   "preset_services": null,
   "delivery": null,
@@ -137,6 +142,7 @@
   "pools": null,
   "nuget_trusted_signers": null,
   "public_files": null,
+  "free_first": null,
   "roots": [
     "/var/tmp/chargehand/work"
   ],

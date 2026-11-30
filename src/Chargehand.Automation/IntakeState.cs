@@ -21,7 +21,8 @@ public sealed record IntakeTask(string Repository, int Issue, string BatchRunId,
     bool Harvested = false);
 
 /// <summary>A review of a pull request's head commit that is running, or finished and not yet commented (ADR 0051). The run is a plain read-only run, not a driven batch.</summary>
-public sealed record PullReview(string Repository, int Pull, string Sha, string RunId, DateTimeOffset Started);
+/// <param name="Truncated">The diff was cut at <see cref="PullReviews.MaxDiff"/>: the review read only its start, so it never clears a merge.</param>
+public sealed record PullReview(string Repository, int Pull, string Sha, string RunId, DateTimeOffset Started, bool Truncated = false);
 
 /// <summary>A comment on a chargehand pull request that waits for a review round (ADR 0051): read once, kept here until a round takes it or the pull request makes it moot.</summary>
 /// <param name="Id"><c>r&lt;id&gt;</c> for an inline review comment, <c>c&lt;id&gt;</c> for a conversation comment: two id spaces, one list.</param>
@@ -96,6 +97,9 @@ public sealed class IntakeState
     /// <summary>Head commits already given a review, as <c>owner/repo#12@sha</c>; it only grows, so a commit is reviewed once.</summary>
     public HashSet<string> Reviewed { get; init; } = [];
 
+    /// <summary>Head commits a quiet review (<c>review_comments</c> off) found clean, as <c>owner/repo#12@sha</c>: the merge gate reads them where it would read the clean comment. Only grows.</summary>
+    public HashSet<string> Cleared { get; init; } = [];
+
     /// <summary>Repositories whose trigger label intake has made sure of (created when it was missing), so each is checked once.</summary>
     public HashSet<string> Labeled { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -142,6 +146,7 @@ public sealed class IntakeState
             Waiting = state.Waiting ?? [],
             Triggers = state.Triggers ?? [],
             Reviewed = state.Reviewed ?? [],
+            Cleared = state.Cleared ?? [],
             Reviews = state.Reviews ?? [],
             Labeled = new HashSet<string>(state.Labeled ?? [], StringComparer.OrdinalIgnoreCase),
         };

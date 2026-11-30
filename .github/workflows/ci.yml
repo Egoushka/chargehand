@@ -1,17 +1,22 @@
 name: ci
 
+# Every pull request runs the jobs here, and the last one posts `fast-tier` for a same-repository pull request (ADR 0033,
+# amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). The full suite runs on push to main, after the merge: a push that changes only the
+# prose files below runs nothing, and a newer push to main supersedes a run still in flight (the build job takes about 24
+# minutes, so a burst of merges used to queue one full run each; the newest commit is the one that must be green).
 on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore: [README.md, ROADMAP.md, CONTRIBUTING.md, "docs/**/*.md"]
 
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes the run in flight; main keeps every run.
+# A newer push to a pull request or to main supersedes the run in flight.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   # ADR 0033: a pull request that touches only prose skips the build jobs. Nothing else reads these files: tests read
@@ -44,6 +49,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +69,6 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet restore
-      - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
       # Specs/2026-11-11-claim-drift-watch.md: what the guide pages cite (<!-- cites: ... -->) still exists. Notify-only: runs on main and on code pull requests.
@@ -71,6 +76,22 @@ jobs:
         run: dotnet run --no-build -c Release --project src/Chargehand.Cli -- claims check --root .
       - name: The current version has a changelog section
         run: scripts/release-notes.sh "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)" > /dev/null
+
+  # Format runs beside build and test instead of ahead of them: about two minutes off the longest path.
+  format:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes --no-restore
 
   # ADR 0056: the operator console (web/console) is checked, tested and built apart from dotnet. The smoke test drives the built
   # app in Chromium with the API mocked in the browser, under the same Content-Security-Policy the server sends: no server, no network.
@@ -215,11 +236,20 @@ jobs:
   # merges without the build jobs, and a job renamed or added here needs no change to the ruleset.
   ci-gate:
     if: always()
-    needs: [changes, build, web, package, aot, plugin, compose, secrets, commits, dependencies]
+    needs: [changes, build, format, web, package, aot, plugin, compose, secrets, commits, dependencies]
     runs-on: ubuntu-latest
+    permissions:
+      statuses: write
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+      # Green here is the pull request's fast-tier, whoever opened it (ADR 0033, amendment 2026-11-30). A fork's token cannot write statuses.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=fast-tier -f description="ci-gate green on a bot pull request" > /dev/null
