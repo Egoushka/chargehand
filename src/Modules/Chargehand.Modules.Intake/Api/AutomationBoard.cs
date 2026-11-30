@@ -18,7 +18,7 @@ namespace Chargehand.Modules.Intake.Api;
 /// <param name="MaxStartsPerHour">Board starts in the last hour at which new starts wait (default 30, 0 turns it off): a brake on a loop, not a budget.</param>
 /// <param name="MaxLoadPerCpu">The one-minute load average per CPU above which no new item is claimed (default 0.7, 0 turns it off): the host is shared with CI.</param>
 public sealed record AutomationBoard(string? Url = null, string? KeyFile = null, string? WorkspaceRoot = null, IReadOnlyList<string>? Roots = null, int PollSeconds = 120, string BudgetClass = "M",
-    long MaxTokensTotal = 2_000_000, decimal MaxUsdTotal = 5m, int MaxConcurrent = 2, int MaxStartsPerHour = 30, double MaxLoadPerCpu = 0.7)
+    long MaxTokensTotal = 2_000_000, decimal MaxUsdTotal = 5m, int MaxConcurrent = 2, int MaxStartsPerHour = 30, double MaxLoadPerCpu = 0.7, IReadOnlyDictionary<string, string>? Repositories = null)
 {
     public IReadOnlyList<string> AllowedRoots => Roots is { Count: > 0 } ? Roots : ["personal"];
 
@@ -48,6 +48,9 @@ public sealed record AutomationBoard(string? Url = null, string? KeyFile = null,
 
     private IEnumerable<string> LimitProblems()
     {
+        foreach (var (name, path) in Repositories ?? new Dictionary<string, string>())
+            if (string.IsNullOrWhiteSpace(name) || name.Contains('/') || !Path.IsPathRooted(path))
+                yield return $"repositories entry '{name}' must map one repository name to an absolute path";
         if (PollSeconds is < AutomationGitHub.MinPollSeconds or > 3600) yield return $"poll_seconds must be {AutomationGitHub.MinPollSeconds} to 3600";
         if (BudgetClass is not ("S" or "M" or "L")) yield return "budget_class must be S, M or L";
         if (MaxTokensTotal < 1) yield return "max_tokens_total must be above 0";

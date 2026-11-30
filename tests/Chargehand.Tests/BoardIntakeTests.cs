@@ -43,6 +43,21 @@ public class BoardIntakeTests
     }
 
     [Fact]
+    public async Task The_checkout_is_the_mapped_one_else_the_nested_one_else_the_flat_one_and_an_absent_one_is_skipped()
+    {
+        using var rig = new BoardRig(BoardRig.Defaults() with { Repositories = new Dictionary<string, string> { ["orchestrator"] = "/srv/repos/chargehand" } });
+        rig.Present.UnionWith(["/srv/repos/chargehand", "/srv/ws/flat"]);
+        rig.Item("b-map", paths: ["personal/orchestrator/**"], updated: 1);
+        rig.Item("b-flat", paths: ["personal/flat/**"], updated: 2);
+        rig.Item("b-gone", paths: ["personal/gone/**"], updated: 3);
+        for (var i = 0; i < 3; i++)
+            await rig.Poll();
+
+        Assert.Equal(["b-map", "b-flat"], rig.Board.Claims);
+        Assert.Equal(["/srv/repos/chargehand", "/srv/ws/flat"], rig.Starter.Started.Select(r => r.Context.Repository!.Path));
+    }
+
+    [Fact]
     public async Task Planned_items_are_read_as_well_and_one_item_is_taken_per_poll()
     {
         using var rig = new BoardRig();

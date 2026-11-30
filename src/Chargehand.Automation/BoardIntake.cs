@@ -13,7 +13,7 @@ namespace Chargehand.Automation;
 /// and, on a finished pull request, moves to <c>review</c>. A failed or lost batch leaves the item <c>active</c> with the reason posted, because the intake key can move an item to review only. A claimed
 /// item whose batch did not start is started again at the next poll. What it acted on is saved in <see cref="BoardState"/> before the post about it.</summary>
 public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunLog log, IRepositoryHeads heads, BoardState state, Func<double>? load = null, TimeProvider? clock = null,
-    Action<string>? warn = null, ManagedClones? clones = null)
+    Action<string>? warn = null, ManagedClones? clones = null, Func<string, bool>? exists = null)
 {
     private const int MaxDetail = 600;
 
@@ -21,6 +21,8 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
     private readonly Action<string> _warn = warn ?? Warned;
     private readonly Func<double> _load = load ?? LoadPerCpu;
     private readonly CheckoutSources _checkouts = new(heads, clones, "board intake", warn ?? Warned, warn ?? Warned);
+
+    private readonly Func<string, bool> _exists = exists ?? Directory.Exists;
 
     private static string[] TriggerStates => ["planned", "inbox"];
 
@@ -115,7 +117,8 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
         }
     }
 
-    /// <summary>The checkout path of the item's first path <c>&lt;root&gt;/&lt;repo&gt;/...</c>, when the root is allowed.</summary>
+    /// <summary>The checkout of the first path <c>&lt;root&gt;/&lt;repo&gt;/...</c> whose root is allowed and whose checkout exists: the profile's <c>repositories</c> entry for the repo, else
+    /// <c>&lt;workspace_root&gt;/&lt;root&gt;/&lt;repo&gt;</c>, else <c>&lt;workspace_root&gt;/&lt;repo&gt;</c>.</summary>
     private string? Repository(BoardItem item)
     {
         if (settings.WorkspaceRoot is not { } root)
@@ -123,8 +126,15 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
         foreach (var path in item.Paths)
         {
             var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 2 && settings.AllowedRoots.Contains(parts[0], StringComparer.Ordinal) && parts[1] is not ("." or "..") && !parts[1].Contains('*', StringComparison.Ordinal))
-                return Path.Combine(root, parts[0], parts[1]);
+            if (parts.Length < 2 || !settings.AllowedRoots.Contains(parts[0], StringComparer.Ordinal) || parts[1] is "." or ".." || parts[1].Contains('*', StringComparison.Ordinal))
+                continue;
+            var candidates = new List<string>();
+            if (settings.Repositories is { } map && map.TryGetValue(parts[1], out var mapped))
+                candidates.Add(mapped);
+            candidates.Add(Path.Combine(root, parts[0], parts[1]));
+            candidates.Add(Path.Combine(root, parts[1]));
+            if (candidates.FirstOrDefault(_exists) is { } found)
+                return found;
         }
         return null;
     }
