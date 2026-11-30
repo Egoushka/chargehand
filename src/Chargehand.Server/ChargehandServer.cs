@@ -120,6 +120,7 @@ public static partial class ChargehandServer
             .WithTools(settings.Pool is null ? [] : [EnqueueTool.Create()]);
 
         // Before the listener opens: interrupted batches are taken up and leftovers swept, so no new batch can be mistaken for one.
+        builder.Services.AddHostedService(_ => new CpuSampler(line => Console.Error.WriteLine($"chargehand serve: {line}")));
         builder.Services.AddHostedService(sp => new BatchResumer(sp.GetRequiredService<RunService>(), log));
         builder.Services.AddHostedService(sp => new CredentialProbe(sp.GetRequiredService<RunService>(),
             (actor, ct) => orchestrator.ProbeAsync(CredentialProbe.Timeout, ct, actor), settings.Clock));
