@@ -98,7 +98,10 @@ public sealed class SignalWatcherTests : IDisposable
         var run = Watcher(judge).RunAsync(stop.Token);
         await Emit("new", ThreadStep.Type, "after", "", "closed");
         while (Store.ReadAll().Count == 0)
-            await Task.Delay(20, stop.Token);
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            await Task.Yield();
+        }
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
 

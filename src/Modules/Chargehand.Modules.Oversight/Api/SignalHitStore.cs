@@ -35,15 +35,24 @@ public sealed class SignalHitStore(string path)
         }
     }
 
-    public static string Line(SignalHit hit, bool? confirmed) =>
-        JsonSerializer.Serialize(new Dictionary<string, object?>
+    public static string Line(SignalHit hit, bool? confirmed)
+    {
+        using var stream = new MemoryStream();
+        using (var w = new Utf8JsonWriter(stream))
         {
-            ["signal_id"] = hit.SignalId,
-            ["run_id"] = hit.RunId,
-            ["at"] = hit.At.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
-            ["reason"] = hit.Reason,
-            ["confirmed"] = confirmed,
-        });
+            w.WriteStartObject();
+            w.WriteString("signal_id", hit.SignalId);
+            w.WriteString("run_id", hit.RunId);
+            w.WriteString("at", hit.At.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            w.WriteString("reason", hit.Reason);
+            if (confirmed is { } c)
+                w.WriteBoolean("confirmed", c);
+            else
+                w.WriteNull("confirmed");
+            w.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+    }
 
     private static SignalHit? Parse(string line)
     {
