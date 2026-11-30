@@ -9,8 +9,8 @@ public class DrivenContractsTests
 {
     private const string Repo = "\"repository\":{\"path\":\"/r\",\"commit\":\"abcdef1\"}";
 
-    private static string Request(string driven, bool repository = true) =>
-        $$"""{"contract_version":"request/v1","text":"batch","context":{"interactive":false,"preset":"driven"{{(repository ? "," + Repo : "")}}},"driven":{{driven}}}""";
+    private static string Request(string driven, bool repository = true, string contextExtra = "") =>
+        $$"""{"contract_version":"request/v1","text":"batch","context":{"interactive":false,"preset":"driven"{{contextExtra}}{{(repository ? "," + Repo : "")}}},"driven":{{driven}}}""";
 
     private static IReadOnlyList<string> Validate(string json)
     {
@@ -64,6 +64,63 @@ public class DrivenContractsTests
         Assert.Contains(DrivenRules.Problems(request), p => p.Contains("context.repository"));
         var withRepo = JsonSerializer.Deserialize<RunRequest>(Request("""{"tasks":[{"id":"t1","goal":"g"}]}"""), ContractJson.Options)!;
         Assert.Empty(DrivenRules.Problems(withRepo));
+    }
+
+    [Theory]
+    [InlineData("flex")]
+    [InlineData("priority")]
+    [InlineData("standard")]
+    public void A_context_tier_and_route_validate_and_round_trip(string tier)
+    {
+        var json = Request("""{"tasks":[{"id":"t1","goal":"g"}]}""", contextExtra: $",\"tier\":\"{tier}\",\"route\":\"auto\"");
+        Assert.Empty(Validate(json));
+        var request = JsonSerializer.Deserialize<RunRequest>(json, ContractJson.Options)!;
+        Assert.Equal(tier, request.Context.Tier);
+        Assert.Equal("auto", request.Context.Route);
+        Assert.Empty(DrivenRules.Problems(request));
+        Assert.Empty(Validate(JsonSerializer.Serialize(request, ContractJson.Options)));
+    }
+
+    [Theory]
+    [InlineData("tier", "urgent")]
+    [InlineData("route", "either")]
+    public void An_invalid_context_tier_or_route_is_refused_by_the_schema_and_the_rule_check(string field, string value)
+    {
+        var json = Request("""{"tasks":[{"id":"t1","goal":"g"}]}""", contextExtra: $",\"{field}\":\"{value}\"");
+        Assert.NotEmpty(Validate(json));
+        var request = new RunRequest("request/v1", "batch",
+            field == "tier"
+                ? new RequestContext(false, "driven", Repository: new RepositoryRef("/r", "abcdef1"), Tier: value)
+                : new RequestContext(false, "driven", Repository: new RepositoryRef("/r", "abcdef1"), Route: value),
+            Driven: new RequestDriven([new DrivenTask("t1", Goal: "g")]));
+        Assert.Contains(DrivenRules.Problems(request), p => p.Contains($"context.{field}"));
+    }
+
+    [Fact]
+    public void A_task_can_override_tier_and_route_and_it_validates_and_round_trips()
+    {
+        var json = Request("""{"tasks":[{"id":"t1","goal":"g","tier":"priority","route":"auto"}]}""");
+        Assert.Empty(Validate(json));
+        var task = JsonSerializer.Deserialize<RunRequest>(json, ContractJson.Options)!.Driven!.Tasks.Single();
+        Assert.Equal("priority", task.Tier);
+        Assert.Equal("auto", task.Route);
+        var request = JsonSerializer.Deserialize<RunRequest>(json, ContractJson.Options)!;
+        Assert.Empty(DrivenRules.Problems(request));
+        Assert.Empty(Validate(JsonSerializer.Serialize(request, ContractJson.Options)));
+    }
+
+    [Theory]
+    [InlineData("""{"tasks":[{"id":"t1","goal":"g","tier":"urgent"}]}""")]
+    [InlineData("""{"tasks":[{"id":"t1","goal":"g","route":"either"}]}""")]
+    public void A_task_with_an_invalid_tier_or_route_is_refused_by_the_schema(string driven) => Assert.NotEmpty(Validate(Request(driven)));
+
+    [Fact]
+    public void The_rule_check_names_an_invalid_task_tier_or_route()
+    {
+        var problems = DrivenRules.Problems(new RequestDriven([new DrivenTask("a", Goal: "g", Tier: "urgent"), new DrivenTask("b", Goal: "g", Route: "either")]));
+        Assert.Contains(problems, p => p == "task 'a': tier must be standard, flex or priority");
+        Assert.Contains(problems, p => p == "task 'b': route must be pin or auto");
+        Assert.Empty(DrivenRules.Problems(new RequestDriven([new DrivenTask("a", Goal: "g", Tier: "flex", Route: "pin")])));
     }
 
     [Fact]

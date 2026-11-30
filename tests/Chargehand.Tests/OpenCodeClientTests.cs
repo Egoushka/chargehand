@@ -12,12 +12,13 @@ public class OpenCodeClientTests
 {
     private sealed class FakeHandler(Func<HttpRequestMessage, string?, (HttpStatusCode, string)> respond) : HttpMessageHandler
     {
-        public List<(HttpMethod Method, string Path, string? Body, string? Auth)> Seen { get; } = [];
+        public List<(HttpMethod Method, string Path, string? Body, string? Auth, string? Route)> Seen { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
-            Seen.Add((request.Method, request.RequestUri!.PathAndQuery, body, request.Headers.Authorization?.ToString()));
+            Seen.Add((request.Method, request.RequestUri!.PathAndQuery, body, request.Headers.Authorization?.ToString(),
+                request.Headers.TryGetValues("x-route", out var route) ? route.Single() : null));
             var (status, json) = respond(request, body);
             return new HttpResponseMessage(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
@@ -41,7 +42,7 @@ public class OpenCodeClientTests
         var s = await rt.CreateAsync(new NodeSpec("/w/repo", "build", new ModelRef("p", "m"),
             [new PermissionRule("edit", "*", PermissionEffect.Deny)], new Dictionary<string, string> { ["run"] = "r1" }), CancellationToken.None);
         Assert.Equal("ses_1", s.Id);
-        var (method, path, body, auth) = h.Seen.Single();
+        var (method, path, body, auth, _) = h.Seen.Single();
         Assert.Equal(HttpMethod.Post, method);
         Assert.Equal("/api/session", path);
         Assert.Equal("Basic " + Convert.ToBase64String("opencode:pw"u8.ToArray()), auth);
@@ -52,6 +53,36 @@ public class OpenCodeClientTests
         Assert.Equal("/w/repo", b.GetProperty("location").GetProperty("directory").GetString());
         Assert.Equal("deny", b.GetProperty("permissions")[0].GetProperty("effect").GetString());
         Assert.Equal("r1", b.GetProperty("metadata").GetProperty("run").GetString());
+    }
+
+    /// <summary>#983: the run's tier and route reach the OpenCode server as a model provider option (service_tier) and an
+    /// x-route request header, not as top-level body fields the server would otherwise reject.</summary>
+    [Theory]
+    [InlineData("gold", "pool-a")]
+    [InlineData("silver", "pool-b")]
+    public async Task Create_sends_tier_as_a_service_tier_provider_option_and_route_as_a_header(string tier, string route)
+    {
+        var (c, h) = Make((_, _) => (HttpStatusCode.OK, Session));
+        IWorkerRuntime rt = new OpenCodeWorkerRuntime(c, "2.0.16");
+        await rt.CreateAsync(new NodeSpec("/w/repo", "build", new ModelRef("p", "m"),
+            [], new Dictionary<string, string>(), Tier: tier, Route: route), CancellationToken.None);
+        var (_, _, body, _, seenRoute) = h.Seen.Single();
+        var b = JsonDocument.Parse(body!).RootElement;
+        Assert.Equal(tier, b.GetProperty("model").GetProperty("options").GetProperty("service_tier").GetString());
+        Assert.Equal(route, seenRoute);
+    }
+
+    /// <summary>No tier/route: neither the provider option nor the header is sent.</summary>
+    [Fact]
+    public async Task Create_with_no_tier_or_route_sends_neither()
+    {
+        var (c, h) = Make((_, _) => (HttpStatusCode.OK, Session));
+        IWorkerRuntime rt = new OpenCodeWorkerRuntime(c, "2.0.16");
+        await rt.CreateAsync(new NodeSpec("/w/repo", "build", new ModelRef("p", "m"), [], new Dictionary<string, string>()), CancellationToken.None);
+        var (_, _, body, _, seenRoute) = h.Seen.Single();
+        var b = JsonDocument.Parse(body!).RootElement;
+        Assert.False(b.GetProperty("model").TryGetProperty("options", out _));
+        Assert.Null(seenRoute);
     }
 
     /// <summary>
@@ -250,7 +281,7 @@ public class OpenCodeClientTests
         await c.PutMcpServerAsync("team-docs", "/w/re po", new McpConfigBody("remote", Url: "https://mcp.example.internal/docs",
             Headers: new Dictionary<string, string> { ["Authorization"] = "Bearer s3cret" }), CancellationToken.None);
 
-        var (method, path, body, _) = h.Seen.Single();
+        var (method, path, body, _, _) = h.Seen.Single();
         Assert.Equal(HttpMethod.Put, method);
         Assert.Equal("/api/experimental/mcp/team-docs?location%5Bdirectory%5D=%2Fw%2Fre%20po", path);
         var config = JsonDocument.Parse(body!).RootElement.GetProperty("config");
@@ -277,7 +308,7 @@ public class OpenCodeClientTests
         var e = await Assert.ThrowsAsync<OpenCodeException>(() => c.RemoveMcpServerAsync("team-docs", "/w/repo", CancellationToken.None));
 
         Assert.Equal((HttpStatusCode.NotFound, "McpServerNotFoundError"), (e.Status, e.Tag));
-        var (method, path, _, _) = h.Seen.Single();
+        var (method, path, _, _, _) = h.Seen.Single();
         Assert.Equal((HttpMethod.Delete, "/api/experimental/mcp/team-docs?location%5Bdirectory%5D=%2Fw%2Frepo"), (method, path));
     }
 

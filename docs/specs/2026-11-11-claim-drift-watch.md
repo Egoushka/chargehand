@@ -1,6 +1,6 @@
 # Claim-drift watch: flag docs whose claims no longer match the code
 
-- Status: accepted 2026-11-11 (maintainer approved the recommendations below). Issue #785.
+- Status: accepted 2026-11-11 (maintainer approved the recommendations below). Issue #785. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-40276cc5.
 - Date: 2026-11-11
 - Builds on: [ADR 0068](../adr/0068-scheduled-work-within-a-monthly-cap.md) (schedules), [ADR 0074](../adr/0074-provenance-trailers-on-commits.md)
   (provenance trailers, already shipped), the `doc-drift` template in `ScheduleTemplates`

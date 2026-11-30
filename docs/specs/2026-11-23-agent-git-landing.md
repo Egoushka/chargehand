@@ -1,6 +1,6 @@
 # Land, don't push: a landing service, intent records and an operation log over plain git
 
-- Status: proposed 2026-11-23. The maintainer approved the direction on 2026-11-23; agent races, the fourth stage
+- Status: proposed 2026-11-23. The maintainer approved the direction on 2026-11-23; agent races, the fourth stage. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-43b3d0b8, b-ab6d868e, b-4b1c4af2.
   first proposed, were declined the same day and are out of scope.
 - Date: 2026-11-23
 - Decision: [ADR 0102](../adr/0102-agents-land-changes-through-a-service-not-git-push.md)
