@@ -1,6 +1,6 @@
 # Cycle B: measure, then cut
 
-- Status: proposed; the maintainer reviews this spec before any task starts
+- Status: proposed; the maintainer reviews this spec before any task starts. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-aff31586, b-3fece8b5, b-a482404e, b-0e522427, b-dd1062e1, b-a079525c, b-5e99d3eb.
 - Date: 2026-10-28
 - ADR: [0087](../adr/0087-replay-benchmark-and-calibrated-judges.md)
 - Runs after: [Cycle A](2026-10-28-cycle-a-conversations-and-acp-design.md). Its files (conversations, the ACP library

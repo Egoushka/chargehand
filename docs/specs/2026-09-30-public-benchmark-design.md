@@ -1,6 +1,6 @@
 # A public benchmark: how many claims hold up (goal 0.9)
 
-- Status: draft for the maintainer's review. Every decision below is the proposer's; the maintainer accepts or changes them in review.
+- Status: draft for the maintainer's review. Every decision below is the proposer's; the maintainer accepts or changes them in review. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-cc3a7efa, b-d6bd6ce4.
 - Date: 2026-09-30
 
 ## Goal

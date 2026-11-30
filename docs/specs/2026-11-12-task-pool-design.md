@@ -1,6 +1,6 @@
 # The task pool: one queue for every source, a governor that starts scoped workers
 
-- Status: accepted 2026-11-12 (owner approved the design in conversation: chargehand is the pool, scopes run as batches, the valve counts decisions). Builds on ADR 0099 (chargehand is the task pool), ADR 0081 (a queue with reasons), ADR 0090 (the event log).
+- Status: accepted 2026-11-12 (owner approved the design in conversation: chargehand is the pool, scopes run as batches, the valve counts decisions). Builds on ADR 0099 (chargehand is the task pool), ADR 0081 (a queue with reasons), ADR 0090 (the event log). approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-7de37352, b-0b6bfe6f, b-55bdf05b, b-c591c98b.
 - Date: 2026-11-12
 
 ## The job

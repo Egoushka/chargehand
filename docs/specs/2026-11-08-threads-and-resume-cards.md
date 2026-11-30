@@ -1,6 +1,6 @@
 # Threads and resume cards: where a piece of work stands, read from the log
 
-- Status: proposed 2026-11-08, an addendum to [Events and watches](2026-11-02-events-and-watches-design.md) (approved
+- Status: proposed 2026-11-08, an addendum to [Events and watches](2026-11-02-events-and-watches-design.md) (approved. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-78f8e327, b-70fe8182.
   2026-11-02, ADR 0090). The maintainer chose this direction on 2026-11-08 (option A of four: the log is where an agent
   learns where things stand). Nothing in the approved spec changes; this adds three event types, two read routes and
   their checks.
