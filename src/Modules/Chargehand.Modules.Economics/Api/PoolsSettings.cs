@@ -12,13 +12,14 @@ namespace Chargehand.Modules.Economics.Api;
 /// <param name="Routes">Route key to a tier name: the preset name a call runs under (<c>driven</c>, <c>review</c>, <c>code</c>), or <c>intake</c> for intake and the support check. <c>key/size</c> (<c>driven/L</c>) is more specific and wins.</param>
 /// <param name="Order">The pools, in the order they are drained. A configured amount or pace only warns; a pool leaves the order when its provider refuses (a 402 or a used quota), when it has expired, or has not started.</param>
 /// <param name="OwnerPrivateRepos">Forge names (<c>owner/name</c>, or <c>owner/*</c>) of the owner's private repositories that hold no personal or employer data: their runs are <see cref="DataClass.OwnerPrivate"/>. A repository not named here and not public is <see cref="DataClass.Restricted"/>.</param>
+/// <param name="LogprobEscalation">A turn whose mean token logprob is below a threshold goes one tier up; only for providers that return logprobs. Off unless set and enabled.</param>
 /// <param name="RestrictedPathSegments">A checkout with one of these directories in its path is always <see cref="DataClass.Restricted"/>, whatever the lists above say; none: <c>work</c> (employer repositories).</param>
 public sealed record PoolsSettings(bool Enabled = false, string TimeZone = "UTC", int EscalateAfter = 2, string? DefaultTier = null, IReadOnlyList<TierSettings>? Tiers = null,
-    IReadOnlyDictionary<string, string>? Routes = null, IReadOnlyList<PoolSettings>? Order = null, IReadOnlyList<string>? OwnerPrivateRepos = null, IReadOnlyList<string>? RestrictedPathSegments = null)
+    IReadOnlyDictionary<string, string>? Routes = null, IReadOnlyList<PoolSettings>? Order = null, IReadOnlyList<string>? OwnerPrivateRepos = null, IReadOnlyList<string>? RestrictedPathSegments = null, LogprobSettings? LogprobEscalation = null)
 {
     /// <summary>What is wrong with the block, one line each; none for a block that is off and empty.</summary>
     public IEnumerable<string> Problems() =>
-        !Enabled && Tiers is null && Order is null && Routes is null ? [] : Shape().Concat(DataClassProblems()).Concat(References());
+        !Enabled && Tiers is null && Order is null && Routes is null ? [] : Shape().Concat(LogprobEscalation?.Problems() ?? []).Concat(DataClassProblems()).Concat(References());
 
     /// <summary>The directories that make a checkout <see cref="DataClass.Restricted"/>.</summary>
     [JsonIgnore]

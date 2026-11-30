@@ -212,6 +212,7 @@ public class FreeFirstRunTests
     [InlineData("release-notes", "provider/worker-model", FreeTask.Ask)]
     [InlineData("code", "provider/worker-model", FreeTask.Edit)]
     [InlineData("driven", "provider/worker-model", FreeTask.Ask)]   // its session kind does not write: a driven run goes through the driven path, never through a free model
+    [InlineData("blind-tests", "provider/worker-model", FreeTask.Ask)]
     [InlineData("public-free", "provider/free-model", null)]
     public void Every_shipped_preset_maps_to_the_class_the_spec_names(string name, string slot, FreeTask? expected)
     {
@@ -219,6 +220,6 @@ public class FreeFirstRunTests
         var (_, kind) = Orchestrator.AnswerKind(preset);
         Assert.Equal(slot, kind.Model);
         Assert.Equal(expected, FreeTaskClass.For(name, kind.Model, kind.Writes));
-        Assert.Equal(14, Directory.GetFiles(Path.Combine(Repo.Root, "presets"), "*.yaml").Length);   // a new preset needs a row here
+        Assert.Equal(15, Directory.GetFiles(Path.Combine(Repo.Root, "presets"), "*.yaml").Length);   // a new preset needs a row here
     }
 }

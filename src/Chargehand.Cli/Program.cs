@@ -75,6 +75,7 @@ const string Usage = """
       reconcile <run-id>           reads gateway spend rows (JSONL) on stdin, prints own vs gateway cost
       cache <run-id>               cache report: reads, writes and hit rate per call; the first block that changed
       routes [run-log.jsonl ...]   routing report per preset, node kind and model; suggestions only
+      escalations [run-log.jsonl ...]   logprob escalations versus gate failures caught, as JSON
       score <run-id> <0-1> [name]  records a hand score for a run (name defaults to quality)
       eval seed <cell> <run-id>... proposes eval items (JSONL on stdout) from runs in the log, for review
       eval seed-human-fixes <edits.jsonl>
@@ -89,6 +90,9 @@ const string Usage = """
       eval levers [--levers f] [--cells a,b] [--pass q] [--name n] [--work d]
                                    token-saving levers (evals/levers.json) paired against this checkout over the cells' items:
                                    tokens and pass rate per cell, preset and lever (docs/guide/token-levers.md)
+      eval best-of-n [runs.jsonl] [--fixture] [--prices profile.json] [--out file]
+                                   pass rate per dollar, best-of-N on free models against single paid runs (runs/best-of-n.jsonl;
+                                   example rows marked "fixture" when none exist)
       prompts sync                 pushes prompt blocks to Langfuse prompt management
       extensions check [--preset <name>] [--probe <query>]
                                    connects each mcp_servers entry, checks the memory mappings and the presets' services
@@ -192,6 +196,9 @@ if (argv is ["verify-branch", .. var verifyBranchArgs])
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
     return await Chargehand.Hosts.Session.VerifyBranchCli.RunAsync(verifyBranchArgs, Console.Out, Console.Error, stop.Token);
 }
+// Best-of-N report (docs/specs/2026-11-30-best-of-n.md): a file read and a file written, no profile.
+if (argv is ["eval", "best-of-n", .. var bestOfNArgs])
+    return Chargehand.Evals.BestOfNCli.Run(bestOfNArgs, Directory.GetCurrentDirectory(), File.Exists(profilePath) ? profilePath : null, Console.Out, Console.Error);
 // Benchmarks (ADR 0052): a report is a file read; a run reads the profile for the images, the allowlist and the server it may reach.
 if (argv is ["bench", "report", .. var benchReportArgs])
     return Chargehand.Bench.BenchCli.Report(benchReportArgs, Console.Out, Console.Error);
@@ -272,7 +279,7 @@ if (argv is ["doctor", .. var doctorArgs])
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
     return await Chargehand.Onboarding.DoctorCli.RunAsync(doctorArgs, profilePath, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(), Console.Out, Console.Error, stop.Token);
 }
-if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
+if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "escalations" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -338,6 +345,10 @@ switch (argv)
         var data = await Task.WhenAll((logs.Count == 0 ? [runLogPath] : logs).Select(l => new JsonlRunLog(l).ReadAllAsync(ct)));
         Console.Write(RoutingReport.Build(new RunLogData([.. data.SelectMany(d => d.Starts)], [.. data.SelectMany(d => d.Runs)],
             [.. data.SelectMany(d => d.Calls)], [.. data.SelectMany(d => d.Scores)])));
+        return 0;
+    case ["escalations", .. var escLogs]:
+        var escData = await Task.WhenAll((escLogs.Count == 0 ? [runLogPath] : escLogs).Select(l => new JsonlRunLog(l).ReadAllAsync(ct)));
+        Console.Write(Chargehand.Modules.Economics.Api.LogprobEscalation.ReportJson(new RunLogData([], [], [], [.. escData.SelectMany(d => d.Scores)])));
         return 0;
     case ["score", var id, var value, .. var name]:
         await runLog.AppendAsync(new ScoreRecord(id, name.FirstOrDefault() ?? "quality", double.Parse(value, CultureInfo.InvariantCulture), DateTimeOffset.UtcNow, "hand"), ct);
@@ -723,6 +734,17 @@ EventService? EventLog(EventsSettings? events) =>
         : new EventService(SqliteEventLog.Open(events.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "events.db")),
             [.. (events.Tokens ?? []).Select(t => (t.Grant(), profile.Secret(t.Secret)))]);
 
+// Signals (P06): off unless http.events.signals.enabled; a judge run is a cheap read-only run of its own, recorded like the autopsy's.
+SignalWatcher? SignalWatcherFor(EventsSettings? settings, EventService? events, Orchestrator orchestrator)
+{
+    if (settings?.Signals is not { Enabled: true, Items: { Count: > 0 } items } signals || events is null)
+        return null;
+    Chargehand.Modules.Oversight.Api.AutopsyRunner run = (request, runId, parentRunId, token) => orchestrator.RunAsync(request, token, runId, parentRunId: null, actor: null);
+    var checker = new Chargehand.Modules.Oversight.Api.SignalChecker([.. items.Select(i => new Chargehand.Modules.Oversight.Api.Signal(i.Id, i.Text))],
+        new Chargehand.Modules.Oversight.Api.ModelSignalJudge(run, signals.Preset), signals.MaxChecksPerDay, (_, _) => Task.CompletedTask);
+    return new SignalWatcher(events.Log, checker, new Chargehand.Modules.Oversight.Api.SignalHitStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "signals", "hits.jsonl")));
+}
+
 /// <summary>Restores each new checkout ahead of its agent (ADR 0090), each step in the sandbox sessions use (ADR 0035): pnpm packages go to a content-addressed store of the checkout's own repository beside the checkouts, the only place besides the checkout a step may write, so one repository cannot plant packages another links; NuGet packages go to a per-run staging folder, and only the ones whose signature verifies are promoted, outside the sandbox, into the one shared cache. The network is the profile's <c>sandbox.network</c>, so a cold fill needs it on.</summary>
 CacheWarmer? CacheWarmerFor(EventService? events)
 {
@@ -838,7 +860,7 @@ async Task<int> Serve()
         Profile: profile, SecretPresent: SecretResolves, IntakeStatePath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake", "github.json"),
         InboxDismissalsPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "inbox", "dismissed.json"), DailyWarningPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "daily-warning.json"), RunApprovalPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "run-approval.json"), Access: http.CloudflareAccess, ProxySignIn: http.ProxySignIn, Probes: HealthProbes(),
         Conversations: http.Conversations, ConversationsDirectory: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "conversations"),
-        ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events),
+        ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events), Signals: SignalWatcherFor(http.Events, events, orchestrator),
         Pool: http.Pool is { } pool ? pool with { Database = pool.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") } : null),
         orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts, BoardIntake());
     await app.StartAsync(ct);

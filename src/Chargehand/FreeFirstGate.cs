@@ -10,7 +10,18 @@ namespace Chargehand;
 /// <param name="freeRuntime">The OpenCode runtime the free models run on; the profile's <c>opencode</c> block.</param>
 public sealed class FreeFirstGate(Profile profile, FreeFirstSettings settings, IRepositoryVisibility visibility, IWorkerRuntime freeRuntime, Action<string>? warn = null)
 {
+    private readonly FreeCooldown _cooling = new(settings.Cooldown);
+
     public IWorkerRuntime Runtime => freeRuntime;
+
+    /// <summary>One line per model call (ADR 0104); a no-op without <c>free_first.ledger_file</c>.</summary>
+    public CallLedger Ledger { get; } = new(settings.LedgerFile);
+
+    /// <summary>The line that asks for the smallest useful answer, for a run of <paramref name="task"/>; empty without a class.</summary>
+    public string Brief(FreeTask? task) => task is { } t ? FreeBrief.Text(settings, t) : "";
+
+    /// <summary>Remembers a free model that hit its limit, so the next run skips it for a while.</summary>
+    public void Cool(string model) => _cooling.Cool(model);
 
     /// <summary>The free models to try for a run of <paramref name="preset"/> on <paramref name="repositoryPath"/>, minus <paramref name="tried"/>; or the reason there are none.</summary>
     public async Task<FreeOffer> OfferAsync(string preset, NodeKind kind, string? repositoryPath, string? commit, IReadOnlySet<string> tried, CancellationToken ct)
@@ -18,14 +29,26 @@ public sealed class FreeFirstGate(Profile profile, FreeFirstSettings settings, I
         var task = FreeTaskClass.For(preset, kind.Model, kind.Writes);
         if (task is null || kind.Writes)
             return FreeOffer.None(task is null ? "the node has no task class" : "edit runs are not routed to free models", task);
+        if (settings.Quality.Contains(preset, StringComparer.OrdinalIgnoreCase))
+            return FreeOffer.None($"preset {preset} is a quality class", task, paidReason: PaidReasons.QualityClass);
         var (catalog, problem) = FreeModelCatalog.Load(settings.ModelsFile!);
         if (problem is not null)
         {
             warn?.Invoke(problem);
-            return FreeOffer.None(problem, task);
+            return FreeOffer.None(problem, task, paidReason: PaidReasons.GradeNo);
         }
         var (forge, path) = await RepositoryIdentity.IdentifyAsync(profile, repositoryPath, ct).ConfigureAwait(false);
-        return await FreeRoute.OfferAsync(catalog, settings, visibility, path ?? repositoryPath, forge, task, tried, ct, commit).ConfigureAwait(false);
+        return await FreeRoute.OfferAsync(catalog, settings, visibility, path ?? repositoryPath, forge, task, tried, ct, commit, _cooling.Cooling()).ConfigureAwait(false);
+    }
+
+    /// <summary>Writes the call's ledger row and cools a model that hit its limit. A ledger that refuses a row (no consumer id) fails the run's recording loudly rather than dropping the call.</summary>
+    public void Record(string runId, FreeOffer? offer, bool free, string model, bool afterFreeFailure, ResultContract result)
+    {
+        if (free && Outcome(result) == "failed:rate_limited")
+            Cool(model);
+        var reason = free ? (afterFreeFailure ? "fallback" : "first-try") : offer?.PaidReason ?? (afterFreeFailure ? PaidReasons.FreeFailed : "stated:no-free-offer");
+        var outcome = result.Status switch { ResultStatus.Completed => "used", ResultStatus.Failed => "failed", _ => "pending" };
+        Ledger.Append(new CallRow(Guid.NewGuid().ToString("N")[..12], runId, FreeBrief.LedgerClass(offer?.Task), model, free, reason, result.Usage.Input, result.Usage.Output, outcome));
     }
 
     /// <summary>The note the run record keeps about the offer.</summary>

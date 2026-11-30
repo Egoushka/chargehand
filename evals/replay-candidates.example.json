@@ -1,0 +1,542 @@
+[
+ {
+  "id": "synthetic-000",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 250,
+  "agent_written": true,
+  "merged_at": "2026-05-13T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-001",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 12,
+  "agent_written": false,
+  "merged_at": "2026-03-27T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-002",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 500,
+  "agent_written": false,
+  "merged_at": "2026-03-12T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-003",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 900,
+  "agent_written": true,
+  "merged_at": "2026-03-17T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-004",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 60,
+  "agent_written": false,
+  "merged_at": "2026-03-03T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-005",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 299,
+  "agent_written": false,
+  "merged_at": "2026-09-03T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-006",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 60,
+  "agent_written": true,
+  "merged_at": "2026-03-18T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-007",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 299,
+  "agent_written": false,
+  "merged_at": "2026-03-27T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-008",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-03-08T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-009",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 900,
+  "agent_written": true,
+  "merged_at": "2026-03-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-010",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-09-02T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-011",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 60,
+  "agent_written": false,
+  "merged_at": "2026-03-18T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-012",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 45,
+  "agent_written": true,
+  "merged_at": "2026-07-14T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-013",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 45,
+  "agent_written": false,
+  "merged_at": "2026-11-04T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-014",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-07-18T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-015",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 45,
+  "agent_written": true,
+  "merged_at": "2026-03-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-016",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-05-12T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-017",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 30,
+  "agent_written": false,
+  "merged_at": "2026-11-23T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-018",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 30,
+  "agent_written": true,
+  "merged_at": "2026-11-02T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-019",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-05-16T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-020",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 500,
+  "agent_written": false,
+  "merged_at": "2026-09-25T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-021",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 250,
+  "agent_written": true,
+  "merged_at": "2026-09-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-022",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 310,
+  "agent_written": false,
+  "merged_at": "2026-07-10T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-023",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 60,
+  "agent_written": false,
+  "merged_at": "2026-05-23T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-024",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 60,
+  "agent_written": true,
+  "merged_at": "2026-03-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-025",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 120,
+  "agent_written": false,
+  "merged_at": "2026-11-16T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-026",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 250,
+  "agent_written": false,
+  "merged_at": "2026-09-10T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-027",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 900,
+  "agent_written": true,
+  "merged_at": "2026-03-04T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-028",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 500,
+  "agent_written": false,
+  "merged_at": "2026-09-06T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-029",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 250,
+  "agent_written": false,
+  "merged_at": "2026-05-16T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-030",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 299,
+  "agent_written": true,
+  "merged_at": "2026-03-22T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-031",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 30,
+  "agent_written": false,
+  "merged_at": "2026-11-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-032",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 250,
+  "agent_written": false,
+  "merged_at": "2026-07-23T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-033",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 250,
+  "agent_written": true,
+  "merged_at": "2026-11-16T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-034",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-09-03T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-035",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 30,
+  "agent_written": false,
+  "merged_at": "2026-07-16T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-036",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 30,
+  "agent_written": true,
+  "merged_at": "2026-03-24T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-037",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 120,
+  "agent_written": false,
+  "merged_at": "2026-11-22T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-038",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 310,
+  "agent_written": false,
+  "merged_at": "2026-07-23T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-039",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 299,
+  "agent_written": true,
+  "merged_at": "2026-07-01T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-040",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 310,
+  "agent_written": false,
+  "merged_at": "2026-07-06T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-041",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 900,
+  "agent_written": false,
+  "merged_at": "2026-03-16T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-042",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 12,
+  "agent_written": true,
+  "merged_at": "2026-05-25T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-043",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 120,
+  "agent_written": false,
+  "merged_at": "2026-05-24T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-044",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 60,
+  "agent_written": false,
+  "merged_at": "2026-09-13T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-045",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 310,
+  "agent_written": true,
+  "merged_at": "2026-03-06T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-046",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 310,
+  "agent_written": false,
+  "merged_at": "2026-09-18T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-047",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 120,
+  "agent_written": false,
+  "merged_at": "2026-05-27T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-048",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 299,
+  "agent_written": true,
+  "merged_at": "2026-11-09T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-049",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 299,
+  "agent_written": false,
+  "merged_at": "2026-07-22T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-050",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 299,
+  "agent_written": false,
+  "merged_at": "2026-05-05T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-051",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 30,
+  "agent_written": true,
+  "merged_at": "2026-05-05T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-052",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 60,
+  "agent_written": false,
+  "merged_at": "2026-05-01T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-053",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 310,
+  "agent_written": false,
+  "merged_at": "2026-11-06T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-054",
+  "repository": "alpha-lib",
+  "ecosystem": "dotnet",
+  "lines": 120,
+  "agent_written": true,
+  "merged_at": "2026-07-01T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-055",
+  "repository": "beta-web",
+  "ecosystem": "node",
+  "lines": 45,
+  "agent_written": false,
+  "merged_at": "2026-09-18T12:00:00Z",
+  "valid": false
+ },
+ {
+  "id": "synthetic-056",
+  "repository": "gamma-tool",
+  "ecosystem": "python",
+  "lines": 250,
+  "agent_written": false,
+  "merged_at": "2026-11-19T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-057",
+  "repository": "delta-api",
+  "ecosystem": "dotnet",
+  "lines": 250,
+  "agent_written": true,
+  "merged_at": "2026-05-23T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-058",
+  "repository": "eps-ui",
+  "ecosystem": "node",
+  "lines": 500,
+  "agent_written": false,
+  "merged_at": "2026-11-21T12:00:00Z",
+  "valid": true
+ },
+ {
+  "id": "synthetic-059",
+  "repository": "zeta-cli",
+  "ecosystem": "python",
+  "lines": 12,
+  "agent_written": false,
+  "merged_at": "2026-09-28T12:00:00Z",
+  "valid": true
+ }
+]
