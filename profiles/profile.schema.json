@@ -976,6 +976,41 @@
               "type": "integer",
               "minimum": 1,
               "description": "The queued items the pool holds at most; enqueue refuses with full beyond it. Default: 1000."
+            },
+            "board": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["wh", "kinds_file"],
+              "description": "Turns on the board producer: planned wheelhouse board items of a runner = \"chargehand\" kind become pool items. Absent: no producer.",
+              "properties": {
+                "wh": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The wheelhouse bin/wh script the producer runs with node."
+                },
+                "kinds_file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The workspace work-kinds.toml."
+                },
+                "every_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Seconds between two reads of the board. Default: 300."
+                },
+                "night_start_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window opens. Default: 20."
+                },
+                "night_end_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window closes. Default: 5."
+                }
+              }
             }
           }
         }
