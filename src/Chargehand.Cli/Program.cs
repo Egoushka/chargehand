@@ -89,6 +89,9 @@ const string Usage = """
       eval levers [--levers f] [--cells a,b] [--pass q] [--name n] [--work d]
                                    token-saving levers (evals/levers.json) paired against this checkout over the cells' items:
                                    tokens and pass rate per cell, preset and lever (docs/guide/token-levers.md)
+      eval best-of-n [runs.jsonl] [--fixture] [--prices profile.json] [--out file]
+                                   pass rate per dollar, best-of-N on free models against single paid runs (runs/best-of-n.jsonl;
+                                   example rows marked "fixture" when none exist)
       prompts sync                 pushes prompt blocks to Langfuse prompt management
       extensions check [--preset <name>] [--probe <query>]
                                    connects each mcp_servers entry, checks the memory mappings and the presets' services
@@ -192,6 +195,9 @@ if (argv is ["verify-branch", .. var verifyBranchArgs])
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
     return await Chargehand.Hosts.Session.VerifyBranchCli.RunAsync(verifyBranchArgs, Console.Out, Console.Error, stop.Token);
 }
+// Best-of-N report (docs/specs/2026-11-30-best-of-n.md): a file read and a file written, no profile.
+if (argv is ["eval", "best-of-n", .. var bestOfNArgs])
+    return Chargehand.Evals.BestOfNCli.Run(bestOfNArgs, Directory.GetCurrentDirectory(), File.Exists(profilePath) ? profilePath : null, Console.Out, Console.Error);
 // Benchmarks (ADR 0052): a report is a file read; a run reads the profile for the images, the allowlist and the server it may reach.
 if (argv is ["bench", "report", .. var benchReportArgs])
     return Chargehand.Bench.BenchCli.Report(benchReportArgs, Console.Out, Console.Error);
