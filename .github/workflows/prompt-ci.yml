@@ -78,6 +78,35 @@ jobs:
     steps:
       - run: echo "prompts/ and presets/ diff approved"
 
+  # The gate waits for the self-hosted runner with no limit of its own (timeout-minutes counts from the start): a runner
+  # that was off left 13 runs queued for 15 to 20 hours. This job fails the required status when the gate has not started
+  # in 30 minutes and cancels the run; a push, a body edit or the runtime label starts a fresh run. A fork's gate waits
+  # for the owner's approval first, so the clock starts at the approval and this job stays out of that path.
+  gate-watchdog:
+    needs: classify
+    if: needs.classify.outputs.gate == 'true' && needs.classify.outputs.review != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: write
+      contents: read
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for _ in $(seq 1 60); do
+            state=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" -q '[.jobs[] | select(.name == "gate") | .status][0] // "queued"')
+            [ "$state" = queued ] || exit 0
+            sleep 30
+          done
+          gh api -X POST "repos/$REPO/statuses/$HEAD" -f state=failure -f context=prompt-ci \
+            -f description="no eval runner picked the gate up in 30 minutes; push or relabel to retry" > /dev/null
+          gh run cancel "$RUN_ID" -R "$REPO"
+
   gate:
     needs: [classify, review]
     if: >-

@@ -1,6 +1,6 @@
 # Free models first: a run tries the free models of its task class, then its paid model
 
-- Status: proposed 2026-11-25.
+- Status: proposed 2026-11-25. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-9b80b81b, b-af80737d.
 - Decision: [ADR 0103](../adr/0103-free-models-first-then-the-paid-slot.md)
 - Builds on: [ADR 0004](../adr/0004-opencode-major-and-runtime-adapter.md) (OpenCode adapter), [ADR 0006](../adr/0006-presets.md)
   (presets), [ADR 0019](../adr/0019-prompt-ci-and-routing-report.md) and [0025](../adr/0025-prompt-ci-on-a-self-hosted-runner.md)

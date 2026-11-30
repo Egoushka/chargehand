@@ -270,17 +270,33 @@ public class PullReviewTests
     }
 
     [Fact]
-    public async Task A_refused_start_is_tried_again_at_the_next_poll()
+    public async Task A_refused_start_is_tried_again_once_the_hold_has_passed()
     {
         using var rig = new IntakeRig(On());
         rig.OpenPull(5, Sha);
         rig.Starter.Refuse = "halted";
         await rig.Poll();
         rig.Starter.Refuse = null;
+        rig.Time.Advance(PullReviews.RefusalHold + TimeSpan.FromSeconds(1));
         await rig.Poll();
 
         Assert.Single(rig.Starter.Started);
         Assert.Contains(rig.Warnings, w => w.Contains("halted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refused_start_is_not_asked_again_at_every_poll()
+    {
+        using var rig = new IntakeRig(On());
+        rig.OpenPull(5, Sha);
+        rig.Starter.Refuse = "halted";
+        for (var poll = 0; poll < 5; poll++)
+        {
+            await rig.Poll();
+            rig.Time.Advance(TimeSpan.FromMinutes(2));
+        }
+
+        Assert.Equal(1, rig.Warnings.Count(w => w.Contains("halted", StringComparison.Ordinal)));
     }
 
     [Fact]

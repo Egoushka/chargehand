@@ -56,7 +56,8 @@ public sealed class OpenCodeClient : IOpenCodeClient
         (await Send<JsonElement>(HttpMethod.Get, "/api/info", null, ct)).GetProperty("version").GetString()!;
 
     public async Task<SessionInfo> CreateSessionAsync(CreateSessionBody body, CancellationToken ct) =>
-        await Data<SessionInfo>(HttpMethod.Post, "/api/session", body, ct);
+        await Data<SessionInfo>(HttpMethod.Post, "/api/session", body, ct,
+            body.Route is { } route ? new Dictionary<string, string> { ["x-route"] = route } : null);
 
     public Task<SessionInfo> GetSessionAsync(string sessionId, CancellationToken ct) =>
         Data<SessionInfo>(HttpMethod.Get, $"/api/session/{sessionId}", null, ct);
@@ -150,20 +151,23 @@ public sealed class OpenCodeClient : IOpenCodeClient
                 yield return JsonDocument.Parse(line.AsMemory(5)).RootElement.Clone();
     }
 
-    private async Task<T> Data<T>(HttpMethod method, string path, object? body, CancellationToken ct) =>
-        (await Send<JsonElement>(method, path, body, ct)).GetProperty("data").Deserialize<T>(Json)!;
+    private async Task<T> Data<T>(HttpMethod method, string path, object? body, CancellationToken ct, IReadOnlyDictionary<string, string>? headers = null) =>
+        (await Send<JsonElement>(method, path, body, ct, headers)).GetProperty("data").Deserialize<T>(Json)!;
 
     /// <summary>
     /// The first request to a location that is still booting sees no providers and fails with
     /// 400 "Model unavailable" about a second before they load (observed on 2.0.16); that one case is retried.
     /// </summary>
-    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct, IReadOnlyDictionary<string, string>? headers = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             using var req = new HttpRequestMessage(method, path);
             if (body is not null)
                 req.Content = JsonContent.Create(body, options: Json);
+            if (headers is not null)
+                foreach (var (k, v) in headers)
+                    req.Headers.TryAddWithoutValidation(k, v);
             using var res = await SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
             try
             {
