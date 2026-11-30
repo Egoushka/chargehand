@@ -75,6 +75,7 @@ const string Usage = """
       reconcile <run-id>           reads gateway spend rows (JSONL) on stdin, prints own vs gateway cost
       cache <run-id>               cache report: reads, writes and hit rate per call; the first block that changed
       routes [run-log.jsonl ...]   routing report per preset, node kind and model; suggestions only
+      escalations [run-log.jsonl ...]   logprob escalations versus gate failures caught, as JSON
       score <run-id> <0-1> [name]  records a hand score for a run (name defaults to quality)
       eval seed <cell> <run-id>... proposes eval items (JSONL on stdout) from runs in the log, for review
       eval seed-human-fixes <edits.jsonl>
@@ -272,7 +273,7 @@ if (argv is ["doctor", .. var doctorArgs])
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
     return await Chargehand.Onboarding.DoctorCli.RunAsync(doctorArgs, profilePath, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(), Console.Out, Console.Error, stop.Token);
 }
-if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
+if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "escalations" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -338,6 +339,10 @@ switch (argv)
         var data = await Task.WhenAll((logs.Count == 0 ? [runLogPath] : logs).Select(l => new JsonlRunLog(l).ReadAllAsync(ct)));
         Console.Write(RoutingReport.Build(new RunLogData([.. data.SelectMany(d => d.Starts)], [.. data.SelectMany(d => d.Runs)],
             [.. data.SelectMany(d => d.Calls)], [.. data.SelectMany(d => d.Scores)])));
+        return 0;
+    case ["escalations", .. var escLogs]:
+        var escData = await Task.WhenAll((escLogs.Count == 0 ? [runLogPath] : escLogs).Select(l => new JsonlRunLog(l).ReadAllAsync(ct)));
+        Console.Write(Chargehand.Modules.Economics.Api.LogprobEscalation.ReportJson(new RunLogData([], [], [], [.. escData.SelectMany(d => d.Scores)])));
         return 0;
     case ["score", var id, var value, .. var name]:
         await runLog.AppendAsync(new ScoreRecord(id, name.FirstOrDefault() ?? "quality", double.Parse(value, CultureInfo.InvariantCulture), DateTimeOffset.UtcNow, "hand"), ct);

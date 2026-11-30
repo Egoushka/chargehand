@@ -235,6 +235,16 @@
         "escalate_after": { "type": "integer", "minimum": 1, "default": 2, "description": "Failed verify steps in a row on one tier before a task moves one tier up." },
         "default_tier": { "type": "string", "description": "Tier of a task kind routes does not name; unset: the cheapest tier." },
         "owner_private_repos": { "type": "array", "items": { "type": "string", "pattern": "^[^/]+/([^/]+|\\*)$" }, "description": "Forge names (owner/name, or owner/* for the owner's whole account) of private repositories that hold no personal or employer data. Their runs may reach models that train on prompts. A repository not named here and not public (public_free needed to look it up) is restricted: only no_training_models." },
+        "logprob_escalation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A turn whose mean token logprob is below mean_below goes one tier up. Only providers that return logprobs; others are skipped silently.",
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "mean_below": { "type": "number", "exclusiveMaximum": 0, "default": -0.5, "description": "Starting value, not measured." },
+            "providers": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Providers whose chat completions return logprobs; unset: [\"cerebras\"]." }
+          }
+        },
         "restricted_path_segments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "A checkout with one of these directories in its path is always restricted, whatever else says; unset: [\"work\"] (employer repositories)." },
         "tiers": {
           "type": "array",

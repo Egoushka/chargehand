@@ -419,7 +419,8 @@
     ],
     "restricted_path_segments": [
       "work"
-    ]
+    ],
+    "logprob_escalation": null
   },
   "nuget_trusted_signers": null,
   "public_files": null,
