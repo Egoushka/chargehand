@@ -92,7 +92,7 @@ public static partial class ChargehandServer
 
     public static WebApplication Create(ServerSettings settings, Orchestrator orchestrator, IRunLog log, Chargehand.Driven.DrivenRun? driven = null, Chargehand.Automation.GitHubIntake? intake = null,
         Func<Chargehand.Automation.IMorningSource, Chargehand.Automation.Scheduler>? scheduler = null,
-        Chargehand.Automation.PhoneAnswers? phone = null, Chargehand.Automation.SweepParts? sweep = null)
+        Chargehand.Automation.PhoneAnswers? phone = null, Chargehand.Automation.SweepParts? sweep = null, Chargehand.Automation.BoardIntake? board = null)
     {
         var address = IPAddress.Parse(settings.Listen);
         IReadOnlyList<string> hosts = settings.AllowedHosts ?? [];
@@ -172,6 +172,9 @@ public static partial class ChargehandServer
             builder.Services.AddHostedService(_ => new HumanEditRefresher(driven.PrCheckEvery, driven.RefreshHumanEditsAsync));
 
         PoolRegistration.AddPool(builder.Services, settings, log, driven, automationAccount);
+        // ADR 0102: only when the profile has automation.board.
+        if (board is not null)
+            builder.Services.AddHostedService(sp => new BoardIntakeService(board, sp.GetRequiredService<RunService>(), automationAccount));
         SweepRegistration.AddSweep(builder.Services, settings, sweep, intake, log, automationAccount);
         var app = builder.Build();
         app.UseHostFiltering();

@@ -129,7 +129,8 @@
     "schedules": null,
     "account": null,
     "notify": null,
-    "sweep": null
+    "sweep": null,
+    "board": null
   },
   "preset_services": null,
   "delivery": null,
