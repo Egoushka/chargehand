@@ -9,7 +9,7 @@ public sealed class SelectionTests
     private static IReadOnlyList<ReplayCandidate> Pool() =>
         ReplaySelector.ReadCandidates(Path.Combine(AppContext.BaseDirectory, "../../../../../evals/replay-candidates.example.json"));
 
-    private static readonly DateTimeOffset Cutoff = DateTimeOffset.Parse("2026-06-30T00:00:00Z");
+    private static readonly DateTimeOffset Cutoff = DateTimeOffset.Parse("2026-06-30T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public void SameSeedGivesTheSameDraw()

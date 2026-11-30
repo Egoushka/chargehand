@@ -40,7 +40,7 @@ public static class ReplayHarbor
                 sh.Append("cp ").Append(Quote("/tests/oracle/" + f.Path)).Append(' ').AppendLine(Quote(f.Path));
             }
             sh.AppendLine("mkdir -p /logs/verifier");
-            sh.AppendLine($"if {string.Join(" ", repo.Test.Select(Quote))}; then echo 1 > /logs/verifier/reward.txt; else echo 0 > /logs/verifier/reward.txt; fi");
+            sh.AppendLine("if " + string.Join(" ", repo.Test.Select(Quote)) + "; then echo 1 > /logs/verifier/reward.txt; else echo 0 > /logs/verifier/reward.txt; fi");
             File.WriteAllText(Path.Combine(dir, "tests", "test.sh"), sh.ToString());
             written.Add(task.Id);
         }
