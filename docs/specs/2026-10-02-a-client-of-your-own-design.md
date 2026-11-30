@@ -1,6 +1,6 @@
 # A client of your own: chargehand as the engine under a GUI
 
-- Status: draft for the maintainer's review. The direction (a GUI that replaces Claude Code as the daily tool, with room for the maintainer's own features) was stated by the maintainer on 2026-10-02 and is recorded, not reopened. Every decision below is the proposer's. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-17e1cf41, b-6fcee866, b-a9b8ca68, b-80503efa, b-58c169f2, b-dda07176.
+- Status: draft for the maintainer's review. The direction (a GUI that replaces Claude Code as the daily tool, with room for the maintainer's own features) was stated by the maintainer on 2026-10-02 and is recorded, not reopened. Every decision below is the proposer's. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-17e1cf41, b-6fcee866, b-a9b8ca68, b-80503efa, b-58c169f2, b-dda07176. Stage 12 (daily-use trial) dropped (2026-11-30): a month of human use, not a build stage.
 - Date: 2026-10-02
 
 ## Goal
