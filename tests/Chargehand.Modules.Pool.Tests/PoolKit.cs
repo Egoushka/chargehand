@@ -70,6 +70,9 @@ internal sealed class FakeStarter : IPoolStarter
     /// <summary>When set, only this area is refused, with <see cref="Refusal"/>.</summary>
     public string? RefusedArea { get; set; }
 
+    /// <summary>When set, only this repository is refused, with <see cref="Refusal"/>.</summary>
+    public string? RefusedRepository { get; set; }
+
     /// <summary>When set, starting this area throws.</summary>
     public string? ThrowingArea { get; set; }
 
@@ -78,7 +81,7 @@ internal sealed class FakeStarter : IPoolStarter
         Requests.Add(request);
         if (ThrowingArea == request.Scope.Area)
             throw new DirectoryNotFoundException("the checkout is gone");
-        return Task.FromResult(RefusedArea is null || RefusedArea == request.Scope.Area ? Refusal : null);
+        return Task.FromResult((RefusedArea is null || RefusedArea == request.Scope.Area) && (RefusedRepository is null || RefusedRepository == request.Scope.Repository) ? Refusal : null);
     }
 }
 
