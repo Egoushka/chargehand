@@ -12,8 +12,9 @@ namespace Chargehand.Modules.Intake.Api;
 /// <param name="Account">An account of <c>http.accounts</c> that every automated start (GitHub, schedules) is charged to and admitted as (ADR 0076): its caps, budget clamps, concurrency
 /// limit and opt-in forecast pause apply. Null: they run as the owner, with no account caps.</param>
 /// <param name="Sweep">The issue sweep (automation.sweep); null: off.</param>
+/// <param name="Board">Approved items of the owner's work board that start a driven batch (ADR 0102); null: not watched.</param>
 /// <param name="Notify">Where a driven task's question or partial stop is sent with its answer options (ADR 0077); null: nowhere, it waits in the inbox.</param>
-public sealed record AutomationSettings(AutomationGitHub? Github = null, AutomationSchedules? Schedules = null, string? Account = null, AutomationNotify? Notify = null, SweepSettings? Sweep = null)
+public sealed record AutomationSettings(AutomationGitHub? Github = null, AutomationSchedules? Schedules = null, string? Account = null, AutomationNotify? Notify = null, SweepSettings? Sweep = null, AutomationBoard? Board = null)
 {
     /// <param name="drivenEnabled">Whether <c>driven.enabled</c> is set.</param>
     public void Validate(bool drivenEnabled, DrivenIntegrator? integrator)
@@ -22,6 +23,7 @@ public sealed record AutomationSettings(AutomationGitHub? Github = null, Automat
         Schedules?.Validate(drivenEnabled);
         Notify?.Validate(drivenEnabled);
         Sweep?.Validate(Github is not null);
+        Board?.Validate(drivenEnabled);
     }
 
     /// <summary>The keys the profile sets that are accepted and ignored, one line each, for the server to write once at startup.</summary>

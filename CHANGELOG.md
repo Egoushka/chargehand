@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.34](https://github.com/Egoushka/chargehand/compare/v0.19.33...v0.19.34) (2026-11-30)
+
+
+### Features
+
+* **server:** log per-thread and per-process CPU and GC once a minute ([#1112](https://github.com/Egoushka/chargehand/issues/1112)) ([5be904b](https://github.com/Egoushka/chargehand/commit/5be904bd9e6e4536dee93ff50c4ae01e0a0d8402))
+
+## [0.19.33](https://github.com/Egoushka/chargehand/compare/v0.19.32...v0.19.33) (2026-11-30)
+
+
+### Features
+
+* **automation:** construct the board producer from pool.board, so planned board items reach the pool ([#1107](https://github.com/Egoushka/chargehand/issues/1107)) ([b74dcbc](https://github.com/Egoushka/chargehand/commit/b74dcbc7b13628afa5d8be5ffcf81d71b5621f4b))
+
+
+### Performance Improvements
+
+* **ledger:** read the run log incrementally; hold review starts after a refusal ([#1110](https://github.com/Egoushka/chargehand/issues/1110)) ([117f771](https://github.com/Egoushka/chargehand/commit/117f77124a509b3263e46d7cd94a8919012feb81))
+
+## [0.19.32](https://github.com/Egoushka/chargehand/compare/v0.19.31...v0.19.32) (2026-11-29)
+
+
+### Features
+
+* **automation:** board producer turns planned wheelhouse items into pool items (A7) ([#1082](https://github.com/Egoushka/chargehand/issues/1082)) ([d61f338](https://github.com/Egoushka/chargehand/commit/d61f338dd37c66616e6c484d4df514f02215e7d5)), closes [#1080](https://github.com/Egoushka/chargehand/issues/1080)
+
 ## [0.19.31](https://github.com/Egoushka/chargehand/compare/v0.19.30...v0.19.31) (2026-11-25)
 
 
