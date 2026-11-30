@@ -205,7 +205,7 @@ type Chargehand.Contracts.DrivenTask
 Chargehand.Contracts.DrivenTask extends System.Object
 Chargehand.Contracts.DrivenTask implements System.IEquatable<Chargehand.Contracts.DrivenTask>
 Chargehand.Contracts.DrivenTask is sealed class
-Chargehand.Contracts.DrivenTask(System.String Id, System.String? Ref = default, System.String? Goal = default, System.Nullable<System.Int32> MaxTurns = default, System.Nullable<System.Int32> MaxMinutes = default, System.String? Size = default, System.Nullable<System.Decimal> BudgetUsd = default, System.Collections.Generic.IReadOnlyList<System.String>? Answers = default, Chargehand.Contracts.ContinueFrom? ContinueFrom = default, System.Collections.Generic.IReadOnlyList<System.String>? DependsOn = default, System.String? Title = default, System.Collections.Generic.IReadOnlyList<Chargehand.Contracts.AcceptanceCheck>? Acceptance = default)
+Chargehand.Contracts.DrivenTask(System.String Id, System.String? Ref = default, System.String? Goal = default, System.Nullable<System.Int32> MaxTurns = default, System.Nullable<System.Int32> MaxMinutes = default, System.String? Size = default, System.Nullable<System.Decimal> BudgetUsd = default, System.Collections.Generic.IReadOnlyList<System.String>? Answers = default, Chargehand.Contracts.ContinueFrom? ContinueFrom = default, System.Collections.Generic.IReadOnlyList<System.String>? DependsOn = default, System.String? Title = default, System.Collections.Generic.IReadOnlyList<Chargehand.Contracts.AcceptanceCheck>? Acceptance = default, System.String? Tier = default, System.String? Route = default)
 Chargehand.Contracts.DrivenTask.Acceptance : System.Collections.Generic.IReadOnlyList<Chargehand.Contracts.AcceptanceCheck>? { get; init; }
 Chargehand.Contracts.DrivenTask.Answers : System.Collections.Generic.IReadOnlyList<System.String>? { get; init; }
 Chargehand.Contracts.DrivenTask.BudgetUsd : System.Nullable<System.Decimal> { get; init; }
@@ -216,7 +216,9 @@ Chargehand.Contracts.DrivenTask.Id : System.String { get; init; }
 Chargehand.Contracts.DrivenTask.MaxMinutes : System.Nullable<System.Int32> { get; init; }
 Chargehand.Contracts.DrivenTask.MaxTurns : System.Nullable<System.Int32> { get; init; }
 Chargehand.Contracts.DrivenTask.Ref : System.String? { get; init; }
+Chargehand.Contracts.DrivenTask.Route : System.String? { get; init; }
 Chargehand.Contracts.DrivenTask.Size : System.String? { get; init; }
+Chargehand.Contracts.DrivenTask.Tier : System.String? { get; init; }
 Chargehand.Contracts.DrivenTask.Title : System.String? { get; init; }
 type Chargehand.Contracts.ErrorCode
 Chargehand.Contracts.ErrorCode [System.Text.Json.Serialization.JsonConverterAttribute(typeof(Chargehand.Contracts.SnakeCaseEnumConverter<Chargehand.Contracts.ErrorCode>))]
@@ -361,7 +363,7 @@ type Chargehand.Contracts.RequestContext
 Chargehand.Contracts.RequestContext extends System.Object
 Chargehand.Contracts.RequestContext implements System.IEquatable<Chargehand.Contracts.RequestContext>
 Chargehand.Contracts.RequestContext is sealed class
-Chargehand.Contracts.RequestContext(System.Boolean Interactive, System.String Preset, System.Nullable<System.Decimal> BudgetUsd = default, Chargehand.Contracts.RepositoryRef? Repository = default, System.Nullable<System.Boolean> Approved = default, System.Collections.Generic.IReadOnlyList<System.String>? Verify = default, System.String? Delivery = default, System.Nullable<System.Boolean> Enhance = default, System.String? ParentRequestId = default)
+Chargehand.Contracts.RequestContext(System.Boolean Interactive, System.String Preset, System.Nullable<System.Decimal> BudgetUsd = default, Chargehand.Contracts.RepositoryRef? Repository = default, System.Nullable<System.Boolean> Approved = default, System.Collections.Generic.IReadOnlyList<System.String>? Verify = default, System.String? Delivery = default, System.Nullable<System.Boolean> Enhance = default, System.String? ParentRequestId = default, System.String? Tier = default, System.String? Route = default)
 Chargehand.Contracts.RequestContext.Approved : System.Nullable<System.Boolean> { get; init; }
 Chargehand.Contracts.RequestContext.BudgetUsd : System.Nullable<System.Decimal> { get; init; }
 Chargehand.Contracts.RequestContext.Delivery : System.String? { get; init; }
@@ -370,6 +372,8 @@ Chargehand.Contracts.RequestContext.Interactive : System.Boolean { get; init; }
 Chargehand.Contracts.RequestContext.ParentRequestId : System.String? { get; init; }
 Chargehand.Contracts.RequestContext.Preset : System.String { get; init; }
 Chargehand.Contracts.RequestContext.Repository : Chargehand.Contracts.RepositoryRef? { get; init; }
+Chargehand.Contracts.RequestContext.Route : System.String? { get; init; }
+Chargehand.Contracts.RequestContext.Tier : System.String? { get; init; }
 Chargehand.Contracts.RequestContext.Verify : System.Collections.Generic.IReadOnlyList<System.String>? { get; init; }
 type Chargehand.Contracts.RequestDriven
 Chargehand.Contracts.RequestDriven extends System.Object
