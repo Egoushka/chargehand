@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.34](https://github.com/Egoushka/chargehand/compare/v0.19.33...v0.19.34) (2026-11-30)
+
+
+### Features
+
+* **server:** log per-thread and per-process CPU and GC once a minute ([#1112](https://github.com/Egoushka/chargehand/issues/1112)) ([5be904b](https://github.com/Egoushka/chargehand/commit/5be904bd9e6e4536dee93ff50c4ae01e0a0d8402))
+
 ## [0.19.33](https://github.com/Egoushka/chargehand/compare/v0.19.32...v0.19.33) (2026-11-30)
 
 
