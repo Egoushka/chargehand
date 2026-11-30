@@ -627,6 +627,26 @@
             }
           }
         },
+        "board": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "key_file", "workspace_root"],
+          "description": "Work-board intake (ADR 0102): board items in planned or inbox that carry a work kind and a check are claimed, run as a driven batch, and end in a post with the pull request and the review state. Needs driven.enabled.",
+          "properties": {
+            "url": { "type": "string", "description": "The board daemon's base URL." },
+            "key_file": { "type": "string", "description": "Path of the file holding the board's intake key. The key is read from it at each call and never stored in the profile." },
+            "workspace_root": { "type": "string", "description": "Absolute path of the folder holding the checkouts; an item's first path <root>/<repo>/** is read as <workspace_root>/<root>/<repo>." },
+            "roots": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Folders under workspace_root an item may name. Default personal; work is refused." },
+            "repositories": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Checkout path per repository name, tried before <workspace_root>/<root>/<repo> and <workspace_root>/<repo>." },
+            "poll_seconds": { "type": "integer", "minimum": 30, "maximum": 3600, "description": "Seconds between polls. At most one new item is taken per poll. Default 120." },
+            "budget_class": { "enum": ["S", "M", "L"], "description": "The size class of each task. Default M." },
+            "max_tokens_total": { "type": "integer", "minimum": 1, "description": "Token ceiling of one batch. Default 2000000." },
+            "max_usd_total": { "type": "number", "exclusiveMinimum": 0, "description": "Dollar ceiling of one batch. Default 5." },
+            "max_concurrent": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Board batches running at once. Default 2." },
+            "max_starts_per_hour": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "The loop brake: no new item while this many started in the last hour. Default 30." },
+            "max_load_per_cpu": { "type": "number", "minimum": 0, "maximum": 16, "description": "No new item while the 1-minute load average per CPU is above this. Default 0.7." }
+          }
+        },
         "sweep": {
           "type": "object",
           "additionalProperties": false,
@@ -980,6 +1000,41 @@
               "type": "integer",
               "minimum": 1,
               "description": "The queued items the pool holds at most; enqueue refuses with full beyond it. Default: 1000."
+            },
+            "board": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["wh", "kinds_file"],
+              "description": "Turns on the board producer: planned wheelhouse board items of a runner = \"chargehand\" kind become pool items. Absent: no producer.",
+              "properties": {
+                "wh": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The wheelhouse bin/wh script the producer runs with node."
+                },
+                "kinds_file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The workspace work-kinds.toml."
+                },
+                "every_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Seconds between two reads of the board. Default: 300."
+                },
+                "night_start_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window opens. Default: 20."
+                },
+                "night_end_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window closes. Default: 5."
+                }
+              }
             }
           }
         }

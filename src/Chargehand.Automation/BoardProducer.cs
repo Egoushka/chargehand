@@ -8,12 +8,12 @@ namespace Chargehand.Automation;
 
 /// <summary>A wheelhouse board item as the producer reads it.</summary>
 /// <param name="Repository"><c>source.repo</c> (<c>owner/name</c>); empty when the item has none.</param>
-public sealed record BoardItem(string Id, string Title, string Ask, string State, string Work, string Repository);
+public sealed record PlannedBoardItem(string Id, string Title, string Ask, string State, string Work, string Repository);
 
 /// <summary>Where the producer reads the board.</summary>
 public interface IBoardSource
 {
-    Task<IReadOnlyList<BoardItem>> ListAsync(string kind, CancellationToken ct);
+    Task<IReadOnlyList<PlannedBoardItem>> ListAsync(string kind, CancellationToken ct);
 }
 
 /// <summary>Whether the night-lane window is open now (after the cut-off, before Yehor's wake time).</summary>
@@ -25,7 +25,7 @@ public interface INightWindow
 /// <summary>Reads the board with <c>wh board ls --work KIND --state planned --json</c>.</summary>
 public sealed class WhBoardSource(string wh, string kindsFile) : IBoardSource
 {
-    public async Task<IReadOnlyList<BoardItem>> ListAsync(string kind, CancellationToken ct)
+    public async Task<IReadOnlyList<PlannedBoardItem>> ListAsync(string kind, CancellationToken ct)
     {
         var info = new ProcessStartInfo("node") { RedirectStandardOutput = true };
         foreach (var a in new[] { wh, "board", "ls", "--work", kind, "--state", "planned", "--json" })
@@ -40,12 +40,12 @@ public sealed class WhBoardSource(string wh, string kindsFile) : IBoardSource
         return [.. doc.RootElement.EnumerateArray().Select(Item)];
     }
 
-    private static BoardItem Item(JsonElement e)
+    private static PlannedBoardItem Item(JsonElement e)
     {
         string S(JsonElement parent, string name) => parent.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         var ask = e.TryGetProperty("ask", out var a) && a.ValueKind == JsonValueKind.Object ? S(a, "text") : "";
         var repo = e.TryGetProperty("source", out var s) && s.ValueKind == JsonValueKind.Object ? S(s, "repo") : "";
-        return new BoardItem(S(e, "id"), S(e, "title"), ask, S(e, "state"), S(e, "work"), repo);
+        return new PlannedBoardItem(S(e, "id"), S(e, "title"), ask, S(e, "state"), S(e, "work"), repo);
     }
 }
 
@@ -62,7 +62,7 @@ public sealed class BoardProducer(IReadOnlyDictionary<string, WorkKind> kinds, I
         var nightNow = night.IsOpen(time.GetUtcNow());
         foreach (var kind in kinds.Values.Where(k => k.Runner == "chargehand" && !(nightNow && !k.Night)))
         {
-            IReadOnlyList<BoardItem> items;
+            IReadOnlyList<PlannedBoardItem> items;
             try
             {
                 items = await board.ListAsync(kind.Name, ct);
@@ -87,7 +87,7 @@ public sealed class BoardProducer(IReadOnlyDictionary<string, WorkKind> kinds, I
         return added;
     }
 
-    private static string Body(WorkKind kind, BoardItem item) => new StringBuilder()
+    private static string Body(WorkKind kind, PlannedBoardItem item) => new StringBuilder()
         .Append(CultureInfo.InvariantCulture, $"Board item: {item.Id}\nKind: {kind.Name}\nModel class: {kind.ModelClass}\nGates: {string.Join(", ", kind.Gates)}\n")
         .Append(CultureInfo.InvariantCulture, $"Budget: ${kind.BudgetUsd}\nMax minutes: {kind.MaxMinutes}\n\n{item.Ask}")
         .ToString();

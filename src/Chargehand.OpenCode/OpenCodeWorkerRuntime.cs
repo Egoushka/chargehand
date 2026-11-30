@@ -52,12 +52,14 @@ public sealed class OpenCodeWorkerRuntime : IWorkerRuntime, IRunCleanup, IServic
     public async Task<WorkerSession> CreateAsync(NodeSpec spec, CancellationToken ct)
     {
         var granted = await _services.GrantAsync(spec, ct);
+        var options = spec.Tier is { } tier ? new Dictionary<string, object> { ["service_tier"] = tier } : null;
         var s = await _oc.CreateSessionAsync(new CreateSessionBody(
             spec.Agent,
-            spec.Model is { } m ? new ModelBody(m.ProviderId, m.ModelId, m.Variant) : null,
+            spec.Model is { } m ? new ModelBody(m.ProviderId, m.ModelId, m.Variant, options) : null,
             new LocationBody(spec.Directory),
             spec.Permissions.Append(DenyMcpTools).Concat(granted.Rules).Select(r => new RuleBody(r.Action, r.Resource, r.Effect.ToString().ToLowerInvariant())).ToList(),
-            spec.Metadata), ct);
+            spec.Metadata,
+            spec.Route), ct);
         _services.Bind(s.Id, granted);
         return new WorkerSession(s.Id, s.Location.Directory);
     }

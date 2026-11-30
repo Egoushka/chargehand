@@ -1,6 +1,6 @@
 # The issue sweep: chargehand finds the work, sorts it, does it and merges it
 
-- Status: accepted 2026-11-14 (owner approved the design, adding the schedule's on/off and days from the console; owner's answers in conversation: process everything; sweep at 08:00, 15:00 and 20:00 plus a
+- Status: accepted 2026-11-14 (owner approved the design, adding the schedule's on/off and days from the console; owner's answers in conversation: process everything; sweep at 08:00, 15:00 and 20:00 plus a. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-18b0165b, b-cc202ae4.
   console button; epics are split first; triage and backlog go through the sorting pass; chargehand reviews and merges
   its own green pull requests; the subscription hold is set from the console). Builds on ADR 0099 (the task pool),
   ADR 0051 (intake from GitHub), ADR 0045 (the governor), ADR 0046 (the integrator), ADR 0097 (earned autonomy),

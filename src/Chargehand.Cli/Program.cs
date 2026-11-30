@@ -578,6 +578,17 @@ Chargehand.Modules.Forge.Api.IIntegrationHost? IntegrationHost(Chargehand.Config
         new Chargehand.Modules.Forge.Api.GitHubInstallationTokens(api, appId, installationId, () => profile.Secret(privateKeySecret), TimeProvider.System));
 }
 
+// Board intake (ADR 0102): null unless the profile has automation.board. The intake key is read from its file at each call; its state sits next to the run log.
+Chargehand.Automation.BoardIntake? BoardIntake()
+{
+    if (profile.Automation?.Board is not { Url: { } url, KeyFile: { } keyFile } board)
+        return null;
+    var api = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/') + "/") };
+    var state = Chargehand.Automation.BoardState.Load(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake", "board.json"));
+    return new Chargehand.Automation.BoardIntake(board, new Chargehand.Automation.BoardHost(api, () => File.ReadAllText(keyFile)), runLog,
+        new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, ManagedClones()), state, clones: ManagedClones());
+}
+
 // GitHub intake (ADR 0051): null unless the profile has automation.github. It reads and comments as the integrator's GitHub App; its state sits next to the run log.
 Chargehand.Automation.GitHubIntake? GitHubIntake(Chargehand.Driven.DrivenRun? drivenRun, IWorkerRuntime sortingRuntime)
 {
@@ -829,7 +840,7 @@ async Task<int> Serve()
         Conversations: http.Conversations, ConversationsDirectory: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "conversations"),
         ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events),
         Pool: http.Pool is { } pool ? pool with { Database = pool.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") } : null),
-        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts);
+        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts, BoardIntake());
     await app.StartAsync(ct);
     Console.Error.WriteLine($"chargehand serve: {string.Join(", ", app.Urls)} (/v1/runs, MCP /v1/mcp{(http.Ui ? ", console /console/" : "")})");
     await app.WaitForShutdownAsync(ct);
