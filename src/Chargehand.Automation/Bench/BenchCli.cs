@@ -105,7 +105,7 @@ public static class BenchCli
             }
             try
             {
-                armsFile = BenchArmsFile.Load(File.ReadAllText(armsPath), (profile.McpServers ?? new Dictionary<string, McpServerSettings>()).Keys.ToHashSet(StringComparer.Ordinal), out var armProblems);
+                armsFile = BenchArmsFile.Load(File.ReadAllText(armsPath), (profile.McpServers?.Keys ?? Enumerable.Empty<string>()).ToHashSet(StringComparer.Ordinal), out var armProblems);
                 foreach (var p in armProblems)
                     error.WriteLine($"{armsPath}: {p}");
             }
@@ -116,10 +116,10 @@ public static class BenchCli
             }
             if (armsFile is null)
                 return 2;
-            var driven = armsFile.Arms.Where(a => a.NotBuilt is null && !a.IsBare).Skip(1).FirstOrDefault();
-            if (driven is not null)
+            var second = armsFile.Arms.Where(a => a.NotBuilt is null && !a.IsBare).Skip(1).FirstOrDefault();
+            if (second is not null)
             {
-                error.WriteLine($"arm '{driven.Id}': two chargehand arms cannot be told apart until the runner passes a per-arm model, preset and MCP set; list one.");
+                error.WriteLine($"arm '{second.Id}': two chargehand arms cannot be told apart until the runner passes a per-arm model, preset and MCP set; list one.");
                 return 2;
             }
         }
