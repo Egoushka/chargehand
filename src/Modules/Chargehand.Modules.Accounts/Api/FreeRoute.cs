@@ -28,9 +28,10 @@ public static class FreeTaskClass
 }
 
 /// <summary>What a free-first lookup answered: the models to try in order, or why there are none.</summary>
-public sealed record FreeOffer(FreeTask? Task, FreeTier? Tier, IReadOnlyList<string> Models, string? Reason)
+/// <param name="PaidReason">When no model is offered, which of <see cref="PaidReasons"/> lets the paid slot run (ADR 0104); null while models are offered.</param>
+public sealed record FreeOffer(FreeTask? Task, FreeTier? Tier, IReadOnlyList<string> Models, string? Reason, string? PaidReason = null)
 {
-    public static FreeOffer None(string reason, FreeTask? task = null, FreeTier? tier = null) => new(task, tier, [], reason);
+    public static FreeOffer None(string reason, FreeTask? task = null, FreeTier? tier = null, string paidReason = PaidReasons.NoFreeTask) => new(task, tier, [], reason, paidReason);
 }
 
 /// <summary>The router of the maintainer's list, ported (spec 2026-11-25, D1): the tier of a repository, then the models of that tier graded for the class.</summary>
@@ -50,26 +51,41 @@ public static class FreeRoute
 
     /// <summary>The offer for a run on <paramref name="repositoryPath"/> (the checkout the server's own mapping names; <paramref name="forge"/> is its verified <c>owner/name</c> or null).</summary>
     public static async Task<FreeOffer> OfferAsync(FreeModelCatalog catalog, FreeFirstSettings settings, IRepositoryVisibility visibility,
-        string? repositoryPath, string? forge, FreeTask? task, IReadOnlySet<string> excluded, CancellationToken ct, string? commit = null)
+        string? repositoryPath, string? forge, FreeTask? task, IReadOnlySet<string> excluded, CancellationToken ct, string? commit = null,
+        IReadOnlySet<string>? cooling = null)
     {
         if (task is not { } t)
             return FreeOffer.None("the node has no task class");
         if (t == FreeTask.Edit)
             return FreeOffer.None("edit runs are not routed to free models", t);
         if (repositoryPath is null)
-            return FreeOffer.None("the run names no repository", t);
+            return FreeOffer.None("the run names no repository", t, paidReason: PaidReasons.WorkFence);
         if (FreeFence.Refusal(repositoryPath, settings.Denied, commit) is { } fenced)
-            return FreeOffer.None(fenced, t);
+            return FreeOffer.None(fenced, t, paidReason: PaidReasons.WorkFence);
         var seen = forge is null ? RepositoryVisibility.Unknown : await visibility.LookupAsync(forge, ct).ConfigureAwait(false);
         var tier = TierFor(seen);
-        var models = Models(catalog, tier, t, settings.ProviderList).Where(m => !excluded.Contains(m)).ToList();
-        return models.Count == 0 ? FreeOffer.None("no free model is graded for this class and tier", t, tier) : new FreeOffer(t, tier, models, null);
+        var eligible = Models(catalog, tier, t, settings.ProviderList);
+        if (eligible.Count == 0)
+            return FreeOffer.None("no free model is graded for this class and tier", t, tier, PaidReasons.GradeNo);
+        var models = eligible.Where(m => !excluded.Contains(m) && cooling?.Contains(m) != true).ToList();
+        if (models.Count > 0)
+            return new FreeOffer(t, tier, models, null);
+        // Nothing left: a model of this run that failed makes it free-failed; otherwise every eligible model is cooling.
+        return eligible.Any(excluded.Contains)
+            ? FreeOffer.None("every eligible free model failed this run", t, tier, PaidReasons.FreeFailed)
+            : FreeOffer.None("every eligible free model is cooling after a rate limit", t, tier, PaidReasons.AllExhausted);
     }
 }
 
 /// <summary>The profile's <c>free_first</c> block (spec 2026-11-25): where the mounted list is, which directory names never go to a free model, and which providers the OpenCode server holds.</summary>
-public sealed record FreeFirstSettings(string? ModelsFile = null, IReadOnlyList<string>? DenyPathSegments = null, IReadOnlyList<string>? Providers = null, string? GithubTokenSecret = null)
+public sealed record FreeFirstSettings(string? ModelsFile = null, IReadOnlyList<string>? DenyPathSegments = null, IReadOnlyList<string>? Providers = null, string? GithubTokenSecret = null,
+    string? LedgerFile = null, IReadOnlyDictionary<string, int>? MaxOutputTokens = null, int? CooldownMinutes = null, IReadOnlyList<string>? QualityPresets = null)
 {
+    /// <summary>Presets that stay on the paid slot for quality (ADR 0104).</summary>
+    public IReadOnlyList<string> Quality => QualityPresets ?? ["gate", "escalate"];
+
+    public TimeSpan Cooldown => TimeSpan.FromMinutes(CooldownMinutes is > 0 ? CooldownMinutes.Value : 60);
+
     public IReadOnlyList<string> Denied => DenyPathSegments is { Count: > 0 } ? DenyPathSegments : FreeFence.DefaultDeny;
 
     public IReadOnlyList<string> ProviderList => Providers is { Count: > 0 } ? Providers : ["opencode"];
@@ -80,5 +96,7 @@ public sealed record FreeFirstSettings(string? ModelsFile = null, IReadOnlyList<
             yield return "free_first.models_file is required";
         if (DenyPathSegments is { } deny && deny.Any(d => d.Contains('/', StringComparison.Ordinal) || d.Trim().Length == 0))
             yield return "free_first.deny_path_segments: a directory name each, no slash";
+        if (MaxOutputTokens is { } caps && caps.Any(c => c.Value <= 0 || !Enum.TryParse<FreeTask>(c.Key, true, out _)))
+            yield return "free_first.max_output_tokens: a task class (ask, review, plan, mechanical, critic, edit) and a positive count each";
     }
 }
