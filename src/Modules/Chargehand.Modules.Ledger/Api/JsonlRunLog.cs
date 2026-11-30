@@ -24,6 +24,13 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
 
     private readonly ConcurrentDictionary<long, byte> _reported = new();
 
+    private RunLogIndex? _index;
+
+    private RunLogIndex Index => _index ??= new RunLogIndex(path, TryParse);
+
+    /// <summary>How many times reads went to the file's bytes: the cost a poll adds when nothing was appended is none (see <see cref="RunLogIndex"/>).</summary>
+    public long Scans => Index.Scans;
+
     public Task AppendAsync(StartRecord record, CancellationToken ct) => Append("start", JsonSerializer.SerializeToNode(record, LedgerJsonContext.Default.StartRecord)!, ct);
 
     public Task AppendAsync(CallRecord record, CancellationToken ct) => Append("call", JsonSerializer.SerializeToNode(record, LedgerJsonContext.Default.CallRecord)!, ct);
@@ -34,29 +41,13 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
 
     public async Task<RunEntry> ReadAsync(string runId, CancellationToken ct)
     {
-        StartRecord? start = null;
-        RunRecord? run = null;
-        var calls = new List<CallRecord>();
-        await foreach (var line in Lines(ct))
-        {
-            using var doc = line;
-            var root = doc.RootElement;
-            if (StringOf(root, "run_id") != runId)
-                continue;
-            switch (StringOf(root, "type"))
-            {
-                case "start":
-                    start = root.Deserialize(LedgerJsonContext.Default.StartRecord);
-                    break;
-                case "run":
-                    run = root.Deserialize(LedgerJsonContext.Default.RunRecord);
-                    break;
-                case "call":
-                    calls.Add(root.Deserialize(LedgerJsonContext.Default.CallRecord)!);
-                    break;
-            }
-        }
-        return new(start, run, calls);
+        var (start, run, calls) = await Index.ReadAsync(i => (
+            i.Starts.TryGetValue(runId, out var s) ? new[] { s } : [],
+            i.Runs.TryGetValue(runId, out var r) ? new[] { r } : [],
+            i.CallLines.TryGetValue(runId, out var c) ? c.ToArray() : []), ct);
+        return new((await Index.LoadAsync(start, LedgerJsonContext.Default.StartRecord, ct)).FirstOrDefault(),
+            (await Index.LoadAsync(run, LedgerJsonContext.Default.RunRecord, ct)).FirstOrDefault(),
+            await Index.LoadAsync(calls, LedgerJsonContext.Default.CallRecord, ct));
     }
 
     public async Task<IReadOnlyList<RunSummary>> ListAsync(RunListQuery query, CancellationToken ct)
@@ -101,8 +92,12 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
 
     public async Task<ActorSpend> SpendAsync(string actor, DateTimeOffset since, CancellationToken ct)
     {
-        var (starts, finished, calls) = await ReadSpendRowsAsync(since, ct);
-        var callsOf = calls.ToLookup(c => c.RunId);
+        return await Index.ReadAsync(i => Spend(i.SpendStarts, i.SpendRuns, i.SpendCalls, actor, since), ct);
+    }
+
+    private static ActorSpend Spend(Dictionary<string, SpendStart> starts, Dictionary<string, SpendRun> finished, List<SpendCall> allCalls, string actor, DateTimeOffset since)
+    {
+        var callsOf = allCalls.Where(c => c.Started >= since).ToLookup(c => c.RunId);
         // A task or call under a batch is inside the batch's usage.
         bool InBatch(SpendStart start)
         {
@@ -129,83 +124,12 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
         return total.Result();
     }
 
-    public async Task<IReadOnlyList<(DateTimeOffset At, SubscriptionUsage Usage)>> SubscriptionUsageAsync(DateTimeOffset since, CancellationToken ct)
-    {
-        List<(DateTimeOffset At, SubscriptionUsage Usage)> readings = [];
-        await foreach (var line in Lines(ct))
-        {
-            using var doc = line;
-            var root = doc.RootElement;
-            if (StringOf(root, "type") != "call")
-                continue;
-            var call = root.Deserialize(LedgerJsonContext.Default.CallRecord)!;
-            if (call.SubscriptionUsage is { } usage && call.Started >= since)
-                readings.Add((call.Started, usage));
-        }
-        readings.Sort((a, b) => a.At.CompareTo(b.At));
-        return readings;
-    }
+    public Task<IReadOnlyList<(DateTimeOffset At, SubscriptionUsage Usage)>> SubscriptionUsageAsync(DateTimeOffset since, CancellationToken ct) =>
+        Index.ReadAsync<IReadOnlyList<(DateTimeOffset At, SubscriptionUsage Usage)>>(i => [.. i.Usage.Where(u => u.Started >= since).OrderBy(u => u.Started).Select(u => (u.Started, u.Usage))], ct);
 
-    public async Task<IReadOnlyList<SubscriptionReading>> SubscriptionReadingsAsync(string actor, DateTimeOffset since, CancellationToken ct)
-    {
-        HashSet<string> runs = [];
-        List<CallRecord> calls = [];
-        await foreach (var line in Lines(ct))
-        {
-            using var doc = line;
-            switch (StringOf(doc.RootElement, "type"))
-            {
-                case "start":
-                    var start = doc.RootElement.Deserialize(LedgerJsonContext.Default.StartRecord)!;
-                    if (start.Actor == actor)
-                        runs.Add(start.RunId);
-                    break;
-                case "call":
-                    var call = doc.RootElement.Deserialize(LedgerJsonContext.Default.CallRecord)!;
-                    if (call.Started >= since && call.SubscriptionUsage is not null)
-                        calls.Add(call);
-                    break;
-            }
-        }
-        return [.. calls.Where(c => runs.Contains(c.RunId)).OrderBy(c => c.Started).Select(c => new SubscriptionReading(c.Started, c.SubscriptionUsage!))];
-    }
-
-    /// <summary>One pass over the lines, keeping a few fields of each run: the account standing is read on every console request, so it must not hold the log's records.
-    /// Calls older than <paramref name="since"/> are not kept.</summary>
-    private async Task<(Dictionary<string, SpendStart> Starts, Dictionary<string, SpendRun> Finished, List<SpendCall> Calls)> ReadSpendRowsAsync(DateTimeOffset since, CancellationToken ct)
-    {
-        Dictionary<string, SpendStart> starts = [];
-        Dictionary<string, SpendRun> finished = [];
-        List<SpendCall> calls = [];
-        await foreach (var line in Lines(ct))
-        {
-            using var doc = line;
-            var root = doc.RootElement;
-            switch (StringOf(root, "type"))
-            {
-                case "start":
-                    var start = root.Deserialize(LedgerJsonContext.Default.StartRecord)!;
-                    starts[start.RunId] = new(start.Actor, start.ParentRunId, start.Request.Driven is not null, start.BootId, start.Pid);
-                    break;
-                case "run":
-                    var run = root.Deserialize(LedgerJsonContext.Default.RunRecord)!;
-                    finished[run.RunId] = new(run.Finished, run.Result.Usage.Usd, run.Credential, run.Result.Usage.Input + run.Result.Usage.Output);
-                    break;
-                case "call":
-                    var call = root.Deserialize(LedgerJsonContext.Default.CallRecord)!;
-                    if (call.Started >= since)
-                        calls.Add(new(call.RunId, call.Usd, call.Credential, call.Tokens is { } t ? t.Input + t.Output : 0));
-                    break;
-            }
-        }
-        return (starts, finished, calls);
-    }
-
-    private readonly record struct SpendStart(string? Actor, string? ParentRunId, bool Driven, string? BootId, int Pid);
-
-    private readonly record struct SpendRun(DateTimeOffset Finished, decimal? Usd, string? Credential, long Tokens);
-
-    private readonly record struct SpendCall(string RunId, decimal? Usd, string? Credential, long Tokens);
+    public Task<IReadOnlyList<SubscriptionReading>> SubscriptionReadingsAsync(string actor, DateTimeOffset since, CancellationToken ct) =>
+        Index.ReadAsync<IReadOnlyList<SubscriptionReading>>(i => [.. i.Usage.Where(u => u.Started >= since && i.ActorsOf.TryGetValue(u.RunId, out var actors) && actors.Contains(actor))
+            .OrderBy(u => u.Started).Select(u => new SubscriptionReading(u.Started, u.Usage))], ct);
 
     /// <summary>Dollars count as billed only for a credential that is billed; tokens and the price-table figure count for every one.</summary>
     private sealed class SpendTotal
@@ -270,28 +194,11 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
         return new(starts, runs, calls, scores);
     }
 
-    /// <summary>The latest start and run record of each run, in the order the runs first appear; calls and scores are parsed no further than their tag, so the console's run index holds a part of the log.</summary>
+    /// <summary>The latest start and run record of each run, in the order the runs first appear; calls and scores are not read at all, so the console's run index holds a part of the log.</summary>
     public async Task<RunLogData> ReadRunsAsync(CancellationToken ct)
     {
-        Dictionary<string, StartRecord> starts = [];
-        Dictionary<string, RunRecord> runs = [];
-        await foreach (var line in Lines(ct))
-        {
-            using var doc = line;
-            var root = doc.RootElement;
-            switch (StringOf(root, "type"))
-            {
-                case "start":
-                    var start = root.Deserialize(LedgerJsonContext.Default.StartRecord)!;
-                    starts[start.RunId] = start;
-                    break;
-                case "run":
-                    var run = root.Deserialize(LedgerJsonContext.Default.RunRecord)!;
-                    runs[run.RunId] = run;
-                    break;
-            }
-        }
-        return new([.. starts.Values], [.. runs.Values], [], []);
+        var (starts, runs) = await Index.ReadAsync(i => (i.Starts.Values.ToArray(), i.Runs.Values.ToArray()), ct);
+        return new(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
     }
 
     private static string? StringOf(JsonElement element, string name) =>
