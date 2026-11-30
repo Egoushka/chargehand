@@ -1,6 +1,6 @@
 # Dynamic fan-out: a lead run picks how many parts a task becomes, inside the batch's caps
 
-- Status: draft for the maintainer's review. No code. Every decision below is the proposer's.
+- Status: draft for the maintainer's review. No code. Every decision below is the proposer's. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-24167887, b-c35c9a68.
 - Date: 2026-10-18
 
 ## Goal
