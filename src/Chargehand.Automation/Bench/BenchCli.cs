@@ -195,20 +195,6 @@ public static class BenchCli
         }
     }
 
-        // The server comes first: a run that cannot reach one should not have started a container engine.
-        var (client, serverProblem) = server(options.TryGetValue("--url", out var url) ? ["--url", url] : []);
-        if (client is null)
-        {
-            error.WriteLine(serverProblem);
-            return 2;
-        }
-        using (client)
-        {
-            var (engine, helper, files) = engines();
-            return await new BenchRunner(workspace, new BenchServer(client), new ContainerAcceptanceRunner(engine, helper, files, limits), output).RunAsync(set, bench, ct);
-        }
-    }
-
     private static bool TryNumber<T>(string text, out T? value) where T : struct, IParsable<T>, IComparable<T>
     {
         value = null;
