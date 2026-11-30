@@ -169,6 +169,45 @@ public sealed class PoolTests
     }
 
     [Fact]
+    public async Task A_refusal_that_repeats_for_another_repository_is_not_tried_on_the_scopes_behind()
+    {
+        using var kit = new PoolKit();
+        foreach (var repository in new[] { "owner/one", "owner/two", "owner/three" })
+            foreach (var area in new[] { "a", "b", "c" })
+                await kit.AddAsync(area, $"{repository} {area}", repository: repository);
+        kit.Starter.Refusal = "the daily cap is used up";
+
+        var tick = await kit.Pool.TickAsync(None);
+
+        Assert.Equal(("starter", "the daily cap is used up"), (tick.Reason, tick.Detail));
+        Assert.Equal(["owner/one", "owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
+        var items = await kit.Pool.ItemsAsync(null, None);
+        Assert.All(items, i => Assert.Equal(PoolStatus.Queued, i.Status));
+        Assert.Equal(3, items.Count(i => i.Reason == "starter"));
+        Assert.All(await kit.Pool.WorkersAsync(None), w => Assert.NotNull(w.ReleasedAt));
+
+        kit.Starter.Refusal = null;
+        Assert.NotNull((await kit.Pool.TickAsync(None)).Worker);
+    }
+
+    [Fact]
+    public async Task A_refusal_of_one_repository_leaves_the_others_to_start()
+    {
+        using var kit = new PoolKit();
+        await kit.AddAsync("a", "one a", repository: "owner/one");
+        await kit.AddAsync("b", "one b", repository: "owner/one");
+        await kit.AddAsync("c", "one c", repository: "owner/one");
+        await kit.AddAsync("a", "two a", repository: "owner/two");
+        kit.Starter.Refusal = "owner/one has no origin/HEAD";
+        kit.Starter.RefusedRepository = "owner/one";
+
+        var tick = await kit.Pool.TickAsync(None);
+
+        Assert.NotNull(tick.Worker);
+        Assert.Equal(["owner/one", "owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
+    }
+
+    [Fact]
     public async Task A_scope_whose_start_throws_is_held_and_the_scope_behind_it_starts()
     {
         using var kit = new PoolKit();
