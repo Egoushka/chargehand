@@ -11,6 +11,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Economics.Api;
 using Chargehand.Modules.Events.Api;
+using Chargehand.Modules.Gateway.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.PeerClones.Api;
@@ -35,6 +36,7 @@ namespace Chargehand;
 /// <param name="publicFree">The free-model pool (ADR 0093): hands out its runtime to a run of the pool preset on a repository that qualifies, and refuses the pool preset anywhere else; null: no pool, and the default pool preset is refused.</param>
 /// <param name="runtimeFor">The runtime a run of the given account uses (ADR 0053), which throws for an account that may use no model credential; null: <paramref name="runtime"/> for every run.</param>
 /// <param name="routing">The budget router (ADR 0095), shared with the driven batches so a pool a provider refused is out for both; null: one of this orchestrator's own, off unless the profile enables <c>pools</c>.</param>
+/// <param name="freeFirst">Free models first (ADR 0103): a run that does not write is offered the free models of its task class on the OpenCode server, then its own model; null: every run uses its own model.</param>
 /// <param name="events">The event log (ADR 0090); a fresh checkout is announced there so the cache warmer can restore it ahead of the agent; null: nothing is announced.</param>
 /// <param name="reuseReviews">A review of the same commit and diff as a completed one of the same account returns that review (<see cref="ReviewReuse"/>, issue 448); false: every review runs.</param>
 /// <param name="peerClones">Resolves <c>gh:owner/name</c> into a shallow clone for an account with <c>public_clone</c>; null: such a path is refused like any other repository outside the roots.</param>
@@ -54,9 +56,13 @@ public sealed class Orchestrator(
     bool reuseReviews = false,
     IPeerCloneManager? peerClones = null,
     PoolRouting? routing = null,
-    IEventLog? events = null)
+    IEventLog? events = null,
+    FreeFirstGate? freeFirst = null)
 {
     public const string NodeKindName = "worker";
+
+    /// <summary>One repository context pack per repository, rebuilt only when its commit changes (issue #435), shared by every run this orchestrator serves.</summary>
+    private readonly RepositoryPackCache _packs = new();
 
     private readonly PoolRouting _routing = routing ?? new PoolRouting(profile.Pools, runLog, classifier: new DataClassifier(profile, publicFree?.Pool), warn: message => Console.Error.WriteLine($"chargehand: {message}"));
 
@@ -118,6 +124,10 @@ public sealed class Orchestrator(
         RunRoute? route = null;
         DataClass? dataClass = null;
         var asked = request;
+        // Free models first (ADR 0103): the free models a run has given up on, and every model it tried, for the run record.
+        HashSet<string> freeTried = [];
+        List<RunAttempt> attempts = [];
+        string? freeNote = null;
         // A provider's refusal of the pool that pays (a 402, a 429, a used quota) on a run that did no work runs it again on the next pool (ADR 0095): the same run id, at most one try per pool,
         // and one run record, the last try's. A run that produced something is never repeated.
         for (var attempt = 1; ; attempt++)
@@ -129,6 +139,9 @@ public sealed class Orchestrator(
             credential = null;
             subscription.Clear();
             route = null;
+            string? freeNow = null;
+            string? ranModel = null;
+            string? ranRuntime = null;
             List<IAsyncDisposable> leases = [];
             try
             {
@@ -150,11 +163,24 @@ public sealed class Orchestrator(
                 var pooled = publicFree?.Owns(worker) == true;
                 // With the budget router on (ADR 0095) intake runs on the router's model; the pool's runs never go through it.
                 dataClass ??= await _routing.ClassifyAsync(asked.Context.Repository?.Path, ct);
-                var intakeModelId = pooled ? publicFree!.IntakeModel : (await _routing.RouteAsync(IntakeRouteKind, null, profile.IntakeModel, dataClass.Value, ct)).Model;
-                var intakeLabel = _routing.On && !pooled ? intakeModelId ?? intakeModel : intakeModel;
-                credential = worker.Credential;
                 var preset = Preset.Load(Path.Combine(rootDirectory, "presets"), presetName);
                 var (kindName, kind) = AnswerKind(preset);
+                // Free models first (ADR 0103), before the budget router: a spent pool must not stop a run a free model could take. The free server knows only its own models, so intake and
+                // the support check run on the same free model, never on the owner's.
+                FreeOffer? offer = null;
+                if (freeFirst is not null && !pooled)
+                {
+                    offer = await freeFirst.OfferAsync(presetName, kind, request.Context.Repository?.Path, request.Context.Repository?.Commit, freeTried, ct);
+                    freeNote ??= FreeFirstGate.Describe(offer);
+                    if (offer.Models.Count > 0)
+                    {
+                        freeNow = offer.Models[0];
+                        worker = freeFirst.Runtime;
+                    }
+                }
+                var intakeModelId = freeNow ?? (pooled ? publicFree!.IntakeModel : (await _routing.RouteAsync(IntakeRouteKind, null, profile.IntakeModel, dataClass.Value, ct)).Model);
+                var intakeLabel = freeNow ?? (_routing.On && !pooled ? intakeModelId ?? intakeModel : intakeModel);
+                credential = worker.Credential;
                 // An ACP agent runs research presets only, and a dollar cap holds only on counted tokens (ADR 0086, decisions 8 and 10).
                 if (kind.Writes && worker.ResearchOnly)
                     throw new ChargehandException(ErrorCode.InvalidRequest, $"preset {presetName} writes, and this runtime runs research presets only",
@@ -165,6 +191,8 @@ public sealed class Orchestrator(
                 // A writing preset without a sandbox is refused before anything is spent (ADR 0035).
                 var sandbox = kind.Writes ? (sandboxFor ?? SandboxSelector.Select)(profile.Sandbox) : null;
                 // A key that cannot be used stops the run before anything is spent (ADR 0036).
+                signingKey?.Dispose();
+                signingKey = null;
                 signingKey = ResultSigner.Load(profile.Signing, Environment.GetEnvironmentVariable);
                 // A completed review of the same commit and diff answers this one (issue 448); the stored result is signed and recorded as this run's.
                 if (reuseReviews && await ReviewReuse.FindAsync(runLog, request, actor, ct) is { } stored)
@@ -175,8 +203,9 @@ public sealed class Orchestrator(
                 else
                 {
                     // Unset when the profile maps no real model to the preset's placeholder: the runtime uses its own default. The budget router, when on, names it and records who pays (ADR 0095).
-                    var routed = pooled ? new Routed(profile.ResolveModel(kind.Model), null) : await _routing.RouteAsync(presetName, null, profile.ResolveModel(kind.Model), dataClass!.Value, ct);
+                    var routed = freeNow is not null ? new Routed(freeNow, null) : pooled ? new Routed(profile.ResolveModel(kind.Model), null) : await _routing.RouteAsync(presetName, null, profile.ResolveModel(kind.Model), dataClass!.Value, ct);
                     var workerModel = routed.Model;
+                    (ranModel, ranRuntime) = (workerModel ?? "auto", RuntimeName(worker));
                     route = routed.Route;
                     var callerBlocks = (request.CallerBlocks ?? []).Select(PromptChains.VerifyCallerBlock).ToList();
                     var local = await IsLocalAsync(request, ct);
@@ -194,7 +223,7 @@ public sealed class Orchestrator(
                         intakeSkipped = given is not null;
                         span?.SetTag("chargehand.intake.skipped", intakeSkipped);
                         intake = given is not null ? GenerateIntake.Given(request, given, kind.Checkout)
-                            : await new GenerateIntake(worker, ParseModel(intakeModelId), intakeBlock, runId, kind.Checkout).RunAsync(request, ct);
+                            : await new GenerateIntake(worker, ParseModel(intakeModelId), intakeBlock, runId, kind.Checkout, preset.AllowedActions).RunAsync(request, ct);
                         span?.SetTag("chargehand.intake.action", intake.Spec?.Action.ToString().ToLowerInvariant() ?? "needs_input");
                         foreach (var c in intake.Calls)
                             await runLog.AppendAsync(new CallRecord(runId, "intake", "intake", null, null, intakeLabel, c.Started, c.LatencyMs, null, null, intakeChain), ct);
@@ -260,6 +289,17 @@ public sealed class Orchestrator(
                 foreach (var lease in leases)
                     await lease.DisposeAsync();
             }
+            if (freeFirst is not null && ranModel is not null)
+            {
+                attempts.Add(new RunAttempt(ranModel, ranRuntime!, freeNow is not null, FreeFirstGate.Outcome(result), FreeFirstGate.Detail(result)));
+                if (freeNow is not null && FreeFirstGate.FallsThrough(result))
+                {
+                    // A free attempt wrote nothing (writing nodes are never offered), so the next model runs the same request from the start.
+                    freeTried.Add(freeNow);
+                    attempt--;
+                    continue;
+                }
+            }
             var refused = _routing.Ended(route, result.Error);
             if (!refused || attempt >= Math.Max(1, _routing.Pools) || result.Artifacts.Count > 0)
                 break;
@@ -276,7 +316,7 @@ public sealed class Orchestrator(
         run?.SetTag("chargehand.action", executed is null ? null : Name(executed.Value));
         // A caller's cancel must not stop the record of it from being written.
         await runLog.AppendAsync(new RunRecord(runId, started, DateTimeOffset.UtcNow, presetName, intake?.Spec is null ? null : Name(intake.Spec.Action), intake?.Spec, result,
-            executed is null ? null : Name(executed.Value), extensions.ToReport(), actor, credential, intakeSkipped ? true : null, route, SubscriptionUsage: subscription.Latest), cancelledByCaller?.Invoke() == true ? CancellationToken.None : ct);
+            executed is null ? null : Name(executed.Value), extensions.ToReport(), actor, credential, intakeSkipped ? true : null, route, SubscriptionUsage: subscription.Latest, Attempts: attempts.Count > 0 ? attempts : null, FreeFirst: freeNote), cancelledByCaller?.Invoke() == true ? CancellationToken.None : ct);
         await ReportOutcome(enhanced, result, executed);
         progress?.Invoke(RunStatus.Of(runId, RunStatus.StateOf(result.Status), RunEventKind.RunFinished) with { Result = result });
         return result;
@@ -286,6 +326,15 @@ public sealed class Orchestrator(
     /// Asks the prompt enhancer about the request's text (ADR 0041). The answer is only recorded: the original is what intake and the
     /// workers get, because no one is there to accept a rewrite. The guard makes this fail open; only the caller's cancellation escapes.
     /// </summary>
+    /// <summary>The runtime of a worker as the run record names it.</summary>
+    private static string RuntimeName(IWorkerRuntime worker) => worker.GetType().Name switch
+    {
+        var n when n.Contains("OpenCode", StringComparison.Ordinal) => "opencode",
+        var n when n.Contains("ClaudeCode", StringComparison.Ordinal) => "claude_code",
+        var n when n.Contains("Acp", StringComparison.Ordinal) => "acp",
+        var n => n,
+    };
+
     private async Task<Enhanced?> Enhance(RunRequest request, Activity? run, CancellationToken ct)
     {
         if (enhancer is null || request.Context.Enhance == false || string.IsNullOrWhiteSpace(request.Text))
@@ -373,19 +422,26 @@ public sealed class Orchestrator(
     /// <summary>Records a run that was cancelled before it started (it was queued): a start record and a failed result with <c>cancelled</c>.</summary>
     /// <summary>The checkouts this server reads (<see cref="RepositoryNames"/>) with the commit each has checked out, for the repositories tool.</summary>
     /// <summary>Whether a run of <paramref name="actor"/> bills a priced API key, which a dollar budget binds (ADR 0082); an account that may use no credential spends nothing.</summary>
-    public bool Priced(string? actor)
+    public bool Priced(string? actor) => Billing(actor) is { Credential: "api_key" };
+
+    /// <summary>The credential kind a run of <paramref name="actor"/> bills and the subscription whose windows its runtime reports (ADR 0100); null for an account that may use no credential.</summary>
+    public (string Credential, string? UsageProvider)? Billing(string? actor)
     {
         try
         {
-            return (runtimeFor?.Invoke(actor) ?? runtime).Credential == "api_key";
+            var worker = runtimeFor?.Invoke(actor) ?? runtime;
+            return (worker.Credential, worker.UsageProvider);
         }
         catch (ChargehandException)
         {
-            return false;
+            return null;
         }
     }
 
     public Task<IReadOnlyList<RepositoryHead>> RepositoriesAsync(CancellationToken ct) => RepositoryNames.HeadsAsync(RepositoryNames.List(profile), ct);
+
+    /// <summary>Deletes the oldest clones under worker_root/.checkouts (<see cref="CheckoutSweep.Prune"/>, issue #509). Call once, at start, before any run can make or read one.</summary>
+    public IReadOnlyList<string> SweepCheckouts() => CheckoutSweep.Prune(profile.WorkerRoot);
 
     public async Task<ResultContract> RecordCancelledAsync(RunRequest request, string runId, string? parentRunId, Action<RunStatus>? progress = null, string? actor = null)
     {
@@ -438,8 +494,11 @@ public sealed class Orchestrator(
         // Recalled facts go in the prompt text, after the task (ADR 0007 order; ADR 0010 keeps instructions fixed, so
         // siblings still fork). The chain records them as one runtime block per source that contributed.
         // A pool run sends its prompt to free providers: facts retained from other repositories stay out of it, and its claims stay out of memory (ADR 0093).
+        // The repository context pack (ADR 0048, issue #435) is read-only and deterministic, so it goes in the prompt text next to the other
+        // volatile notes, never into the fixed instructions that siblings fork from (ADR 0010).
+        var packNote = kind.Checkout && commit.Length > 0 ? RepositoryPackNote(_packs.GetOrBuild(repository, directory, commit)) : "";
         var stack = local ? memory?.LocalOnly() : publicFree?.Owns(worker) == true ? null : memory;
-        var recall = await Recall(stack, request.Text, run, extensions, ct);
+        var recall = await Recall(stack, request.Text, repository.Length > 0 ? EnvironmentFacts.Query(repository) : null, run, extensions, ct);
         var facts = recall.Prompt;
         chain = chain with { Blocks = [.. chain.Blocks, .. recall.Blocks] };
         // Granted once per run and shared by every node; the tools hash covers the grant, and is today's when there is none.
@@ -451,7 +510,7 @@ public sealed class Orchestrator(
         {
             var nodeRequest = new NodeRequest(runId, node.Id, traceId,
                 new NodeSpec(directory, kind.OpencodeAgent, ParseModel(workerModel), kind.Rules, new Dictionary<string, string> { [IRunCleanup.RunMetadataKey] = runId, ["chargehand.node"] = node.Id }, granted),
-                instructions, TaskText(request, spec, commit, changeNote, inputText, callerBlocks, node, plan.Count, upstream) + facts + ServiceCitationNote(granted) + ExcludedNote(excluded), chain, directory, commit,
+                instructions, TaskText(request, spec, commit, changeNote, inputText, callerBlocks, node, plan.Count, upstream) + packNote + facts + ServiceCitationNote(granted) + ExcludedNote(excluded), chain, directory, commit,
                 (request.Inputs ?? []).Select(i => i.Id).ToHashSet(), inputText, cap, TimeSpan.FromMinutes(15),
                 maxInputTokens, kind.Compaction?.TriggerTokens, fork,
                 workspace is null ? null : async (_, token) =>
@@ -571,6 +630,8 @@ public sealed class Orchestrator(
     {
         if (memory is null || result.Status != ResultStatus.Completed)
             return;
+        if (repository.Length > 0 && EnvironmentFacts.From(result) is { Count: > 0 } environment)
+            await memory.RetainAsync(EnvironmentFacts.Item(environment, repository, runId, DateTimeOffset.UtcNow), ct);
         var selection = commit.Length == 0 ? new RetainSelection([], []) : RetainableClaims.From(result);
         if (selection.Skipped.Count > 0)
             run?.SetTag("chargehand.retain.claims_left_out", selection.Skipped.Count);
@@ -587,11 +648,11 @@ public sealed class Orchestrator(
     }
 
     /// <summary>Memory is optional context: a source that fails leaves the run without its facts rather than failing it.</summary>
-    private static async Task<RecallOutcome> Recall(MemoryStack? memory, string query, Activity? run, ExtensionsCollector extensions, CancellationToken ct)
+    private static async Task<RecallOutcome> Recall(MemoryStack? memory, string query, string? environmentQuery, Activity? run, ExtensionsCollector extensions, CancellationToken ct)
     {
         if (memory is null)
             return new RecallOutcome([], "", []);
-        var outcome = await memory.RecallAsync(query, ct);
+        var outcome = await memory.RecallAsync(query, ct, environmentQuery);
         extensions.Recalled(outcome.Sources.Select(s => new MemoryReport(s.Source, s.Items.Count, s.SkippedReason, 0, null)));
         foreach (var s in outcome.Sources)
             if (s.SkippedReason is { } reason)
@@ -669,7 +730,7 @@ public sealed class Orchestrator(
     /// The worker reads a clone of the caller's repository at the requested commit, made under worker_root (ADR 0023):
     /// the source may sit anywhere under the profile's repository roots, the worker's directory stays outside the
     /// OpenCode user's home (ADR 0003), and the source's uncommitted and ignored files never reach the worker. A clone
-    /// per source and commit is reused and never deleted (ADR 0015). The clone's working tree holds no file the node kind may
+    /// per source and commit is reused and never deleted (ADR 0015); a run whose clone loses the race to that path deletes its own. The clone's working tree holds no file the node kind may
     /// not read (ADR 0006): OpenCode's grep searches any path or include glob it is given, and its permission resource is
     /// the search pattern, so a read deny cannot keep it out of a file. Such files are left out of the working tree, or,
     /// with <paramref name="refuseDenied"/>, refuse the run. Returns the files left out.
@@ -692,7 +753,7 @@ public sealed class Orchestrator(
         if (!Directory.Exists(Path.Combine(dir, ".git")) || await Git(dir, ct, "rev-parse", "HEAD") != commit)
         {
             // Built beside the final path and moved into it, so an interrupted clone is never reused.
-            // ponytail: a failed clone leaves its temporary directory behind; sweep .checkouts by hand if that piles up.
+            // ponytail: a failed clone leaves its temporary directory behind; CheckoutSweep (issue #509) clears it with the rest once it idles past MaxAge.
             var temp = $"{dir}.tmp-{Guid.NewGuid():N}";
             var parent = Path.GetDirectoryName(dir)!;
             Directory.CreateDirectory(parent);
@@ -703,6 +764,7 @@ public sealed class Orchestrator(
                 || await Git(temp, ct, "checkout", "-q", "--detach", commit) is null)
                 throw new ChargehandException(ErrorCode.CheckoutInvalid, $"could not clone {source} at {commit[..12]} into {Path.GetDirectoryName(dir)}",
                     "Check that worker_root is writable and has free space.");
+            var moved = true;
             try
             {
                 Directory.Move(temp, dir);
@@ -712,18 +774,42 @@ public sealed class Orchestrator(
                 // Another run made the same clone first; anything else at that path is not ours to replace.
                 if (await Git(dir, ct, "rev-parse", "HEAD") != commit)
                     throw;
+                moved = false;
+                TryDelete(temp);
             }
-            if (events is not null)
+            // Only the run whose clone landed announces it, so concurrent runs on one commit warm it once.
+            if (moved && events is not null)
                 await CheckoutAnnouncer.AnnounceAsync(events, $"{Path.GetFileName(Path.GetDirectoryName(dir))}/{commit[..12]}", ct);
         }
-        var denied = await DeniedFiles(dir, kind.Permissions, ct);
+        else if (events is not null)
+        {
+            // A queued branch on a checkout that already exists: tell the warmer so it is refreshed ahead of the worker.
+            await CheckoutAnnouncer.AnnounceQueuedAsync(events, $"{Path.GetFileName(Path.GetDirectoryName(dir))}/{commit[..12]}", ct);
+        }
+        var label = RepositoryLabel.From(await Git(source, ct, "config", "--get", "remote.origin.url"), Path.GetFileName(source));
+        var all = await DeniedFiles(dir, kind.Permissions, ct);
+        var denied = WithoutPublic(all, label);
+        await Include(dir, [.. all.Except(denied)], ct);
         if (denied.Count > 0 && refuseDenied)
             throw new ChargehandException(ErrorCode.CheckoutHasSecrets, $"the repository tracks files the preset denies reading, which a session's shell would still reach: " +
                 $"{string.Join(", ", denied.Take(5))}{(denied.Count > 5 ? ", ..." : "")}",
                 "Pin a commit that does not track them, or remove them from the repository.");
         if (denied.Count > 0)
             await Exclude(dir, denied, ct);
-        return (dir, commit, RepositoryLabel.From(await Git(source, ct, "config", "--get", "remote.origin.url"), Path.GetFileName(source)), denied);
+        return (dir, commit, label, denied);
+    }
+
+    /// <summary>Drops the denied files the profile's public_files declares hold no secret in this repository (issue 867), so a file such as a version pin named *.env neither refuses nor leaves the checkout.</summary>
+    private IReadOnlyList<string> WithoutPublic(IReadOnlyList<string> denied, string repository) =>
+        profile.PublicFiles?.GetValueOrDefault(repository) is { Count: > 0 } patterns
+            ? [.. denied.Where(f => !patterns.Any(p => Wildcard(f, p)))]
+            : denied;
+
+    /// <summary>Removes a clone that lost the race to its final path; a leftover is only disk, so a failure is ignored.</summary>
+    private static void TryDelete(string directory)
+    {
+        try { Directory.Delete(directory, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>A review gets the change it reviews on disk (<see cref="ReviewedChange"/>). Files the preset denies reading, a change's new ones too, are left out of the clone as in <see cref="Checkout"/>.</summary>
@@ -754,6 +840,22 @@ public sealed class Orchestrator(
         if (await Git(dir, ct, "config", "core.sparseCheckout", "true") is null || await Git(dir, ct, "read-tree", "-mu", "HEAD") is null
             || files.Any(f => File.Exists(Path.Combine(dir, f))))
             throw new ChargehandException(ErrorCode.CheckoutHasSecrets, $"could not leave the files the preset denies reading out of {dir}",
+                "Delete the checkout under worker_root/.checkouts and retry.");
+    }
+
+    /// <summary>Puts back the public files a clone reused from before public_files was set still leaves out (issue 867).</summary>
+    private static async Task Include(string dir, IReadOnlyList<string> files, CancellationToken ct)
+    {
+        var path = Path.Combine(dir, ".git", "info", "sparse-checkout");
+        if (files.Count == 0 || !File.Exists(path))
+            return;
+        var lines = await File.ReadAllLinesAsync(path, ct);
+        var rules = files.Select(f => "!/" + SparseLiteral(f)).ToHashSet(StringComparer.Ordinal);
+        if (!lines.Any(rules.Contains))
+            return;
+        await File.WriteAllLinesAsync(path, lines.Where(l => !rules.Contains(l)), ct);
+        if (await Git(dir, ct, "read-tree", "-mu", "HEAD") is null)
+            throw new ChargehandException(ErrorCode.CheckoutInvalid, $"could not put the public files back into {dir}",
                 "Delete the checkout under worker_root/.checkouts and retry.");
     }
 
@@ -865,6 +967,9 @@ public sealed class Orchestrator(
             throw new ChargehandException(ErrorCode.RepositoryNotAllowed, "worker checkouts must live outside the home directory (ADR 0003)",
                 "Set the profile's worker_root to a directory outside your home directory.");
     }
+
+    /// <summary>Told in the task text, right after it (issue #435): the shipped prompts stay as they are for a node with no checkout.</summary>
+    internal static string RepositoryPackNote(RepositoryPack pack) => $"\n\n{pack.Render()}";
 
     /// <summary>Volatile content goes in the prompt text, after the fixed instruction entries (ADR 0010).</summary>
     /// <summary>

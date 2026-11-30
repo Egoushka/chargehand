@@ -14,6 +14,7 @@ using Chargehand.Modules.Events.Api;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Oversight.Api;
+using Chargehand.Modules.Pool.Api;
 using Chargehand.Modules.Warmer.Api;
 using Chargehand.Server.Conversations;
 using Chargehand.Server.Events;
@@ -55,6 +56,7 @@ namespace Chargehand.Server;
 /// <param name="ConversationsDirectory">Where the conversations' journals live (<c>conversations/</c> beside the run log); needed with <paramref name="Conversations"/>.</param>
 /// <param name="ConversationRuntime">The runtime conversations reach agents through; null: the module's fake.</param>
 /// <param name="Warmer">Restores each checkout the event log announces (ADR 0090); null: none is warmed.</param>
+/// <param name="Pool">The profile's <c>http.pool</c> with its database path (ADR 0099); null: the pool is off and the <c>enqueue</c> tool refuses.</param>
 public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirectory, string Listen = "127.0.0.1",
     IReadOnlyList<string>? AllowedHosts = null, int MaxConcurrentRuns = 1, int MaxSessionCalls = 2, string? StateDirectory = null,
     IReadOnlyList<AccountSettings>? Accounts = null, string? AccountKeysFile = null, TimeProvider? Clock = null, bool Ui = false,
@@ -62,7 +64,7 @@ public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirec
     CloudflareAccessSettings? Access = null, Func<CancellationToken, Task<string>>? AccessCerts = null,
     ProxySignInSettings? ProxySignIn = null, Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? ProxyResolver = null,
     IReadOnlyList<DependencyProbe>? Probes = null, ConversationSettings? Conversations = null, string? ConversationsDirectory = null, IConversationRuntime? ConversationRuntime = null,
-    EventService? Events = null, CacheWarmer? Warmer = null);
+    EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null);
 
 /// <summary>
 /// The v1 HTTP interface and MCP server (ADR 0014, ADR 0018), on 127.0.0.1 unless the profile opens it (ADR 0024): POST /v1/runs, GET /v1/runs/{id},
@@ -90,7 +92,7 @@ public static partial class ChargehandServer
 
     public static WebApplication Create(ServerSettings settings, Orchestrator orchestrator, IRunLog log, Chargehand.Driven.DrivenRun? driven = null, Chargehand.Automation.GitHubIntake? intake = null,
         Func<Chargehand.Automation.IMorningSource, Chargehand.Automation.Scheduler>? scheduler = null,
-        Chargehand.Automation.PhoneAnswers? phone = null)
+        Chargehand.Automation.PhoneAnswers? phone = null, Chargehand.Automation.SweepParts? sweep = null, Chargehand.Automation.BoardIntake? board = null)
     {
         var address = IPAddress.Parse(settings.Listen);
         IReadOnlyList<string> hosts = settings.AllowedHosts ?? [];
@@ -112,11 +114,13 @@ public static partial class ChargehandServer
         // The owner hears of a paused or resumed model credential where scheduled results go (automation.schedules.notify_url), else on the phone (automation.notify.ntfy_url).
         var notify = CredentialAlert.Notify(settings.Profile?.Automation);
         AddOrchestrate(builder.Services, orchestrator, settings.PresetsDirectory, driven, settings.MaxConcurrentRuns, settings.MaxSessionCalls, settings.StateDirectory, log, settings.Clock,
-                settings.Accounts, notify, new RunApprovalGate(settings.RunApprovalPath))
+                settings.Accounts, notify, new RunApprovalGate(settings.RunApprovalPath), settings.Events?.Log)
             // Hybrid: 2026-07-28 clients run stateless (tasks, input_required results); initialize clients get a session.
-            .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.StatefulForInitializeClients);
+            .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.StatefulForInitializeClients)
+            .WithTools(settings.Pool is null ? [] : [EnqueueTool.Create()]);
 
         // Before the listener opens: interrupted batches are taken up and leftovers swept, so no new batch can be mistaken for one.
+        builder.Services.AddHostedService(_ => new CpuSampler(line => Console.Error.WriteLine($"chargehand serve: {line}")));
         builder.Services.AddHostedService(sp => new BatchResumer(sp.GetRequiredService<RunService>(), log));
         builder.Services.AddHostedService(sp => new CredentialProbe(sp.GetRequiredService<RunService>(),
             (actor, ct) => orchestrator.ProbeAsync(CredentialProbe.Timeout, ct, actor), settings.Clock));
@@ -158,10 +162,21 @@ public static partial class ChargehandServer
         // ADR 0045: reads back what became of the pull requests, only where there are learning records.
         if (driven?.Learning is not null)
             builder.Services.AddHostedService(_ => new PrOutcomeRefresher(driven.PrCheckEvery, driven.RefreshPrOutcomesAsync));
+        // Issue #454: files the top failure-autopsy clusters weekly, where there is a sink for them.
+        if (driven?.Learning is not null)
+            builder.Services.AddHostedService(_ => new FailureClusterJob(driven.ClusterCheckEvery, driven.ClusterReportAsync));
         // CHARGEHAND-669: updates a pull request held only by its base branch's failing required checks, once the base turns green.
         if (driven?.Learning is not null)
             builder.Services.AddHostedService(_ => new HeldPrReconciler(driven.PrCheckEvery, driven.ReconcileHeldPrsAsync));
+        // Issue #452: classifies the human commits of merged-and-edited pull requests and proposes a repository rule once a category recurs.
+        if (driven?.Learning is not null)
+            builder.Services.AddHostedService(_ => new HumanEditRefresher(driven.PrCheckEvery, driven.RefreshHumanEditsAsync));
 
+        PoolRegistration.AddPool(builder.Services, settings, log, driven, automationAccount);
+        // ADR 0102: only when the profile has automation.board.
+        if (board is not null)
+            builder.Services.AddHostedService(sp => new BoardIntakeService(board, sp.GetRequiredService<RunService>(), automationAccount));
+        SweepRegistration.AddSweep(builder.Services, settings, sweep, intake, log, automationAccount);
         var app = builder.Build();
         app.UseHostFiltering();
         var expected = Encoding.UTF8.GetBytes($"Bearer {settings.ApiKey}");
@@ -306,6 +321,7 @@ public static partial class ChargehandServer
         }
         ConsoleSources.Map(app, settings, intake);
         ConsoleLimits.Map(app, intake);
+        ConsoleSweep.Map(app, settings.Profile?.ClaudeCode?.SubscriptionHoldPercent, settings.Clock ?? TimeProvider.System);
         ConsoleRank.Map(app, settings, driven);
         ConsoleDailyWarning.Map(app, settings, log, new DailyWarningLimit(settings.DailyWarningPath));
         ConsoleRunApproval.Map(app);
@@ -315,7 +331,8 @@ public static partial class ChargehandServer
             app.MapGet(path, async (HttpContext ctx, RunService runs) =>
             {
                 var who = PrincipalHttp.Of(ctx)!;
-                return Json(await AccountStanding.ReadAsync(who, runs.Now, runs.Unfinished(who.Name), runs.Halted, runs.Presets(), runs.ReservedUsd(who.Name), log, ctx.RequestAborted),
+                return Json(await AccountStanding.ReadAsync(who, runs.Now, runs.Unfinished(who.Name), runs.Halted, runs.Presets(), runs.ReservedUsd(who.Name), log, ctx.RequestAborted,
+                    who.Account is { } own ? await runs.SubscriptionStandingAsync(own, own.Driven, ctx.RequestAborted) : null),
                     StatusCodes.Status200OK);
             });
 
@@ -483,16 +500,16 @@ public static partial class ChargehandServer
     /// <summary>What both hosts share: the run service, the tool, the tasks store and the instructions.</summary>
     private static IMcpServerBuilder AddOrchestrate(IServiceCollection services, Orchestrator orchestrator, string presetsDirectory, Chargehand.Driven.DrivenRun? driven = null,
         int maxConcurrentRuns = 1, int maxSessionCalls = 2, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
-        IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null)
+        IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null, IEventLog? events = null)
     {
         services.AddSingleton(sp => new RunService(orchestrator, presetsDirectory,
-            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping, driven, maxConcurrentRuns, maxSessionCalls, stateDirectory, log, clock, accounts, notify, approvals));
+            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping, driven, maxConcurrentRuns, maxSessionCalls, stateDirectory, log, clock, accounts, notify, approvals, events));
         return services.AddMcpServer(o =>
             {
                 o.ServerInfo = new() { Name = "chargehand", Version = typeof(Orchestrator).Assembly.GetName().Version?.ToString() ?? "0" };
                 o.ServerInstructions = Instructions;
             })
-            .WithTools([OrchestrateTool.Create(), ResultTool.Create(), RepositoriesTool.Create()])
+            .WithTools([OrchestrateTool.Create(), ResultTool.Create(), RepositoriesTool.Create(), EventsTool.Create()])
             .WithTasks(new InMemoryMcpTaskStore());
     }
 

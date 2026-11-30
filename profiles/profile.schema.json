@@ -186,6 +186,8 @@
     },
     "skip_structured_intake": { "type": "boolean", "description": "Default false (issue 429): a request that is not interactive, names a preset that only answers and has no approval thresholds, and carries a goal input (automation's pull request reviews) runs on a Task Spec built from that goal, without the intake model call. The routing report states the latency saved." },
     "support_check": { "type": "boolean", "description": "Default true (ADR 0036): after a node, one call on the intake model judges whether the text each claim cites supports it; unsupported claims move to open_questions and the rest carry support. false: no check, no extra call." },
+    "nuget_trusted_signers": { "type": "array", "items": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" }, "description": "SHA-256 fingerprints of signing certificates the cache warmer trusts in addition to the two nuget.org repository certificates. A package whose signature does not match is not copied into the shared NuGet cache. Private or unsigned feeds are not warmed." },
+    "public_files": { "type": "object", "propertyNames": { "minLength": 1 }, "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } }, "description": "Per repository label (host/owner/name, as in the run record), tracked files the owner declares hold no secret although the preset denies reading them, such as a version pin named versions.env. Paths are repository-relative; * matches any run of characters, / included, ? one; prefer exact paths. A listed file is neither left out of the checkout nor refuses a driven run or conversation. Reviews still leave it out." },
     "sandbox": {
       "type": "object",
       "additionalProperties": false,
@@ -194,6 +196,18 @@
         "kind": { "enum": ["auto", "seatbelt", "bubblewrap", "none"], "description": "auto (default): sandbox-exec on macOS, bwrap on Linux, and a writing run is refused when neither is there. none: run the tests unconfined, an explicit opt-in." },
         "network": { "type": "boolean", "description": "Allow the sandboxed command network access. Default false; a build that restores packages needs true." },
         "env": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Names of environment variables passed to the command besides PATH, LANG, LC_ALL and TERM." }
+      }
+    },
+    "free_first": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["models_file"],
+      "description": "Free models first (docs/specs/2026-11-25-free-models-first.md). A run that does not write tries the free models of its task class, then its paid model. Needs the opencode block: free models run on that OpenCode server, whatever the profile's runtime. Absent: no run uses a free model.",
+      "properties": {
+        "models_file": { "type": "string", "minLength": 1, "description": "Path of the mounted, read-only list of free models (TOML), read on every run. Missing or malformed: no free model." },
+        "deny_path_segments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "default": ["work", ".devbox"], "description": "A repository whose real path has one of these as a directory name, or that holds a symlink to one, never goes to a free model." },
+        "providers": { "type": "array", "items": { "type": "string", "minLength": 1 }, "default": ["opencode"], "description": "The providers the OpenCode server holds; a listed model of another provider is not offered." },
+        "github_token_secret": { "type": "string", "minLength": 1, "description": "The secret item holding a GitHub token for the visibility lookup; none: the lookup is unauthenticated, so a private repository reads as unknown and gets the private tier, which is the safe side." }
       }
     },
     "public_free": {
@@ -257,7 +271,8 @@
               "refill_weekday": { "enum": ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"], "description": "A weekly pool: the day it refills." },
               "refill_time": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "default": "00:00", "description": "A monthly or weekly pool: the time of day it refills." },
               "no_training_models": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The models of this pool whose provider does not train on prompts through this pool (\"*\": all of them). Only these may see restricted data; unset: every model of the pool is assumed to train, so restricted data never reaches the pool. At least one pool of an enabled block must list some." },
-              "pace_daily": { "type": "boolean", "default": false, "description": "Soft daily pacing: once today's allowance is spent the router prefers the next pool in the order that has room, and returns to this pool only when no other can take the call (it still warns). Needs total_usd, or quota_usd on a weekly pool." }
+              "pace_daily": { "type": "boolean", "default": false, "description": "Soft daily pacing: once today's allowance is spent the router prefers the next pool in the order that has room, and returns to this pool only when no other can take the call (it still warns). Needs total_usd, or quota_usd on a weekly pool." },
+              "daily_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "A weekly pool with pace_daily and no quota_usd: the share of the weekly cap one day may use, as a fraction (default 1/7). Unused share carries forward; a spent day moves the call to the next pool or waits until the next day." }
             }
           }
         }
@@ -326,7 +341,11 @@
             "retro": { "type": "boolean", "description": "After each batch, one cheap read-only run over the batch's records writes a short retro, the batch result's retro artifact. Default false." },
             "retro_preset": { "type": "string", "minLength": 1, "description": "The preset the retro run uses; it must be read-only. Default cheap." },
             "pr_days": { "type": "integer", "minimum": 1, "description": "How long after a task finished its pull request is read again until it is merged or closed. Default 14." },
-            "pr_check_minutes": { "type": "integer", "minimum": 1, "description": "How often the server reads the pull requests that are still open. Default 60." }
+            "pr_check_minutes": { "type": "integer", "minimum": 1, "description": "How often the server reads the pull requests that are still open. Default 60." },
+            "autopsy": { "type": "boolean", "description": "When a task ends failed or partial, one cheap read-only run over its own record writes a short root-cause class (auth, oom_kill, verification, turn_limit_no_commits, secret_guard, repo_path, other) into the learning log (issue 454). Default false." },
+            "autopsy_preset": { "type": "string", "minLength": 1, "description": "The preset the autopsy run uses; it must be read-only. Default cheap." },
+            "cluster_top": { "type": "integer", "minimum": 1, "description": "How many root-cause clusters the weekly job keeps, largest first. Default 5." },
+            "cluster_check_days": { "type": "integer", "minimum": 1, "description": "How often the weekly job looks at the window's autopsies, and how many days back it looks. Default 7." }
           }
         },
         "admission": {
@@ -568,7 +587,10 @@
             "max_concurrent": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Triggered batches running at once. A trigger over it waits for a slot in the intake state file's queue, with one comment, and starts when one frees. Default 2." },
             "max_starts_per_day": { "type": "integer", "deprecated": true, "description": "Deprecated, ignored since 0.19.4: spend is bounded by automation.account's dollar caps (ADR 0076), slots by max_concurrent (ADR 0081). Accepted so an older profile still loads." },
             "max_review_rounds": { "type": "integer", "minimum": 0, "maximum": 3, "description": "Review rounds per chargehand pull request: inline review comments of allowed authors, and comments that mention the bot, start a session on the pull request's branch. The CI fixer's attempts count against the same cap of 3 per pull request. Default 3; 0: the loop is off." },
-            "review_pulls": { "type": "boolean", "description": "Review every open, non-draft pull request of the watched repositories, once per head commit, and comment the findings. Default false." },
+            "review_pulls": { "type": "boolean", "description": "Review every open, non-draft pull request of the watched repositories whose author is in allowed_authors or is the integrator's App, once per head commit, and comment the findings; a clean review on the head is the approval a chargehand pull request merges on. Default false." },
+            "review_comments": { "type": "boolean", "description": "Post a comment for every finished review. Default true. False is quiet mode: a clean review is recorded in the intake state, clears the head for a merge and posts nothing; only a blocking finding posts one comment." },
+            "review_block_confidence": { "type": "number", "minimum": 0, "maximum": 1, "description": "A review finding at or above this confidence blocks the merge and starts a review round; a review with none is the approval. Default 0.8." },
+            "app_login": { "type": "string", "description": "The integrator App's login (<slug>[bot]), whose pull requests review_pulls reviews too. Default: read from driven.integrator.app_slug." },
             "max_reviews_per_day": { "type": "integer", "deprecated": true, "description": "Deprecated, ignored since 0.19.4: spend is bounded by automation.account's dollar caps (ADR 0076), which reviews are admitted as too; slots by max_concurrent (ADR 0081). Accepted so an older profile still loads." },
             "max_review_backlog": { "type": "integer", "minimum": 0, "maximum": 50, "description": "Pull requests chargehand opened that wait for a review, per repository, at which new driven starts wait (reason review_backlog, ADR 0084). A merge, a close or a review frees a place. 0 turns the check off. Default 3." },
             "subscription_block": { "type": "boolean", "description": "A new driven start while a running task reported a rate-limit pause that has not reset: false warns in the server log and goes on, true waits with reason subscription (ADR 0084). Default false." },
@@ -586,7 +608,51 @@
                 "max_per_day": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Harvested starts per UTC day. Default 3." },
                 "window_hours": { "type": "integer", "minimum": 1, "maximum": 168, "description": "The length of a subscription window: the next reset is projected this far on from the last one a running task reported. Until one is reported, harvest work waits. Default 5." }
               }
+            },
+            "subgate": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url", "consumer", "token_secret"],
+              "description": "Ask subgate before a start on the subscription so interactive sessions and the pool share one allowance: a hold queues the start (reason subscription share) until its retry time. An unreachable subgate never stops a start. Unset: off.",
+              "properties": {
+                "url": { "type": "string", "minLength": 1, "description": "subgate's base URL." },
+                "consumer": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The consumer name subgate knows chargehand as." },
+                "token_secret": { "type": "string", "minLength": 1, "description": "The secret-store item holding the consumer's bearer token." },
+                "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 60, "description": "How long one call may take before the start goes on without subgate. Default 3." }
+              }
             }
+          }
+        },
+        "board": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "key_file", "workspace_root"],
+          "description": "Work-board intake (ADR 0102): board items in planned or inbox that carry a work kind and a check are claimed, run as a driven batch, and end in a post with the pull request and the review state. Needs driven.enabled.",
+          "properties": {
+            "url": { "type": "string", "description": "The board daemon's base URL." },
+            "key_file": { "type": "string", "description": "Path of the file holding the board's intake key. The key is read from it at each call and never stored in the profile." },
+            "workspace_root": { "type": "string", "description": "Absolute path of the folder holding the checkouts; an item's first path <root>/<repo>/** is read as <workspace_root>/<root>/<repo>." },
+            "roots": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Folders under workspace_root an item may name. Default personal; work is refused." },
+            "repositories": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Checkout path per repository name, tried before <workspace_root>/<root>/<repo> and <workspace_root>/<repo>." },
+            "poll_seconds": { "type": "integer", "minimum": 30, "maximum": 3600, "description": "Seconds between polls. At most one new item is taken per poll. Default 120." },
+            "budget_class": { "enum": ["S", "M", "L"], "description": "The size class of each task. Default M." },
+            "max_tokens_total": { "type": "integer", "minimum": 1, "description": "Token ceiling of one batch. Default 2000000." },
+            "max_usd_total": { "type": "number", "exclusiveMinimum": 0, "description": "Dollar ceiling of one batch. Default 5." },
+            "max_concurrent": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Board batches running at once. Default 2." },
+            "max_starts_per_hour": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "The loop brake: no new item while this many started in the last hour. Default 30." },
+            "max_load_per_cpu": { "type": "number", "minimum": 0, "maximum": 16, "description": "No new item while the 1-minute load average per CPU is above this. Default 0.7." }
+          }
+        },
+        "sweep": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The issue sweep: sorts every open issue of automation.github's repositories and queues the ready ones into the task pool (needs http.pool). Off unless enabled.",
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Run on the clock below. The console button and POST /v1/sweep work when off. Default false." },
+            "at": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }, "description": "Times of day (HH:mm) in time_zone. Default 08:00, 15:00, 20:00." },
+            "days": { "type": "array", "items": { "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] }, "description": "Days of the week a scheduled sweep runs. Default every day." },
+            "time_zone": { "type": "string", "description": "A time zone id (Europe/Berlin). Default UTC." },
+            "max_sorts_per_sweep": { "type": "integer", "minimum": 1, "maximum": 5000, "description": "The most model calls one sweep makes; cached verdicts cost none. Default 200." }
           }
         },
         "schedules": {
@@ -606,7 +672,7 @@
                 "properties": {
                   "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "Lowercase letters, digits and hyphens, 1 to 40 characters. Names the entry in the state file, the logs and the notification title." },
                   "at": { "type": "string", "pattern": "^(daily|weekly (mon|tue|wed|thu|fri|sat|sun)|monthly ([1-9]|1[0-9]|2[0-8])) ([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "daily HH:MM, weekly <mon..sun> HH:MM or monthly <1-28> HH:MM, in UTC. Not cron." },
-                  "template": { "enum": ["dependency-upgrades", "doc-drift", "flaky-tests", "morning-report", "security-alerts"], "description": "A built-in. Exactly one of template and goal." },
+                  "template": { "enum": ["claim-drift", "dependency-upgrades", "doc-drift", "flaky-tests", "morning-report", "security-alerts"], "description": "A built-in. Exactly one of template and goal." },
                   "goal": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "Free text, run read-only on the default preset unless driven. Exactly one of template and goal." },
                   "driven": { "type": "boolean", "default": false, "description": "With goal only: run it as a driven batch of one task that may open a pull request." },
                   "repository": {
@@ -816,8 +882,10 @@
             "required": ["name"],
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "not": { "const": "owner" }, "description": "Lowercase letters, digits and hyphens. Recorded as `actor` on the account's runs, results and events." },
-              "max_usd_per_day": { "type": "number", "exclusiveMinimum": 0, "description": "Dollars the account's runs may cost in a UTC day, by their results' usage. Counts priced runs only; a subscription run adds none, so pair it with a token cap." },
+              "max_usd_per_day": { "type": "number", "exclusiveMinimum": 0, "description": "Dollars the account's runs may cost in a UTC day, by their results' usage. Counts and reserves priced (API key) runs only; a subscription run adds none: cap it with max_pct_per_day_7d or a token cap." },
               "max_usd_per_month": { "type": "number", "exclusiveMinimum": 0, "description": "The same over a UTC calendar month." },
+              "max_pct_per_day_7d": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Points of the subscription's seven-day window the account's runs may use in a UTC day (ADR 0100). Measured from the usage readings of its runs; unset: no cap on that window." },
+              "max_pct_per_day_5h": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "The same for the five-hour window, summed over the day's windows; unset: no cap." },
               "max_tokens_per_day": { "type": "integer", "minimum": 1, "description": "Input plus output tokens in a UTC day." },
               "max_tokens_per_month": { "type": "integer", "minimum": 1, "description": "Input plus output tokens in a UTC calendar month." },
               "max_concurrent_runs": { "type": "integer", "minimum": 1, "description": "Unfinished runs (queued or running) the account may have at once." },
@@ -831,7 +899,8 @@
                 "properties": {
                   "api_key_secret": { "type": "string", "minLength": 1, "description": "Secret-store item holding an Anthropic API key, or the key a gateway issued when base_url names that gateway." },
                   "base_url": { "type": "string", "pattern": "^https?://[^/?#@]+(/[^?#]*)?$", "description": "An Anthropic-compatible gateway's base URL (http or https, no credentials, query or fragment). Absent: Anthropic's own API." },
-                  "oauth_token_secret": { "not": {}, "description": "Never allowed: a subscription token is the owner's plan and cannot be priced or capped in dollars. Use api_key_secret." }
+                  "oauth_token_secret": { "not": {}, "description": "Never allowed: a subscription token is the owner's plan and cannot be priced or capped in dollars. Use api_key_secret." },
+                  "third_party": { "type": "boolean", "default": false, "description": "base_url is another vendor's Anthropic-compatible endpoint (DeepSeek, Moonshot). The account then needs max_usd_per_day and repositories, none under a work directory." }
                 }
               },
               "allow_server_credential": { "type": "boolean", "default": false, "description": "An account with no model block may spend the server's model credential. Default false: its runs are refused with model_credential_missing. The owner always uses the server's." },
@@ -893,6 +962,73 @@
                   "read": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Scope globs it reads (* matches anything), e.g. project:*, channel:*, global." },
                   "write": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Scope globs it writes. Any token may also post agent.message.sent to an agent: inbox." },
                   "default_scope": { "type": "string", "pattern": "^(global|(project|run|channel|agent):.+)$", "description": "The scope of an event sent without one. Default: run:<actor.run> when the actor names a run, else global." }
+                }
+              }
+            }
+          }
+        },
+        "pool": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Turns on the task pool (ADR 0099): the owner's chats enqueue tasks with the MCP tool enqueue, and the governor hands each area's queue to one worker at a time. Absent: no pool and no enqueue tool.",
+          "properties": {
+            "worker_tokens": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The tokens one worker may use before it hands its area to a successor. Default: 150000."
+            },
+            "max_open_decisions": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Open decisions waiting on the owner at or below which the governor may start a worker. Default: 5."
+            },
+            "database": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The SQLite file. Default: pool.db beside the run log."
+            },
+            "max_batch_bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The UTF-8 bytes of titles and bodies one claim may take; the rest stays queued. A single larger item is still claimed alone. Default: 65536."
+            },
+            "max_queued": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The queued items the pool holds at most; enqueue refuses with full beyond it. Default: 1000."
+            },
+            "board": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["wh", "kinds_file"],
+              "description": "Turns on the board producer: planned wheelhouse board items of a runner = \"chargehand\" kind become pool items. Absent: no producer.",
+              "properties": {
+                "wh": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The wheelhouse bin/wh script the producer runs with node."
+                },
+                "kinds_file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The workspace work-kinds.toml."
+                },
+                "every_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Seconds between two reads of the board. Default: 300."
+                },
+                "night_start_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window opens. Default: 20."
+                },
+                "night_end_hour_utc": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23,
+                  "description": "The UTC hour the night window closes. Default: 5."
                 }
               }
             }

@@ -27,12 +27,17 @@ public sealed class CacheWarmerTests : IDisposable
     {
         public List<string> Ran { get; } = [];
 
+        public List<string?> Scopes { get; } = [];
+
         public Func<WarmStep, int> Exit { get; set; } = _ => 0;
 
-        public Task<int> RunAsync(WarmStep step, CancellationToken ct)
+        public Func<WarmStep, StepExit>? Ends { get; set; }
+
+        public Task<StepExit> RunAsync(WarmStep step, CancellationToken ct)
         {
             Ran.Add(step.Name);
-            return Task.FromResult(Exit(step));
+            Scopes.Add(step.Scope);
+            return Task.FromResult(Ends?.Invoke(step) ?? new StepExit(Exit(step)));
         }
     }
 
@@ -60,6 +65,16 @@ public sealed class CacheWarmerTests : IDisposable
 
     private async Task<IReadOnlyList<JsonElement>> Warmed() =>
         [.. (await log.ReadAsync(new EventFilter(Type: CacheWarmer.WarmedType), default)).Select(e => JsonDocument.Parse(e.Json).RootElement.Clone())];
+
+    [Fact]
+    public async Task A_queued_branch_announced_by_the_orchestrator_is_warmed()
+    {
+        await CheckoutAnnouncer.AnnounceQueuedAsync(log, "repo-1/abc", default);
+        var queued = Assert.Single(await log.ReadAsync(new EventFilter(Type: CacheWarmer.QueuedType), default));
+
+        Assert.True(await NewWarmer().WarmAsync(queued, default));
+        Assert.Single(await Warmed());
+    }
 
     [Theory]
     [InlineData("chargehand.worktree.created")]
@@ -192,9 +207,32 @@ public sealed class CacheWarmerTests : IDisposable
         Assert.Equal("no such program", (await Warmed()).Single().GetProperty("data").GetProperty("steps")[0].GetProperty("error").GetString());
     }
 
+    [Fact]
+    public async Task A_failed_step_records_why_and_logs_its_output_tail_outside_the_event()
+    {
+        Checkout("r/c", "pnpm-lock.yaml");
+        runner.Ends = _ => new StepExit(0, TimedOut: true, OutputTail: "progress\nERR_PNPM_FETCH_404 left-pad\n");
+        var before = Console.Error;
+        using var stderr = new StringWriter();
+        Console.SetError(stderr);
+        try
+        {
+            await NewWarmer().WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "r/c"), default);
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
+        var step = (await Warmed()).Single().GetProperty("data").GetProperty("steps")[0];
+        Assert.Equal("timed out", step.GetProperty("error").GetString());
+        Assert.DoesNotContain("ERR_PNPM", step.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("timed out; output ends:", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ERR_PNPM_FETCH_404 left-pad", stderr.ToString(), StringComparison.Ordinal);
+    }
+
     private sealed class ThrowingRunner : IStepRunner
     {
-        public Task<int> RunAsync(WarmStep step, CancellationToken ct) => throw new InvalidOperationException("no such program");
+        public Task<StepExit> RunAsync(WarmStep step, CancellationToken ct) => throw new InvalidOperationException("no such program");
     }
 
     [Fact]
@@ -229,6 +267,16 @@ public sealed class CacheWarmerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_backslash_is_refused_where_it_is_not_a_path_separator()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        Checkout("repo-1/x\\b-1", "pnpm-lock.yaml");
+        Assert.False(await NewWarmer().WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "repo-1/x\\b-1"), default));
+        Assert.Empty(runner.Ran);
+    }
+
+    [Fact]
     public async Task A_symlink_that_leaves_the_root_is_refused()
     {
         Directory.CreateDirectory(Path.Combine(root, "outside"));
@@ -248,6 +296,99 @@ public sealed class CacheWarmerTests : IDisposable
         Assert.Empty(runner.Ran);
     }
 
+
+    private sealed class FakePromoter(Func<string, PromotionResult> promote) : IPackagePromoter
+    {
+        public List<string> Seen { get; } = [];
+
+        public Task<PromotionResult> PromoteAsync(string stagingDir, CancellationToken ct)
+        {
+            Seen.Add(stagingDir);
+            return Task.FromResult(promote(stagingDir));
+        }
+    }
+
+    [Fact]
+    public async Task A_staging_step_gets_a_fresh_folder_under_the_staging_root_and_it_is_deleted_after_promotion()
+    {
+        Checkout("r/c", "App.slnx");
+        var stagingRoot = Path.Combine(root, "staging");
+        string? given = null;
+        runner.Exit = step =>
+        {
+            given = step.Staging;
+            File.WriteAllText(Path.Combine(step.Staging!, "planted.txt"), "x");
+            return 0;
+        };
+        var promoter = new FakePromoter(_ => new PromotionResult(["a/1.0.0"], ["b/2.0.0"]));
+        await new CacheWarmer(log, Path.Combine(root, "checkouts"), runner, null, promoter, stagingRoot).WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "r/c"), default);
+
+        Assert.StartsWith(stagingRoot + Path.DirectorySeparatorChar, given!);
+        Assert.Equal([given!], promoter.Seen);
+        Assert.False(Directory.Exists(given!));
+        var step = (await Warmed()).Single().GetProperty("data").GetProperty("steps")[0];
+        Assert.Equal(1, step.GetProperty("promoted").GetInt32());
+        Assert.Equal(["b/2.0.0"], step.GetProperty("skipped").EnumerateArray().Select(s => s.GetString()!).ToArray());
+    }
+
+    [Fact]
+    public async Task A_failed_staging_step_promotes_nothing_and_still_deletes_the_folder()
+    {
+        Checkout("r/c", "App.slnx");
+        var stagingRoot = Path.Combine(root, "staging");
+        string? given = null;
+        runner.Exit = step =>
+        {
+            given = step.Staging;
+            return 1;
+        };
+        var promoter = new FakePromoter(_ => new PromotionResult(["a/1.0.0"], []));
+        await new CacheWarmer(log, Path.Combine(root, "checkouts"), runner, null, promoter, stagingRoot).WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "r/c"), default);
+
+        Assert.Empty(promoter.Seen);
+        Assert.False(Directory.Exists(given!));
+        Assert.Equal("failed", (await Warmed()).Single().GetProperty("data").GetProperty("steps")[0].GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public async Task A_promoter_that_throws_is_a_failed_step_and_the_folder_is_still_deleted()
+    {
+        Checkout("r/c", "App.slnx");
+        var stagingRoot = Path.Combine(root, "staging");
+        string? given = null;
+        runner.Exit = step =>
+        {
+            given = step.Staging;
+            return 0;
+        };
+        var promoter = new FakePromoter(_ => throw new IOException("disk"));
+        await new CacheWarmer(log, Path.Combine(root, "checkouts"), runner, null, promoter, stagingRoot).WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "r/c"), default);
+
+        Assert.False(Directory.Exists(given!));
+        Assert.Equal("failed", (await Warmed()).Single().GetProperty("data").GetProperty("steps")[0].GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public async Task Without_a_promoter_the_restore_step_runs_with_no_staging_folder()
+    {
+        Checkout("r/c", "App.slnx");
+        WarmStep? seen = null;
+        runner.Exit = step =>
+        {
+            seen = step;
+            return 0;
+        };
+        await NewWarmer().WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "r/c"), default);
+        Assert.Null(seen!.Staging);
+    }
+
+    [Fact]
+    public async Task Each_step_carries_the_repository_of_its_checkout_as_its_scope()
+    {
+        Checkout("repo-1/abc", "pnpm-lock.yaml");
+        await NewWarmer().WarmAsync(await Emit("e1", CacheWarmer.CreatedType, "repo-1/abc"), default);
+        Assert.Equal(["repo-1"], runner.Scopes);
+    }
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, string>))]

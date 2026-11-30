@@ -4,7 +4,8 @@ name: prompt-ci
 # its token can post the "prompt-ci" status on a fork's pull request too. The evals run on the self-hosted runner
 # labelled chargehand-eval; no model, gateway or tracing key lives in GitHub. The runner builds main; the pull request
 # contributes only prompts/ and presets/ (scripts/prompt-ci.sh).
-# A fork's pull request or a preset change waits for an approval in the prompt-ci-review environment. The runner holds
+# Only a fork's pull request waits for an approval in the prompt-ci-review environment; a branch of this repository (its
+# writers are trusted) goes straight to the gate. The runner holds
 # one eval profile per runtime (PROMPT_CI_PROFILE_<RUNTIME>) and a default (PROMPT_CI_RUNTIME); a label
 # prompt-ci:<runtime> picks another.
 on:
@@ -59,16 +60,16 @@ jobs:
             exit 0
           fi
           review=false
-          if [ "$FORK" = true ] || echo "$files" | grep -q '^presets/'; then
+          if [ "$FORK" = true ]; then
             review=true
             gh api -X POST "repos/$REPO/statuses/$HEAD" -f state=pending -f context=prompt-ci \
-              -f description="owner review needed: fork or preset change" >/dev/null
+              -f description="owner review needed: fork" >/dev/null
           fi
           echo "gate=true" >> "$GITHUB_OUTPUT"
           echo "review=$review" >> "$GITHUB_OUTPUT"
 
   review:
-    # The owner reads the prompts/ and presets/ diff, then approves this deployment (scripts/prompt-ci.sh --reviewed).
+    # A fork only: the owner reads the prompts/ and presets/ diff, then approves this deployment (scripts/prompt-ci.sh --reviewed).
     needs: classify
     if: needs.classify.outputs.review == 'true'
     runs-on: ubuntu-latest
@@ -76,6 +77,35 @@ jobs:
     permissions: {}
     steps:
       - run: echo "prompts/ and presets/ diff approved"
+
+  # The gate waits for the self-hosted runner with no limit of its own (timeout-minutes counts from the start): a runner
+  # that was off left 13 runs queued for 15 to 20 hours. This job fails the required status when the gate has not started
+  # in 30 minutes and cancels the run; a push, a body edit or the runtime label starts a fresh run. A fork's gate waits
+  # for the owner's approval first, so the clock starts at the approval and this job stays out of that path.
+  gate-watchdog:
+    needs: classify
+    if: needs.classify.outputs.gate == 'true' && needs.classify.outputs.review != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: write
+      contents: read
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for _ in $(seq 1 60); do
+            state=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" -q '[.jobs[] | select(.name == "gate") | .status][0] // "queued"')
+            [ "$state" = queued ] || exit 0
+            sleep 30
+          done
+          gh api -X POST "repos/$REPO/statuses/$HEAD" -f state=failure -f context=prompt-ci \
+            -f description="no eval runner picked the gate up in 30 minutes; push or relabel to retry" > /dev/null
+          gh run cancel "$RUN_ID" -R "$REPO"
 
   gate:
     needs: [classify, review]

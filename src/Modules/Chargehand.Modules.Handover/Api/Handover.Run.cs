@@ -37,6 +37,9 @@ public sealed partial class Handover
         /// <summary>With <see cref="HandoverInput.CiVerifies"/>: what the pull request says verifies it (<see cref="CiVerdictAsync"/>); null otherwise.</summary>
         public string? CiVerdict { get; set; }
 
+        /// <summary>The scratch paths <see cref="ScrubJunkAsync"/> dropped from the branch's commits (issue 914); empty when the history carried none.</summary>
+        public IReadOnlyList<string> DroppedJunk { get; set; } = [];
+
         public HandoverOutcome Refuse(string reason, ErrorCode error, VerificationRecord? verification = null, IReadOnlyList<string>? changed = null, IReadOnlyList<ScanFinding>? findings = null,
             IReadOnlyList<string>? verificationPaths = null, string? commit = null) =>
             new(HandoverStatus.NotPushed, Redact(reason, Secrets), error, Input.Branch, commit, null, verification, changed ?? [], verificationPaths ?? [], findings ?? [], Changes, Mutation: Mutation);

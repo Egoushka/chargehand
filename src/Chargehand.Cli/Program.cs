@@ -47,9 +47,13 @@ const string Usage = """
       runs replay <actions.jsonl>  prints a recorded run's tool calls and handover steps in order, read-only (ADR 0090)
       runs kill --all              removes every driven-session container and batch network by label (works with the server down)
       learn report [--since <days>d|<time>] [--include-bench]
+      learn replay [--budget-factor <n>] [--stop-signal <signal>]... [--since <days>d|<time>] [--include-bench]
+                                   replays the learning log under a candidate governor policy: stops, false stops (stopped tasks that completed), spend after the stop, per signal and size class
       learn phases [--last <runs>]  median wall seconds per run phase (clone, restore, model turns, checks, handover) over the last runs, 30 by default
                                    what finished driven tasks taught, per repository and size class: spend, completion, governor checkpoints,
                                    how their pull requests ended (reads learning.jsonl next to the run log; the server writes it)
+      learn publish [--out <file>] the unattended merge rate: { merged, batches, asOf } over every driven task, for an external status page
+                                   (not bench publish's replay-benchmark rate); prints to stdout, or writes --out
       cost [--json]                dollars per merged pull request per repository and preset over 7 and 30 days, and the spend that left
                                    nothing (run log joined to the outcomes the server recorded in learning.jsonl)
       watch <run-id> [--url <server>]
@@ -73,6 +77,9 @@ const string Usage = """
       routes [run-log.jsonl ...]   routing report per preset, node kind and model; suggestions only
       score <run-id> <0-1> [name]  records a hand score for a run (name defaults to quality)
       eval seed <cell> <run-id>... proposes eval items (JSONL on stdout) from runs in the log, for review
+      eval seed-human-fixes <edits.jsonl>
+                                   proposes eval items (JSONL on stdout) for review/worker, code/writer and driven/session from issue #452's
+                                   classified human-edits store, one per commit whose category names a lesson (CHARGEHAND issue #453)
       eval support <examples.jsonl> runs the support judge over labelled claims and prints agreement and every miss
       eval score-claims <claims.jsonl> --repo <dir> --commit <sha> [--out <verdicts.jsonl>]   resolves each claim's path:line locators at the commit and judges the cited text
       eval push <cell>             pushes reviewed items (JSONL on stdin) to the cell's Langfuse dataset
@@ -103,6 +110,8 @@ const string Usage = """
       doctor [--profile <path>]    checks a setup, one ok/warn/fail line per check with the fix; exit 1 when a check fails
       incident <repo path> [--commit <ref>]
                                    reads an alert on stdin (Alertmanager or Grafana webhook JSON, or text) and prints a request/v1 for the incident preset; pipe it to run
+      claims check [--root <dir>] [--changed-since <ref>] [--test-list <file>] [--json]
+                                   checks that what docs/guide cites (cites markers) still exists; exit 0 clean, 1 a line per finding (no profile)
       release-notes <repo path> --from <tag or commit> [--to <ref>]
                                    prints a request/v1 for the release-notes preset, the range's commits as inputs (git only); pipe it to run
     prompts/ and presets/ come from the current directory when it has both (a checkout), else from the install; the
@@ -112,6 +121,8 @@ const string Usage = """
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
 var argv = args.ToList();
+// What the issue sweep shares with intake (its GitHub host, heads and state), set by GitHubIntake below; the server composes the sweep from it.
+Chargehand.Automation.SweepParts? sweepParts = null;
 var profilePath = Environment.GetEnvironmentVariable("CHARGEHAND_PROFILE") ?? "profiles/local.json";
 if (argv.Count >= 2 && argv[0] == "--profile")
 {
@@ -225,6 +236,9 @@ if (argv is ["incident", .. var incidentArgs])
 // Profile-free: it reads a repository's git log and prints a request for `run` (CHARGEHAND-191).
 if (argv is ["release-notes", .. var releaseNotesArgs])
     return await Chargehand.ReleaseNotes.ReleaseNotesCli.RunAsync(releaseNotesArgs, Directory.GetCurrentDirectory(), Console.Out, Console.Error, CancellationToken.None);
+// Profile-free: it checks that what docs/guide cites still exists in the working tree (#785).
+if (argv is ["claims", .. var claimsArgs])
+    return await Chargehand.Automation.ClaimsCli.RunAsync(claimsArgs, Directory.GetCurrentDirectory(), Console.Out, Console.Error, CancellationToken.None);
 // Reads git blame and, where it can, the run log (ADR 0074): with no profile or no log it still answers from the commit's trailers.
 if (argv is ["why", .. var whyArgs])
 {
@@ -303,8 +317,12 @@ switch (argv)
         return await Chargehand.Modules.Runners.Api.RunsCli.KillAllAsync(new Chargehand.Modules.Runners.Api.DockerCliEngine(), Console.Out, Console.Error, ct);
     case ["learn", "phases", .. var phaseOptions]:
         return await Chargehand.Modules.Oversight.Api.LearningCli.PhasesAsync(phaseOptions, learning, Console.Out, Console.Error, ct);
+    case ["learn", "replay", .. var replayOptions]:
+        return await Chargehand.Modules.Oversight.Api.LearningCli.ReplayAsync(replayOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["learn", "report", .. var learnOptions]:
         return await Chargehand.Modules.Oversight.Api.LearningCli.RunAsync(learnOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
+    case ["learn", "publish", .. var publishOptions]:
+        return await Chargehand.Modules.Oversight.Api.UnattendedMergeRate.RunAsync(publishOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["cost", .. var costOptions]:
         return await Chargehand.Modules.Economics.Api.CostCli.RunAsync(costOptions, runLog, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow,
             report => JsonSerializer.Serialize(report, ContractJson.Options), ct);
@@ -326,6 +344,11 @@ switch (argv)
         return 0;
     case ["eval", "seed", var cellName, .. var runIds]:
         foreach (var item in EvalRunner.Seed(Cell(cellName), await Task.WhenAll(runIds.Select(r => runLog.ReadAsync(r, ct)))))
+            Console.WriteLine(JsonSerializer.Serialize(item, ContractJson.Options));
+        return 0;
+    case ["eval", "seed-human-fixes", var editsFile]:
+        var edits = await new Chargehand.Modules.Oversight.Api.JsonlHumanEditStore(editsFile).ReadAsync(ct);
+        foreach (var item in HumanFixEvalSeed.Seed(EvalCell.Load(Path.Combine(root, "evals", "cells.json")), edits, root))
             Console.WriteLine(JsonSerializer.Serialize(item, ContractJson.Options));
         return 0;
     case ["eval", "push", var cellName]:
@@ -528,6 +551,7 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
             new HttpClient { BaseAddress = Chargehand.Modules.Forge.Api.GitLabForge.ApiRoot(remote.Host!, driven.Forge?.BaseUrl) }, token),
         Planner: new Chargehand.Modules.Batches.Api.ModelPlanner(childRun, driven.Planning?.Preset ?? "cheap"),
         Retro: new Chargehand.Modules.Batches.Api.ModelRetro(childRun, driven.Learning?.RetroPreset ?? "cheap"), Runners: sites,
+        Autopsy: new Chargehand.Modules.Oversight.Api.ModelAutopsy(childRun.Invoke, driven.Learning?.AutopsyPreset ?? "cheap"),
         AppToken: AppTokens(driven) is { } appTokens ? (remote, token) => appTokens.GetAsync(remote.Owner, remote.Name, token) : null),
         stateDirectory, learning, records,
         profile.ClaudeCode is { ApiFallbackKeySecret: not null, ApiFallbackDailyUsd: { } fallbackUsd }
@@ -554,21 +578,73 @@ Chargehand.Modules.Forge.Api.IIntegrationHost? IntegrationHost(Chargehand.Config
         new Chargehand.Modules.Forge.Api.GitHubInstallationTokens(api, appId, installationId, () => profile.Secret(privateKeySecret), TimeProvider.System));
 }
 
+// Board intake (ADR 0102): null unless the profile has automation.board. The intake key is read from its file at each call; its state sits next to the run log.
+Chargehand.Automation.BoardIntake? BoardIntake()
+{
+    if (profile.Automation?.Board is not { Url: { } url, KeyFile: { } keyFile } board)
+        return null;
+    var api = new HttpClient { BaseAddress = new Uri(url.TrimEnd('/') + "/") };
+    var state = Chargehand.Automation.BoardState.Load(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake", "board.json"));
+    return new Chargehand.Automation.BoardIntake(board, new Chargehand.Automation.BoardHost(api, () => File.ReadAllText(keyFile)), runLog,
+        new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, ManagedClones()), state, clones: ManagedClones());
+}
+
 // GitHub intake (ADR 0051): null unless the profile has automation.github. It reads and comments as the integrator's GitHub App; its state sits next to the run log.
-Chargehand.Automation.GitHubIntake? GitHubIntake(Chargehand.Driven.DrivenRun? drivenRun)
+Chargehand.Automation.GitHubIntake? GitHubIntake(Chargehand.Driven.DrivenRun? drivenRun, IWorkerRuntime sortingRuntime)
 {
     if (profile.Automation?.Github is not { } github || profile.Driven is not { Integrator: { AppId: { } appId, PrivateKeySecret: { } privateKeySecret, InstallationId: var installationId } } driven)
+    {
+        if (profile.Driven?.Integrator is { } noIntake)
+            foreach (var gap in Chargehand.Automation.GitHubIntake.MergeChainGaps(profile.Automation?.Github, noIntake, null))
+                Console.Error.WriteLine($"chargehand: warning: {gap}");
         return null;
+    }
     var api = new HttpClient { BaseAddress = GitHubApiRoot(driven) };
     var tokens = new Chargehand.Modules.Forge.Api.GitHubInstallationTokens(api, appId, installationId, () => profile.Secret(privateKeySecret), TimeProvider.System);
     var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake");
     var state = Chargehand.Automation.IntakeState.Load(Path.Combine(directory, "github.json"));
     // The App's repositories (discover) and those whose checkout cannot be written are cloned under worker_root and fetched with the App's token, on this host only.
     var clones = new Chargehand.Automation.ManagedClones(profile.ClonesRoot, tokens.GetAsync);
-    return new Chargehand.Automation.GitHubIntake(github, new Chargehand.Automation.GitHubIntakeHost(api, tokens), runLog, new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, clones), state,
-        integrator: new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), sources: Chargehand.Automation.IntakeSources.Load(Path.Combine(directory, "sources.json")), clones: clones,
+    // An issue the sweep queued in the task pool is not started again by its label; the pool's file is the one the server opens (WAL), and none without http.pool.
+    var poolFile = profile.Http?.Pool is { } poolSettings ? poolSettings.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") : null;
+    var poolStore = poolFile is null ? null : Chargehand.Modules.Pool.Api.SqlitePoolStore.Open(poolFile);
+    // The App's own pull requests are reviewed too, and a clean review of one is what lets the integrator enable auto-merge.
+    github = github with { AppLogin = github.AppLogin ?? (driven.Integrator.AppSlug is { Length: > 0 } slug ? $"{slug}[bot]" : null) };
+    var sourcesFile = Chargehand.Automation.IntakeSources.Load(Path.Combine(directory, "sources.json"));
+    foreach (var gap in Chargehand.Automation.GitHubIntake.MergeChainGaps(github, driven.Integrator, sourcesFile))
+        Console.Error.WriteLine($"chargehand: warning: {gap}");
+    var approver = new Chargehand.Modules.Handover.Api.Integrator(new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), new Chargehand.Modules.Forge.Api.GitHubIntegrationHost(api, tokens), driven.Integrator.CiFix, forge: driven.Forge);
+    // The owner's subscription_hold_percent from the console reaches the next batch's gateway without a restart.
+    if (drivenRun is not null)
+        drivenRun.HoldPercentOverride = () => sourcesFile.Sweep.HoldPercent;
+    if (profile.Automation?.Sweep is { Enabled: true } && poolStore is null)
+        Console.Error.WriteLine("chargehand: warning: automation.sweep needs http.pool (the sweep queues ready issues there); the sweep is off");
+    var intakeHost = new Chargehand.Automation.GitHubIntakeHost(api, tokens);
+    var intakeHeads = new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, clones);
+    var trusted = new HashSet<string>(github.AllowedAuthors ?? [], StringComparer.OrdinalIgnoreCase);
+    if (github.AppLogin is { Length: > 0 } appLogin)
+        trusted.Add(appLogin);
+    sweepParts = new Chargehand.Automation.SweepParts(intakeHost, intakeHeads, state, github.Repositories ?? new Dictionary<string, Chargehand.Modules.Intake.Api.AutomationRepository>(), trusted,
+        new Chargehand.Automation.ModelSweepSorter(sortingRuntime, Orchestrator.ParseModel(profile.IntakeModel)), profile.Automation?.Sweep ?? new Chargehand.Modules.Intake.Api.SweepSettings(), directory);
+    return new Chargehand.Automation.GitHubIntake(github, intakeHost, runLog, intakeHeads, state,
+        integrator: new Chargehand.Modules.Handover.Api.IntegratorPolicy(driven.Integrator), sources: sourcesFile, clones: clones,
         subscriptionResetsAt: now => drivenRun?.RateLimitPauses(now) is { Count: > 0 } pauses ? pauses.Max(p => p.ResetsAt) : null,
-        poolsRoomAt: drivenRun is null ? null : (path, ct) => drivenRun.PoolsRoomAtAsync(Chargehand.Automation.GitHubIntake.Preset, path, ct));
+        poolsRoomAt: drivenRun is null ? null : (path, ct) => drivenRun.PoolsRoomAtAsync(Chargehand.Automation.GitHubIntake.Preset, path, ct),
+        pooled: poolStore is null ? null : poolStore.HasOpenItemAsync, approver: approver,
+        subgateHoldUntil: github.Subgate is { } subgate ? SubgateHold(subgate) : null);
+}
+
+// subgate's admission (off unless automation.github.subgate is set); a bad URL turns it off rather than stopping the server.
+Func<CancellationToken, Task<DateTimeOffset?>>? SubgateHold(Chargehand.Modules.Intake.Api.AutomationSubgate subgate)
+{
+    if (!Uri.TryCreate(subgate.Url.EndsWith('/') ? subgate.Url : subgate.Url + "/", UriKind.Absolute, out var root))
+    {
+        Console.Error.WriteLine("chargehand: automation.github.subgate.url is not a URL; subgate is off");
+        return null;
+    }
+    var http = new HttpClient { BaseAddress = root, Timeout = TimeSpan.FromSeconds(Math.Max(1, subgate.TimeoutSeconds)) };
+    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", profile.Secret(subgate.TokenSecret));
+    return new Chargehand.Automation.SubgateAdmission(http, subgate.Consumer, warn: Console.Error.WriteLine).HoldUntilAsync;
 }
 
 // The managed clones a read-only checkout falls back to, fetched with the integrator App's token; null without an App, and the checkout's own commit is used.
@@ -647,7 +723,7 @@ EventService? EventLog(EventsSettings? events) =>
         : new EventService(SqliteEventLog.Open(events.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "events.db")),
             [.. (events.Tokens ?? []).Select(t => (t.Grant(), profile.Secret(t.Secret)))]);
 
-/// <summary>Restores each new checkout ahead of its agent (ADR 0090), each step in the sandbox sessions use (ADR 0035): pnpm packages go to one content-addressed store and NuGet packages to one cache, both beside the checkouts and the only places besides the checkout a step may write. The network is the profile's <c>sandbox.network</c>, so a cold fill needs it on.</summary>
+/// <summary>Restores each new checkout ahead of its agent (ADR 0090), each step in the sandbox sessions use (ADR 0035): pnpm packages go to a content-addressed store of the checkout's own repository beside the checkouts, the only place besides the checkout a step may write, so one repository cannot plant packages another links; NuGet packages go to a per-run staging folder, and only the ones whose signature verifies are promoted, outside the sandbox, into the one shared cache. The network is the profile's <c>sandbox.network</c>, so a cold fill needs it on.</summary>
 CacheWarmer? CacheWarmerFor(EventService? events)
 {
     if (events is null)
@@ -658,20 +734,23 @@ CacheWarmer? CacheWarmerFor(EventService? events)
         return null;
     }
     var workerRoot = Path.GetFullPath(profile.WorkerRoot);
-    var store = Path.Combine(workerRoot, ".pnpm-store");
-    var nuget = Path.Combine(workerRoot, ".nuget-packages");
     var env = new Dictionary<string, string>
     {
-        ["pnpm_config_store_dir"] = store,
         ["pnpm_config_package_import_method"] = "auto",
-        ["pnpm_config_manage_package_manager_versions"] = "false",
-        ["NUGET_PACKAGES"] = nuget,
         ["DOTNET_NOLOGO"] = "1",
         ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
     };
     string[] tools = ["DOTNET_ROOT", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
-    var runner = new Chargehand.Warming.SandboxedStepRunner(Chargehand.Modules.Research.Api.SandboxSelector.Select(profile.Sandbox), profile.Sandbox?.Network ?? false, [.. tools, .. profile.Sandbox?.Env ?? []], env, [store, nuget]);
-    return new CacheWarmer(events.Log, Path.Combine(workerRoot, ".checkouts"), runner);
+    Chargehand.Modules.Research.Api.ISandbox sandbox;
+    try { sandbox = Chargehand.Modules.Research.Api.SandboxSelector.Select(profile.Sandbox); }
+    catch (ChargehandException e) when (e.Code == ErrorCode.SandboxUnavailable)
+    {
+        Console.Error.WriteLine($"cache warmer off: {e.Message}");
+        return null;
+    }
+    var runner = new Chargehand.Warming.SandboxedStepRunner(sandbox, profile.Sandbox?.Network ?? false, [.. tools, .. profile.Sandbox?.Env ?? []], env, [], Path.Combine(workerRoot, ".pnpm-stores"));
+    var promoter = new Chargehand.Warming.NuGetPromoter(Path.Combine(workerRoot, ".nuget-packages"), Path.Combine(workerRoot, ".nuget-work"), profile.NugetTrustedSigners ?? [], Chargehand.Warming.DotnetProcess.RunAsync);
+    return new CacheWarmer(events.Log, Path.Combine(workerRoot, ".checkouts"), runner, promoter: promoter, stagingRoot: Path.Combine(workerRoot, ".nuget-staging"));
 }
 
 /// <summary>The runtime conversations reach agents through (ADR 0086): null is the module's scripted agent; <c>acp</c> is the pinned list's agents, each on the key the profile gives it.</summary>
@@ -703,6 +782,27 @@ PublicFreeGate? PublicFree(IWorkerRuntime runtime)
     });
 }
 
+/// <summary>Free models first (ADR 0103): the OpenCode server of the profile's <c>opencode</c> block as the runtime of free attempts, whatever the server runtime is. A server that cannot be reached
+/// turns the feature off for this process with a warning, so every run uses its own model.</summary>
+async Task<FreeFirstGate?> FreeFirst(IWorkerRuntime paid)
+{
+    if (profile.FreeFirst is not { } settings || profile.Opencode is not { } oc)
+        return null;
+    try
+    {
+        IWorkerRuntime free = paid is OpenCodeWorkerRuntime
+            ? paid
+            : await OpenCodeWorkerRuntime.ConnectAsync(new OpenCodeClient(new HttpClient { BaseAddress = new Uri(oc.Url) }, profile.Secret(oc.PasswordSecret)), oc.Version, ct);
+        var token = settings.GithubTokenSecret is { } item ? profile.Secret(item) : null;
+        return new FreeFirstGate(profile, settings, new GitHubRepositoryVisibility(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }, token), free, message => Console.Error.WriteLine($"chargehand: {message}"));
+    }
+    catch (Exception e) when (e is ChargehandException or HttpRequestException or InvalidOperationException)
+    {
+        Console.Error.WriteLine($"chargehand: free_first is off: the OpenCode server is not usable ({e.Message})");
+        return null;
+    }
+}
+
 async Task<int> Serve()
 {
     if (profile.Http is not { } http)
@@ -730,7 +830,7 @@ async Task<int> Serve()
     using var peerClones = PeerClones();
     var events = EventLog(http.Events);
     var orchestrator = new Orchestrator(profile, runtime, runtimeVersion, root, runLog, await PromptVersions(), Memory(), services, enhancer: Enhancer(), runtimeFor: runtimeFor,
-        publicFree: PublicFree(runtime), reuseReviews: true, peerClones: peerClones, events: events?.Log);
+        publicFree: PublicFree(runtime), reuseReviews: true, peerClones: peerClones, events: events?.Log, freeFirst: await FreeFirst(runtime));
     var drivenRun = DrivenRunFor(orchestrator);
     var app = ChargehandServer.Create(new ServerSettings(http.Port, profile.Secret(http.ApiKeySecret), Path.Combine(root, "presets"),
         http.Listen, http.AllowedHosts, http.MaxConcurrentRuns, profile.Driven?.MaxSessionCalls ?? 2,
@@ -738,8 +838,9 @@ async Task<int> Serve()
         Profile: profile, SecretPresent: SecretResolves, IntakeStatePath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "intake", "github.json"),
         InboxDismissalsPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "inbox", "dismissed.json"), DailyWarningPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "daily-warning.json"), RunApprovalPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "run-approval.json"), Access: http.CloudflareAccess, ProxySignIn: http.ProxySignIn, Probes: HealthProbes(),
         Conversations: http.Conversations, ConversationsDirectory: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "conversations"),
-        ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events)),
-        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun), Schedules(drivenRun), PhoneAnswers());
+        ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events),
+        Pool: http.Pool is { } pool ? pool with { Database = pool.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") } : null),
+        orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts, BoardIntake());
     await app.StartAsync(ct);
     Console.Error.WriteLine($"chargehand serve: {string.Join(", ", app.Urls)} (/v1/runs, MCP /v1/mcp{(http.Ui ? ", console /console/" : "")})");
     await app.WaitForShutdownAsync(ct);

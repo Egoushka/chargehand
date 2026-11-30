@@ -25,6 +25,13 @@ public interface IRunLog
     /// <summary>What <paramref name="actor"/>'s runs cost since <paramref name="since"/> (ADR 0050).</summary>
     Task<ActorSpend> SpendAsync(string actor, DateTimeOffset since, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>The usage-window readings the calls of <paramref name="actor"/>'s runs carried since <paramref name="since"/>, oldest first (ADR 0100); a log that keeps none returns none.</summary>
+    Task<IReadOnlyList<SubscriptionReading>> SubscriptionReadingsAsync(string actor, DateTimeOffset since, CancellationToken ct) => Task.FromResult<IReadOnlyList<SubscriptionReading>>([]);
+
+    /// <summary>The call log's subscription-usage readings since <paramref name="since"/>, oldest first (ADR 0098, issue #441): the history a forecast of the
+    /// subscription's windows is built from. Not actor-scoped: a subscription's windows are the provider's own, shared by whatever ran on it.</summary>
+    Task<IReadOnlyList<(DateTimeOffset At, SubscriptionUsage Usage)>> SubscriptionUsageAsync(DateTimeOffset since, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>Every record, for the operator console's read routes (batches, inbox, analytics); a log that cannot list them says so with <see cref="NotSupportedException"/>.</summary>
     Task<RunLogData> ReadAllAsync(CancellationToken ct) => throw new NotSupportedException();
 
@@ -40,6 +47,9 @@ public interface IRunLog
 /// apart: the batch's result holds its cost. <c>Usd</c> counts only what an API key was billed (ADR 0082): a subscription call adds tokens and no dollars, so a token cap is the
 /// bound that always binds there. <c>UsdAtApiPrice</c> is every call at the profile's table, whoever paid.</summary>
 public sealed record ActorSpend(decimal Usd, long Tokens, decimal UsdAtApiPrice = 0);
+
+/// <summary>The subscription windows as one call saw them (ADR 0098, 0100): at least one window is present.</summary>
+public sealed record SubscriptionReading(DateTimeOffset At, SubscriptionUsage Usage);
 
 /// <summary>Which credential paid for a call or run, from the runtime's auth source and never from the model's name.</summary>
 public static class CredentialKind
@@ -133,6 +143,8 @@ public sealed record InstructionRef(string Key, string Sha256);
 /// <param name="IntakeSkipped">True: a structured caller's request ran on a spec built from its inputs, with no intake call (issue 429); null: intake ran as before.</param>
 /// <param name="Route">The pool, tier and model the budget router chose for the run's worker or session (ADR 0095); its cost and outcome are the result's. Null: the router is off. When the run's sessions moved between pools, the last.</param>
 /// <param name="Routes">Set only when a task's sessions ran on more than one route (ADR 0095, D-113): every route in the order it was used, each with the cost spent on it. Null: <see cref="Route"/> is the only one and the result's cost is its.</param>
+/// <param name="Attempts">Set only when free-first routing is on (spec 2026-11-25): each model the run tried, in order, so a fallback to the paid slot is visible. Null: the router is off.</param>
+/// <param name="FreeFirst">Why a run on the free-first path got no free model (the fence, the tier, no graded model), or the class and tier it was offered; null: free-first is off.</param>
 /// <param name="SubscriptionUsage">The subscription's usage windows as the provider last reported them while the run ran (ADR 0098), as fractions of each window: a share, not dollars. Null: an API-key run, a runtime that reports none, or a record from before it existed.</param>
 public sealed record RunRecord(
     string RunId,
@@ -149,7 +161,16 @@ public sealed record RunRecord(
     bool? IntakeSkipped = null,
     RunRoute? Route = null,
     IReadOnlyList<RunRoute>? Routes = null,
-    SubscriptionUsage? SubscriptionUsage = null);
+    SubscriptionUsage? SubscriptionUsage = null,
+    IReadOnlyList<RunAttempt>? Attempts = null,
+    string? FreeFirst = null);
+
+/// <summary>One try of a run on a model, free or paid, in the order it was made (spec 2026-11-25, D6).</summary>
+/// <param name="Model">The model the attempt's worker ran on, as <c>provider/model</c>; <c>auto</c> when the runtime picked it.</param>
+/// <param name="Runtime"><c>opencode</c> for a free model, <c>claude_code</c> or the profile's own runtime for the paid slot.</param>
+/// <param name="Outcome"><c>completed</c>, or the status of the result that ended it (<c>failed:rate_limited</c>, ...); a free attempt that failed is followed by the next.</param>
+/// <param name="Detail">The scrubbed first 200 characters of the error of a failed attempt, so a fallback can be told from a bug without reading the whole run.</param>
+public sealed record RunAttempt(string Model, string Runtime, bool Free, string Outcome, string? Detail = null);
 
 /// <summary>Who paid for a run and on what (ADR 0095): the router reads each pool's spend back from these.</summary>
 /// <param name="DataClass">The class of the data the run touched (<c>public</c>, <c>owner_private</c>, <c>restricted</c>) that the router gated the model by; null on a record from before it existed.</param>

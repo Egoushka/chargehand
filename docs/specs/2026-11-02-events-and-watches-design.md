@@ -1,6 +1,6 @@
 # Events and watches: every action recorded, any action triggerable
 
-- Status: approved by the maintainer on 2026-11-02 with the answers in [Open choices](#open-choices) (full scope kept,
+- Status: approved by the maintainer on 2026-11-02 with the answers in [Open choices](#open-choices) (full scope kept,. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-9e0e8994, b-5255ddd2, b-a00c1d5d, b-27ba7eb8, b-4e1664de, b-9bace596.
   messages after Task 5). Before that: proposed. The maintainer chose the four main options on 2026-11-02 (store, scope, first consumers, hosting
   model; each the recommended one), then scopes that gate reads and hook delivery for agent messages (decision 8).
   Revised the same day: the video-studio money pieces are parked as ideas, so Task 0 and Task 7 (the money watch) are

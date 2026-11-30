@@ -72,7 +72,7 @@ public sealed partial class TaskRunner
         else if (partial)
         {
             await RestoreBundleAsync(handoverRun.Item1, ct);
-            handed = await HandOverAsync(task, handoverRun, run.Branch, $"[partial] {PullRequestTitle.Of(task.Title, task.Goal)}", PartialBody(task, handoverRun.Item1, session, run.Total, run.Continuation, run.StartFailure, ReadProgress(run.OutDirectory)), partial: true, run.Stack, run.Total, ct, blindBundles: run.BlindBundles, blindSkipped: run.BlindSkipped);
+            handed = await HandOverAsync(task, handoverRun, run.Branch, PullRequestTitle.Of(task.Title, task.Goal, "[partial] "), PartialBody(task, handoverRun.Item1, session, run.Total, run.Continuation, run.StartFailure, ReadProgress(run.OutDirectory)), partial: true, run.Stack, run.Total, ct, blindBundles: run.BlindBundles, blindSkipped: run.BlindSkipped);
         }
         return (partial, handoverRun, handed);
     }
@@ -141,7 +141,7 @@ public sealed partial class TaskRunner
         {
             var first = await integrator.IntegrateAsync(target, Report, ct, headMoved);
             var detail = $"integration: {first.Detail}";
-            if (first.Action is IntegrationAction.Asked or IntegrationAction.AutoMergeEnabled)
+            if (first.Action is IntegrationAction.Asked or IntegrationAction.AutoMergeEnabled or IntegrationAction.AwaitingReview)
             {
                 var last = await integrator.FollowAsync(target, (request, token) => FixAsync(task, fixes, request, token), Report, ct, headMoved, watch);
                 detail += $"; {last.Detail}{(fixes.Fixes > 0 ? string.Create(CultureInfo.InvariantCulture, $" ({fixes.Fixes} CI fix attempt(s) pushed)") : "")}";

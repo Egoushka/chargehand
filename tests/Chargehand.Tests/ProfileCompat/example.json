@@ -220,14 +220,17 @@
         "model": null,
         "allow_server_credential": false,
         "pause_on_forecast": false,
-        "public_clone": true
+        "public_clone": true,
+        "max_pct_per_day_7d": null,
+        "max_pct_per_day_5h": null
       }
     ],
     "ui": false,
     "cloudflare_access": null,
     "proxy_sign_in": null,
     "conversations": null,
-    "events": null
+    "events": null,
+    "pool": null
   },
   "claude_code": null,
   "repository_roots": [
@@ -343,7 +346,8 @@
         "refill_weekday": null,
         "refill_time": "00:00",
         "no_training_models": null,
-        "pace_daily": false
+        "pace_daily": false,
+        "daily_share": null
       },
       {
         "name": "credit",
@@ -364,7 +368,8 @@
         "no_training_models": [
           "*"
         ],
-        "pace_daily": false
+        "pace_daily": false,
+        "daily_share": null
       },
       {
         "name": "subscription",
@@ -384,7 +389,8 @@
         "no_training_models": [
           "*"
         ],
-        "pace_daily": false
+        "pace_daily": false,
+        "daily_share": null
       },
       {
         "name": "bought",
@@ -403,7 +409,8 @@
         "refill_weekday": null,
         "refill_time": "00:00",
         "no_training_models": null,
-        "pace_daily": false
+        "pace_daily": false,
+        "daily_share": null
       }
     ],
     "owner_private_repos": [
@@ -414,6 +421,9 @@
       "work"
     ]
   },
+  "nuget_trusted_signers": null,
+  "public_files": null,
+  "free_first": null,
   "roots": [
     "/srv/chargehand/work",
     "/path/to/your/repositories"

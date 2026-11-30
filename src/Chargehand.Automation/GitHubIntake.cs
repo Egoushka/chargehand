@@ -18,7 +18,8 @@ namespace Chargehand.Automation;
 /// cloned into <paramref name="clones"/>; one switched off in <paramref name="sources"/> is not read.</summary>
 public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost host, IRunLog log, IRepositoryHeads heads, IntakeState state, TimeProvider? clock = null, Action<string>? warn = null,
     IntegratorPolicy? integrator = null, IntakeSources? sources = null, ManagedClones? clones = null, Action<string>? info = null, Func<DateTimeOffset, DateTimeOffset?>? subscriptionResetsAt = null,
-    Func<DateTimeOffset, QuotaWindow?>? quotaWindow = null, Func<string, CancellationToken, Task<DateTimeOffset?>>? poolsRoomAt = null)
+    Func<DateTimeOffset, QuotaWindow?>? quotaWindow = null, Func<string, CancellationToken, Task<DateTimeOffset?>>? poolsRoomAt = null,
+    Func<string, int, CancellationToken, Task<bool>>? pooled = null, Integrator? approver = null, Func<CancellationToken, Task<DateTimeOffset?>>? subgateHoldUntil = null)
 {
     public const string Preset = "driven";
 
@@ -44,6 +45,8 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
     private readonly string[] _priorityLabels = [.. settings.EffectivePriorityLabels];
     private readonly Dictionary<(string Repository, int Number), IntakePull> _pulls = [];
     private readonly CheckoutSources _checkouts = new(heads, clones, "intake", warn ?? Warned, info ?? Informed);
+    // The sweep's own: CheckoutSources is not thread-safe, and a sweep runs beside the poll.
+    private readonly CheckoutSources _sweepCheckouts = new(heads, clones, "sweep", warn ?? Warned, info ?? Informed);
     private readonly PullReviews _reviews = new(settings, host, log, state, clock ?? TimeProvider.System, warn ?? Warned);
     private readonly ReviewBacklog _backlog = new(settings, host, state);
     private readonly ScopeOverlap _overlap = new(host, state);
@@ -133,6 +136,10 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
     /// <summary>The repositories the last poll watched (before the first, the profile's), switched off or not.</summary>
     public IReadOnlyDictionary<string, WatchedRepository> Watched => _watched;
 
+    /// <summary>The checkout and commit a sweep's run (an epic's split) starts from: <paramref name="path"/> fetched now, or the managed clone when git cannot write it, as for a batch.</summary>
+    /// <exception cref="IntakeException">The checkout could not be fetched and has no default branch.</exception>
+    public Task<RepositoryRef> SweepCheckoutAsync(string repository, string path, CancellationToken ct) => _sweepCheckouts.CurrentAsync(repository, path, ct);
+
     /// <summary>Polls until <paramref name="ct"/> ends. A failed poll is reported and tried again at the next one.</summary>
     public async Task RunAsync(IBatchStarter starter, CancellationToken ct)
     {
@@ -176,8 +183,10 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         _backlog.NewPoll();
         _overlap.NewPoll();
         await ReportEndedAsync(ct);
-        await _reviews.ReportEndedAsync(ct);
+        await _reviews.ReportEndedAsync(QueueReviewRoundAsync, ct);
         _watched = await WatchAsync(ct);
+        foreach (var name in _watched.Keys.Where(Sources.IsOn).ToList())
+            await ApproveReviewedAsync(name, ct);
         LogPoll(_watched.Keys.Count(Sources.IsOn), state.Tasks.Count(t => t.Phase == IntakePhase.Running));
         foreach (var (name, watched) in _watched)
         {
@@ -189,18 +198,20 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
                 await LabelAsync(name, ct);
                 var candidates = new List<Candidate>();
                 await GatherLabelCandidatesAsync(name, repository, starter, candidates, ct);
-                await GatherCommentCandidatesAsync(name, repository, starter, candidates, ct);
+                var finishComments = await GatherCommentCandidatesAsync(name, repository, starter, candidates, ct);
                 if (MaxReviewRounds > 0)
                 {
                     await ReviewCommentsAsync(name, ct);
                     await GatherRoundCandidatesAsync(name, starter, candidates, ct);
                 }
                 await AttemptAsync(candidates, ct);
+                // Only now has every comment candidate's own Finish run (issue #916): a held one has registered itself in _stillWaiting below, and the cursor can be written back safely.
+                finishComments();
                 state.Save(_time.GetUtcNow());
                 await LostAsync(name, repository, starter, ct);
                 if (settings.ReviewPulls || _reviews.HasRequests(name))
                     await _reviews.StartAsync(name, repository, _checkouts, starter, Sources, settings.ReviewPulls, ct);
-                Withdraw(name);
+                await WithdrawAsync(name, ct);
             }
             catch (IntakeException e)
             {
@@ -283,7 +294,7 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
                 }, _ => { }));
                 continue;
             }
-            candidates.Add(NewIssueCandidate(key, issue.Labels, ct2 => StartAsync(key, name, repository, issue, null, null, starter, ct2),
+            candidates.Add(NewIssueCandidate(key, issue.Labels, async ct2 => await PooledAsync(key, name, issue.Number, ct2) ?? await StartAsync(key, name, repository, issue, null, null, starter, ct2),
                 outcome => { if (outcome != Outcome.Deferred) SettleLabel(seen, issue.UpdatedAt); }));
         }
     }
@@ -295,8 +306,11 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
     }
 
     /// <summary>Gathers a candidate for every comment this poll that answers a task or mentions the bot on a new issue (issue #576); one that settles immediately (not allowed, a reply on a
-    /// pull request, no trigger at all) is bookkept here, not as a candidate.</summary>
-    private async Task GatherCommentCandidatesAsync(string name, AutomationRepository repository, IBatchStarter starter, List<Candidate> candidates, CancellationToken ct)
+    /// pull request, no trigger at all) is bookkept here, not as a candidate. Returns the repository's cursor write, to run once every candidate gathered here has actually been attempted
+    /// (issue #916): a comment deferred for a free slot registers itself with <see cref="Hold"/> only when <see cref="Candidate.Finish"/> runs, in <see cref="AttemptAsync"/>, which is after
+    /// this method returns; writing the cursor here, before that, would advance it past a comment still waiting as soon as any later comment in the same batch settled (its own
+    /// "waiting for a free slot" notice, say), and the next poll would never read it again.</summary>
+    private async Task<Action> GatherCommentCandidatesAsync(string name, AutomationRepository repository, IBatchStarter starter, List<Candidate> candidates, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
         // The first poll of a repository starts at that moment: comments from before it are not requests.
@@ -319,9 +333,12 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
             else
                 Settle(comment);
         }
-        // A comment that has to wait for a slot is read again, from its own time.
-        state.CommentCursor[name] = held ?? next;
-        state.Save(now);
+        return () =>
+        {
+            // A comment that has to wait for a slot is read again, from its own time.
+            state.CommentCursor[name] = held ?? next;
+            state.Save(_time.GetUtcNow());
+        };
     }
 
     /// <summary>Null when the comment is not a trigger, or settles immediately (its bookkeeping is already done); otherwise a candidate ranked for the queue, an answer or a mention of the bot
@@ -355,7 +372,17 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
                 Log(key, "ignored", "review_rounds_off", comment.Author);
             return null;
         }
-        return NewIssueCandidate(key, issue.Labels, ct2 => StartAsync(key, name, repository, issue, comment.Body, comment.Author, starter, ct2), _ => { });
+        return NewIssueCandidate(key, issue.Labels, async ct2 => await PooledAsync(key, name, issue.Number, ct2) ?? await StartAsync(key, name, repository, issue, comment.Body, comment.Author, starter, ct2), _ => { });
+    }
+
+    /// <summary>Settled when the sweep already queued the issue in the task pool: a new task here would do the same work twice. Null: no open pool item, the start goes on.</summary>
+    private async Task<Outcome?> PooledAsync(string key, string name, int issue, CancellationToken ct)
+    {
+        if (pooled is null || !await pooled(name, issue, ct))
+            return null;
+        state.Handled.Add(key);
+        _info($"intake: {key}: skipped: {name}#{issue.ToString(CultureInfo.InvariantCulture)} has an open item in the task pool");
+        return Outcome.Settled;
     }
 
     /// <param name="goal">The goal of a lost run that starts again; null: made from the issue.</param>
@@ -393,6 +420,8 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
             return broke;
         if (await SlotAsync(key, name, issue.Number, ct) is { } held)
             return held;
+        if (await SubgateAsync(key, name, issue.Number, ct) is { } shared)
+            return shared;
         RepositoryRef source;
         try
         {
@@ -524,6 +553,18 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         return Outcome.Deferred;
     }
 
+    /// <summary>Waits while subgate holds the subscription's share for interactive sessions: the start is queued and asked again on a later poll. Null when it may start, subgate is off or it could not be reached.</summary>
+    private async Task<Outcome?> SubgateAsync(string key, string name, int issue, CancellationToken ct)
+    {
+        if (subgateHoldUntil is null || await subgateHoldUntil(ct) is not { } until)
+            return null;
+        var why = $"subgate holds the subscription's share until {until.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)}";
+        _info($"intake: {key}: waiting: subscription share: {why}");
+        Wait(key, name, issue, "subscription share", why);
+        await NotifyOnceAsync($"subgate:{key}", name, issue, $"chargehand is waiting: {why}. This starts after that.", ct);
+        return Outcome.Deferred;
+    }
+
     /// <summary>Waits while every slot is taken: null when the batch may start. Spend is bounded by the account the start is admitted as (ADR 0076), not by a count of starts.</summary>
     private async Task<Outcome?> SlotAsync(string key, string name, int issue, CancellationToken ct)
     {
@@ -555,14 +596,18 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         state.Save(_time.GetUtcNow());
     }
 
-    /// <summary>After a repository's pass: a waiting trigger that settled leaves the queue, and one that was not read again (its label taken off, its comment deleted, its issue closed) is withdrawn.</summary>
-    private void Withdraw(string name)
+    /// <summary>After a repository's pass: a waiting trigger that settled leaves the queue, and one that was not read again (its label taken off, its comment deleted, its issue closed) is
+    /// withdrawn, which says so on the issue, since otherwise nothing there shows the task gave up waiting.</summary>
+    private async Task WithdrawAsync(string name, CancellationToken ct)
     {
         var gone = state.Waiting.Where(w => w.Repository == name && (state.Handled.Contains(w.Key) || !_stillWaiting.Contains(w.Key))).ToList();
         if (gone.Count == 0)
             return;
         foreach (var w in gone.Where(w => !state.Handled.Contains(w.Key)))
+        {
             Log(w.Key, "ignored", "withdrawn");
+            await TryCommentAsync(name, w.Issue, $"chargehand is no longer waiting ({w.Reason}{(w.Detail is null ? "" : $": {w.Detail}")}): it was not read again. Comment {settings.Mention} to start over.", ct);
+        }
         state.Waiting.RemoveAll(gone.Contains);
         state.Save(_time.GetUtcNow());
     }
@@ -720,7 +765,7 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         var taskId = $"pr-{number.ToString(CultureInfo.InvariantCulture)}";
         var task = new DrivenTask(taskId, Size: settings.BudgetClass, Answers: [.. taken.Select(t => IntakeGoal.ReviewAnswer(t.Author, t.Path, t.Line, t.Body))],
             ContinueFrom: new ContinueFrom(found.Batch, found.Task));
-        var authors = string.Join(", ", taken.Select(t => t.Author).Distinct(StringComparer.OrdinalIgnoreCase).Select(a => $"@{a}"));
+        var authors = string.Join(", ", taken.Select(t => t.Author).Distinct(StringComparer.OrdinalIgnoreCase).Select(a => a == PullReviews.ReviewAuthor ? a : $"@{a}"));
         candidates.Add(DefaultCandidate(key, TriggerSource.ReviewRound, fresh[0].At, async ct2 =>
         {
             if (await SlotAsync(key, name, number, ct2) is { } held)
@@ -907,7 +952,7 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
 
     private static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    private static string Cut(string text, int max) => text.Length <= max ? text : text[..max].TrimEnd() + " [cut]";
+    private static string Cut(string text, int max) => (text.Length <= max ? text : text[..max].TrimEnd() + " [cut]").Replace("<", "&lt;", StringComparison.Ordinal);
 
     /// <summary>A note that is written once per key. The key is kept only after the comment is up, so a comment GitHub refused is tried again.</summary>
     private async Task NotifyOnceAsync(string key, string repository, int issue, string text, CancellationToken ct)

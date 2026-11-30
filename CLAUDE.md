@@ -10,7 +10,7 @@ dotnet build                          # whole solution (Chargehand.slnx)
 dotnet test                           # schema tests, contract test against docs/opencode-openapi.json
 dotnet format --verify-no-changes     # lint / format check (CI runs this)
 scripts/gen-opencode-api.py <url>     # regenerate docs/opencode-api.md + spec (needs OPENCODE_SERVER_PASSWORD)
-betterleaks git --redact -v              # secret scan over history
+betterleaks git -c .githooks/betterleaks.toml --redact -v   # secret scan over history
 scripts/opencode-serve.sh <bin> <cfg> [port]   # start the orchestrator's own OpenCode server
 dotnet run --project src/Chargehand.Cli -- run|serve|show|cache|reconcile|routes|score|eval|prompts sync|extensions check   # CLI (profiles/local.json)
 scripts/prompt-ci.sh <pr>             # Prompt CI on the owner's machine (profiles/local.eval.json, eval OpenCode server)
@@ -55,7 +55,21 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Done means `scripts/check.sh` exits 0; its last test line reads `Passed!  - Failed:     0`. A bug fix starts with a
   failing test.
 - A mistake an agent makes twice becomes a line in this file.
+- Before reporting a PR as merged, check that its merge commit contains the branch's last commit
+  (`git merge-base --is-ancestor <head-sha> origin/main`): a PR once merged without its final fix commit.
 - A PR title may end with the maintainer's tracker key (`(CHARGEHAND-12)`); tracker URLs never appear in public text.
 - `.claude/settings.json` asks before edits under `schemas/<name>/v<N>/`: published majors take additive changes only.
   `SchemaCompatTests` fails `scripts/check.sh` and CI on a breaking change since the latest `v*` tag.
 - Public text says "citations checked", not "claims verified", until the support check ships (ROADMAP.md, 0.8).
+- On the devbox `scripts/check.sh` stops at the Coyote rewrite step of `Chargehand.Modules.Batches.CoyoteTests` (`dotnet tool run coyote` exits 1) before any test runs. Run `dotnet test tests/Chargehand.Tests --filter ...` and `dotnet format --verify-no-changes` for the project you touched, and say so in the PR.
+- A new sentence in `docs/guide` needs a citation in its paragraph (a backticked path into `src/` or `tests/`, or `<!-- cites: path -->`), or `GuideClaimsTests` fails; a `cites:` marker must be the last thing on its line, one per line, or `chargehand claims check` (CI) calls it malformed. Run both locally after a docs change.
+- The `events` MCP tool and `GET /v1/events` share one filter set (`EventQuery`); a new filter goes into `EventFilter`, `SqliteEventLog.Select`, `EventRoutes.Query` and the tool's schema together. The tool list is asserted in `McpTests` and `StdioMcpTests`.
+- The CLI flag that should stop pnpm switching to the `packageManager` version does not work; set the environment
+  variable instead (`--ignore-pnpmfile` itself works).
+- On the devbox, `/tmp`, `~/.cache` and rustup are wiped on deploy or restart: keep state under `/home/node/work`.
+- `gh pr checks` fails with the devbox token: use `gh run list --commit <sha>` or `ws wait`.
+- `free_first` (ADR 0103): the deployed list is a copy kept in the deployment's own repository, so a grade change reaches the server by a pull request there. A free model's answer "Free usage limit reached" arrives as a failed result and falls through to the next model, which is the point; test fall-through with `ScriptedRuntime.GenerateFailures`. The fence (`FreeFence`) splits paths on `/` only (a backslash is part of a name on Linux) and follows links inside links; keep both when you touch it.
+- Never `pkill -f` or `pgrep -f` with a pattern that appears in your own command line; it matches your own shell.
+
+- `.claude/worktrees/agent-*` in a checkout come from Claude Code subagents, not from chargehand, and pile up (about 4 GB/day on nickel). `scripts/sweep-worktrees.sh [--apply] [repo]` removes the clean ones already in origin/main (ancestor or patch-id match); squash-merged ones it keeps, remove those by hand.
+- `prompt-ci` `gate` runs on the self-hosted `chargehand-eval` runner; a runner that is off used to leave the required status pending for up to a day. `gate-watchdog` in `prompt-ci.yml` now fails the status after 30 minutes unqueued and cancels the run: push or relabel to retry once the runner is back.

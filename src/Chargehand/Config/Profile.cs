@@ -18,6 +18,7 @@ using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.PeerClones.Api;
+using Chargehand.Modules.Pool.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
@@ -65,7 +66,10 @@ public sealed record Profile(
     PublicFreeSettings? PublicFree = null,
     bool SkipStructuredIntake = false,
     PeerCloneSettings? PeerClone = null,
-    PoolsSettings? Pools = null)
+    PoolsSettings? Pools = null,
+    IReadOnlyList<string>? NugetTrustedSigners = null,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? PublicFiles = null,
+    FreeFirstSettings? FreeFirst = null)
 {
     /// <summary>A fixed directory outside $HOME (ADR 0003 forbids worker checkouts under it), created on first use.</summary>
     public const string DefaultWorkerRoot = "/var/tmp/chargehand/work";
@@ -154,6 +158,15 @@ public sealed record Profile(
         if (profile.PublicFree?.Problems().ToList() is { Count: > 0 } poolProblems)
             throw new ChargehandException(ErrorCode.InvalidRequest, "public_free: " + string.Join("; ", poolProblems),
                 "Fix public_free in the profile; docs/adr/0093-runs-on-public-repositories-use-a-free-model-pool.md lists the fields.");
+        if (profile.FreeFirst is { } freeFirst)
+        {
+            if (freeFirst.Problems().ToList() is { Count: > 0 } freeProblems)
+                throw new ChargehandException(ErrorCode.InvalidRequest, "free_first: " + string.Join("; ", freeProblems),
+                    "Fix free_first in the profile; docs/specs/2026-11-25-free-models-first.md lists the fields.");
+            if (profile.Opencode is null)
+                throw new ChargehandException(ErrorCode.InvalidRequest, "free_first needs an opencode block: free models run on an OpenCode server",
+                    "Add opencode (url, password_secret, version) to the profile, or remove free_first.");
+        }
         profile.PeerClone?.Validate();
         if (profile.Http?.Accounts?.Any(a => a.PublicClone) == true && profile.PeerClone is null)
             throw new ChargehandException(ErrorCode.InvalidRequest, "http.accounts: an account has public_clone: true, but the profile has no peer_clone",
@@ -217,9 +230,11 @@ internal sealed class MemoryListConverter : JsonConverter<IReadOnlyList<MemoryPr
 /// <param name="ProxySignIn">Sign in by the email a trusted single-sign-on proxy forwards, with no key (ADR 0071); null: keys only.</param>
 /// <param name="Conversations">Turns on <c>/v1/conversations</c> (ADR 0086): a person steers an agent while it works. Null: the routes are not there.</param>
 /// <param name="Events">Turns on the event log (ADR 0090): <c>/v1/events</c>, its stream and <c>/v1/threads</c>, in <c>events.db</c> beside the run log. Null: the routes are not there.</param>
+/// <param name="Pool">Turns on the task pool (ADR 0099): the MCP tool <c>enqueue</c> and the governor that starts workers, in <c>pool.db</c> beside the run log. Null: neither is there.</param>
 public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string Listen = "127.0.0.1", IReadOnlyList<string>? AllowedHosts = null,
     int MaxConcurrentRuns = 1, IReadOnlyList<AccountSettings>? Accounts = null, bool Ui = false, CloudflareAccessSettings? CloudflareAccess = null,
-    ProxySignInSettings? ProxySignIn = null, ConversationSettings? Conversations = null, EventsSettings? Events = null)
+    ProxySignInSettings? ProxySignIn = null, ConversationSettings? Conversations = null, EventsSettings? Events = null,
+    TaskPoolSettings? Pool = null)
 {
     /// <summary>Throws an invalid_request error naming the key when an account cannot work.</summary>
     internal void Validate()
@@ -234,6 +249,8 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
             throw new ChargehandException(ErrorCode.InvalidRequest, $"http.conversations: {string.Join("; ", conversations)}", "Fix http.conversations in the profile; docs/guide/server.md lists the keys.");
         if (Events?.Problems() is { Count: > 0 } events)
             throw new ChargehandException(ErrorCode.InvalidRequest, string.Join("; ", events), "Fix http.events in the profile; docs/guide/reference.md lists the keys.");
+        if (Pool?.Problems() is { Count: > 0 } pool)
+            throw new ChargehandException(ErrorCode.InvalidRequest, $"http.pool: {string.Join("; ", pool)}", "Fix http.pool in the profile; docs/guide/reference.md lists the keys.");
     }
 }
 

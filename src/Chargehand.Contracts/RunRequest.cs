@@ -13,8 +13,10 @@ public sealed record RunRequest(
 /// <param name="ParentRequestId">The enhancer's request id of the prompt whose run wrote this request's text; sent to the enhancer as <c>context.parent_request_id</c> (ADR 0070).</param>
 /// <param name="Approved">Runs a request the preset would otherwise stop for approval (preset approval thresholds).</param>
 /// <param name="Delivery"><c>local</c>: the run's output stays on the machine (ADR 0069); <c>push</c>: as before; null: the profile decides, else <c>push</c>.</param>
+/// <param name="Tier"><c>standard</c>, <c>flex</c> or <c>priority</c>: the run's place in the governor's queue (the epic's tiers). Null: <c>standard</c>.</param>
+/// <param name="Route"><c>pin</c> or <c>auto</c>: whether the run stays on the credential/runner it started on or the governor may move it. Null: <c>pin</c>.</param>
 public sealed record RequestContext(bool Interactive, string Preset, decimal? BudgetUsd = null, RepositoryRef? Repository = null, bool? Approved = null, IReadOnlyList<string>? Verify = null,
-    string? Delivery = null, bool? Enhance = null, string? ParentRequestId = null);
+    string? Delivery = null, bool? Enhance = null, string? ParentRequestId = null, string? Tier = null, string? Route = null);
 
 public sealed record RepositoryRef(string Path, string Commit);
 
@@ -70,9 +72,11 @@ public sealed record RequestDriven(
 /// <param name="DependsOn">Ids of tasks of this batch that must end <c>completed</c> first; the task starts from their branches (ADR 0049). Null or empty: independent.</param>
 /// <param name="Title">The title of the task's pull request, one line; null: the goal's first sentence, cut to 72 characters. The pull request body holds the whole goal either way.</param>
 /// <param name="Acceptance">Commands the session's branch must pass before the task counts as done; each is run in the session's working tree and its failure is sent back to the session.</param>
+/// <param name="Tier">Replaces <c>context.tier</c> for this task: <c>standard</c>, <c>flex</c> or <c>priority</c>; null: the context's.</param>
+/// <param name="Route">Replaces <c>context.route</c> for this task: <c>pin</c> or <c>auto</c>; null: the context's.</param>
 public sealed record DrivenTask(string Id, string? Ref = null, string? Goal = null, int? MaxTurns = null, int? MaxMinutes = null, string? Size = null, decimal? BudgetUsd = null,
     IReadOnlyList<string>? Answers = null, ContinueFrom? ContinueFrom = null, IReadOnlyList<string>? DependsOn = null, string? Title = null,
-    IReadOnlyList<AcceptanceCheck>? Acceptance = null)
+    IReadOnlyList<AcceptanceCheck>? Acceptance = null, string? Tier = null, string? Route = null)
 {
     /// <summary>True: a second session writes acceptance tests from the issue alone, and the task's branch must pass them (docs/specs/2026-11-11-blind-tests.md). Null or false: off.</summary>
     public bool? BlindTests { get; init; }
@@ -96,6 +100,8 @@ public static class DrivenRules
             .Concat(driven.Tasks.Where(t => t.MaxTurns is < 1 or > MaxTurnsCeiling).Select(t => $"task '{t.Id}': max_turns must be 1 to {MaxTurnsCeiling}"))
             .Concat(driven.Tasks.Where(t => t.MaxMinutes is < 1 or > MaxMinutesCeiling).Select(t => $"task '{t.Id}': max_minutes must be 1 to {MaxMinutesCeiling}"))
             .Concat(driven.Tasks.Where(t => t.Size is not (null or "S" or "M" or "L")).Select(t => $"task '{t.Id}': size must be S, M or L"))
+            .Concat(driven.Tasks.Where(t => t.Tier is not (null or "standard" or "flex" or "priority")).Select(t => $"task '{t.Id}': tier must be standard, flex or priority"))
+            .Concat(driven.Tasks.Where(t => t.Route is not (null or "pin" or "auto")).Select(t => $"task '{t.Id}': route must be pin or auto"))
             .Concat(driven.Tasks.Where(t => t.BudgetUsd is <= 0).Select(t => $"task '{t.Id}': budget_usd must be above 0"))
             .Concat(driven.Tasks.Where(t => t.Title is not null && (string.IsNullOrWhiteSpace(t.Title) || t.Title.Length > MaxTitleLength || t.Title.AsSpan().ContainsAny('\r', '\n')))
                 .Select(t => $"task '{t.Id}': title must be one line of 1 to {MaxTitleLength} characters"))
@@ -185,6 +191,10 @@ public static class DrivenRules
             problems.Add("a driven request needs context.repository");
         if (request.Context.Verify is { Count: > 0 } verify && NoOpVerify.IsNoOp(verify))
             problems.Add($"context.verify '{string.Join(' ', verify)}' checks nothing (CHARGEHAND-258); name a command that can fail, or leave it out so chargehand works out its own");
+        if (request.Context.Tier is not (null or "standard" or "flex" or "priority"))
+            problems.Add("context.tier must be standard, flex or priority");
+        if (request.Context.Route is not (null or "pin" or "auto"))
+            problems.Add("context.route must be pin or auto");
         return problems;
     }
 }

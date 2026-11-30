@@ -12,6 +12,9 @@ public interface IWorkerRuntime
     /// <summary>Which credential pays for this runtime's calls, <c>api_key</c> or <c>subscription</c> (ADR 0082): a dollar cap counts the first only.</summary>
     string Credential => "api_key";
 
+    /// <summary>The subscription whose usage windows this runtime reports (ADR 0100), <c>claude</c> for Claude Code; null when it reports none, so a percent cap on it cannot be measured.</summary>
+    string? UsageProvider => null;
+
     /// <summary>Whether this runtime reports the tokens it spends, so a dollar cap can hold. False (an ACP agent that reports none, ADR 0086 decision 10):
     /// a run is refused <c>runtime_uncapped</c> unless the profile allows it, and its usage is marked not recorded.</summary>
     bool ReportsUsage => true;
@@ -63,13 +66,19 @@ public enum PermissionDecision { Once, Reject }
 /// <param name="Model">Null: the runtime's own default model (ADR 0026).</param>
 /// <param name="Services">The MCP services the preset granted this node (ADR 0034), resolved for the run; null or empty: none.
 /// A runtime hands each grant's server to the worker and lets it call the granted tools only.</param>
+/// <param name="Tier">The run's service tier (#983); null: none to send. Stub pending the contract-fields sub-issue that produces
+/// this from the run's route — not yet set by any caller.</param>
+/// <param name="Route">The run's route (#983); null: none to send. Stub pending the contract-fields sub-issue that produces
+/// this from the run's route — not yet set by any caller.</param>
 public sealed record NodeSpec(
     string Directory,
     string Agent,
     ModelRef? Model,
     IReadOnlyList<PermissionRule> Permissions,
     IReadOnlyDictionary<string, string> Metadata,
-    IReadOnlyList<ServiceGrant>? Services = null);
+    IReadOnlyList<ServiceGrant>? Services = null,
+    string? Tier = null,
+    string? Route = null);
 
 /// <summary>An MCP server the worker may use and the tools of it that it may call (ADR 0034), as resolved for one run.</summary>
 /// <param name="Server">The profile's name for the server; the worker's runtime names the server that way.</param>

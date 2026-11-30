@@ -108,11 +108,14 @@
         "model": {
           "api_key_secret": "alice-gateway-key",
           "base_url": "https://gateway.example.com/v1",
-          "oauth_token_secret": null
+          "oauth_token_secret": null,
+          "third_party": false
         },
         "allow_server_credential": false,
         "pause_on_forecast": false,
-        "public_clone": false
+        "public_clone": false,
+        "max_pct_per_day_7d": null,
+        "max_pct_per_day_5h": null
       },
       {
         "name": "bob",
@@ -126,14 +129,17 @@
         "model": null,
         "allow_server_credential": true,
         "pause_on_forecast": false,
-        "public_clone": false
+        "public_clone": false,
+        "max_pct_per_day_7d": null,
+        "max_pct_per_day_5h": null
       }
     ],
     "ui": true,
     "cloudflare_access": null,
     "proxy_sign_in": null,
     "conversations": null,
-    "events": null
+    "events": null,
+    "pool": null
   },
   "claude_code": null,
   "repository_roots": null,
@@ -229,7 +235,11 @@
       "retro": true,
       "retro_preset": "cheap",
       "pr_days": 7,
-      "pr_check_minutes": 60
+      "pr_check_minutes": 60,
+      "autopsy": false,
+      "autopsy_preset": "cheap",
+      "cluster_top": 5,
+      "cluster_check_days": 7
     },
     "runners": null,
     "image_variants": null,
@@ -255,6 +265,9 @@
   "skip_structured_intake": false,
   "peer_clone": null,
   "pools": null,
+  "nuget_trusted_signers": null,
+  "public_files": null,
+  "free_first": null,
   "roots": [
     "/srv/chargehand/work"
   ],
