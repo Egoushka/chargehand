@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.35](https://github.com/Egoushka/chargehand/compare/v0.19.34...v0.19.35) (2026-11-30)
+
+
+### Features
+
+* **contracts:** add tier and route fields to the request/driven-task contract ([#1093](https://github.com/Egoushka/chargehand/issues/1093)) ([d9ba9ad](https://github.com/Egoushka/chargehand/commit/d9ba9ad79e14aa1ed6bcda272742a162ddb694d4))
+* **intake:** read the work board and run approved items (CHARGEHAND-board) ([#1120](https://github.com/Egoushka/chargehand/issues/1120)) ([3aaf783](https://github.com/Egoushka/chargehand/commit/3aaf783c3777659a56c5934754e12a9dbff6146a))
+* **opencode:** thread tier/route into worker sessions as provider options ([#1092](https://github.com/Egoushka/chargehand/issues/1092)) ([2b0ad70](https://github.com/Egoushka/chargehand/commit/2b0ad70522df5b4f23e233ebf63a4970f0989da0))
+
+
+### Bug Fixes
+
+* **intake:** resolve board repositories by checkout and fix the Automation build (CHARGEHAND-board) ([#1122](https://github.com/Egoushka/chargehand/issues/1122)) ([f66a43a](https://github.com/Egoushka/chargehand/commit/f66a43a737a75f4005bac5e236e5f58f6c8c0ea0))
+
 ## [0.19.34](https://github.com/Egoushka/chargehand/compare/v0.19.33...v0.19.34) (2026-11-30)
 
 
