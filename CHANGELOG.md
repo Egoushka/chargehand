@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.38](https://github.com/Egoushka/chargehand/compare/v0.19.37...v0.19.38) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pool:** settle a stopped process's workers before the host starts ([#1128](https://github.com/Egoushka/chargehand/issues/1128)) ([ba5bf98](https://github.com/Egoushka/chargehand/commit/ba5bf98bdea78f354dc5da01aa1ba6e8f803d56c))
+
+## [0.19.37](https://github.com/Egoushka/chargehand/compare/v0.19.36...v0.19.37) (2026-11-30)
+
+
+### Performance Improvements
+
+* **pool:** stop a tick's tries once a starter refusal repeats ([#1126](https://github.com/Egoushka/chargehand/issues/1126)) ([32d65ba](https://github.com/Egoushka/chargehand/commit/32d65ba1cec9cd1267cb0f8a971b8f973fb1b6ce))
+
+## [0.19.36](https://github.com/Egoushka/chargehand/compare/v0.19.35...v0.19.36) (2026-11-30)
+
+
+### Features
+
+* **bench:** replay selection draw, synthetic candidates and Harbor export ([#1124](https://github.com/Egoushka/chargehand/issues/1124)) ([0581c3a](https://github.com/Egoushka/chargehand/commit/0581c3a5414c4bbdb6d108bd90fb809569cb4180))
+* **economics:** escalate a low-logprob turn one tier up, behind a flag, with a caught-vs-escalated report ([#1104](https://github.com/Egoushka/chargehand/issues/1104)) ([787ee70](https://github.com/Egoushka/chargehand/commit/787ee70dcd227f3669d65b1691fcdeca018cf0ed))
+* **evals:** best-of-n on free models with a pass-rate-per-dollar report ([#1103](https://github.com/Egoushka/chargehand/issues/1103)) ([0f88140](https://github.com/Egoushka/chargehand/commit/0f88140d416949f21d4ddaf59e866bf49b93ba14))
+* **free-first:** drain every eligible free model before paid, with a reason and a ledger row per call ([#1102](https://github.com/Egoushka/chargehand/issues/1102)) ([4c26afd](https://github.com/Egoushka/chargehand/commit/4c26afdb0025b56e2de6d2514878222b06c8dd0f))
+* **handover:** blind tests from the issue alone ([#789](https://github.com/Egoushka/chargehand/issues/789)) ([#887](https://github.com/Egoushka/chargehand/issues/887)) ([f9141f4](https://github.com/Egoushka/chargehand/commit/f9141f4222decc7b113ce3eab3d554009462e86d))
+* **signals:** check each closing thread against the owner's signals, off by default ([#969](https://github.com/Egoushka/chargehand/issues/969)) ([9c0c334](https://github.com/Egoushka/chargehand/commit/9c0c3343976674febcbdf6b56dd13e1cf1ef2f78))
+
 ## [0.19.35](https://github.com/Egoushka/chargehand/compare/v0.19.34...v0.19.35) (2026-11-30)
 
 
