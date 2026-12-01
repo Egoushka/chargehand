@@ -13,13 +13,14 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
     private readonly CancellationTokenSource _stop = new();
     private Task _loop = Task.CompletedTask;
 
-    public Task StartAsync(CancellationToken ct)
+    /// <summary>Settles the workers of a stopped process before it returns, so a worker started after the host is up is never taken for a lost one.</summary>
+    public async Task StartAsync(CancellationToken ct)
     {
+        await SettleAsync(_stop.Token).ConfigureAwait(false);
         _loop = Task.Run(() => RunAsync(_stop.Token), CancellationToken.None);
-        return Task.CompletedTask;
     }
 
-    private async Task RunAsync(CancellationToken ct)
+    private async Task SettleAsync(CancellationToken ct)
     {
         try
         {
@@ -32,6 +33,10 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
         {
             log($"pool: could not settle the workers of a stopped process: {e.GetType().Name}");
         }
+    }
+
+    private async Task RunAsync(CancellationToken ct)
+    {
         using var timer = new PeriodicTimer(period ?? Period);
         string? held = null;
         do
