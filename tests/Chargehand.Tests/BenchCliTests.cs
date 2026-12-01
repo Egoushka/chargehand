@@ -146,4 +146,27 @@ public class BenchCliTests
         Assert.Contains("arm: bare", run.Out.ToString());
         Assert.Equal((0, 0), (run.EnginesAsked, run.ServersAsked));
     }
+
+    [Fact]
+    public async Task An_arms_file_runs_the_built_arms_and_lists_the_others_as_not_built()
+    {
+        using var run = new Run();
+        run.Dir.Write("arms.json", """{ "schema": "bench-arms/v1", "arms": [ { "id": "bare", "runtime": "claude_code" }, { "id": "oc", "runtime": "opencode" } ] }""");
+        var profile = new Profile("profile/v1", Driven: new DrivenSettings(Images: [Image], Network: new DrivenNetwork(Allow: ["pypi.org"])));
+        Assert.Equal(0, await run.Go(profile, run.SetPath, "--dry-run", "--arms", Path.Combine(run.Dir.Path, "arms.json")));
+        Assert.Contains("arm oc: not built:", run.Out.ToString());
+        Assert.Contains("arm bare:", run.Out.ToString());
+        Assert.Equal(0, run.EnginesAsked);
+    }
+
+    [Fact]
+    public async Task An_arms_file_with_nothing_buildable_or_with_arm_is_refused()
+    {
+        using var run = new Run();
+        run.Dir.Write("arms.json", """{ "schema": "bench-arms/v1", "arms": [ { "id": "oc", "runtime": "opencode" } ] }""");
+        var path = Path.Combine(run.Dir.Path, "arms.json");
+        Assert.Equal(2, await run.Go(null, run.SetPath, "--dry-run", "--arms", path));
+        Assert.Contains("no arm in the file can be built", run.Error.ToString());
+        Assert.Equal(2, await run.Go(null, run.SetPath, "--arms", path, "--arm", "bare"));
+    }
 }
