@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.38](https://github.com/Egoushka/chargehand/compare/v0.19.37...v0.19.38) (2026-12-01)
+
+
+### Bug Fixes
+
+* **pool:** settle a stopped process's workers before the host starts ([#1128](https://github.com/Egoushka/chargehand/issues/1128)) ([ba5bf98](https://github.com/Egoushka/chargehand/commit/ba5bf98bdea78f354dc5da01aa1ba6e8f803d56c))
+
 ## [0.19.37](https://github.com/Egoushka/chargehand/compare/v0.19.36...v0.19.37) (2026-11-30)
 
 
