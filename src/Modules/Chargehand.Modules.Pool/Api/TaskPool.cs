@@ -28,19 +28,34 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     }
 
     /// <summary>One governor step: scopes are tried in order until one starts a worker. A scope a check or the starter holds carries the reason and the next one is
-    /// tried, so one scope that cannot start never stalls the rest. When none starts, the first scope's hold is returned.</summary>
+    /// tried, so one scope that cannot start never stalls the rest. When none starts, the first scope's hold is returned. A starter that gives a second scope of a repository the very words it gave
+    /// the first is refusing the repository (its checkout, its configuration), and the rest of that repository's scopes stay queued, untried, until the next tick; one that gives them to a scope of
+    /// another repository is refusing for a cause that is no scope's (the account's daily cap, a halted server), and the scopes still behind are left untried too. Each scope tried costs a fetch,
+    /// a claim and an admission read of the run log, so retrying them all every tick made a standing queue a standing load.</summary>
     public async Task<PoolTick> TickAsync(CancellationToken ct)
     {
         var scopes = await store.StartableAsync(ct).ConfigureAwait(false);
         if (scopes.Count == 0)
             return new PoolTick(null, null, "empty");
         PoolTick? first = null;
+        Dictionary<string, string> refusedBy = [];
+        HashSet<string> refusedRepositories = [];
         foreach (var scope in scopes)
         {
+            if (refusedRepositories.Contains(scope.Repository))
+                continue;
             var tick = await TryAsync(scope, ct).ConfigureAwait(false);
             if (tick.Worker is not null)
                 return tick;
             first ??= tick;
+            if (tick is not { Reason: "starter", Detail: { } detail })
+                continue;
+            if (!refusedBy.TryAdd(detail, scope.Repository))
+            {
+                if (refusedBy[detail] != scope.Repository)
+                    break;
+                refusedRepositories.Add(scope.Repository);
+            }
         }
         return first!;
     }
