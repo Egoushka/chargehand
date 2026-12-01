@@ -177,13 +177,19 @@ public sealed record AutomationRepository(string Path);
 /// <param name="At">Clock times of day (<c>HH:mm</c>) in <paramref name="TimeZone"/>; null: the default times.</param>
 /// <param name="Days">The days a scheduled sweep runs; null: every day.</param>
 /// <param name="MaxSortsPerSweep">The most model calls one sweep makes, across all repositories; cached verdicts cost none.</param>
-public sealed record SweepSettings(bool Enabled = false, IReadOnlyList<string>? At = null, IReadOnlyList<DayOfWeek>? Days = null, string TimeZone = "UTC", int MaxSortsPerSweep = 200)
+/// <param name="NightAt">One more clock time (<c>HH:mm</c>) in <paramref name="TimeZone"/>, alongside <paramref name="At"/>'s daytime times, so an automated start is not confined to the
+/// hours an operator is likely to have set there while the subscription sits idle overnight (chargehand#532); null: no night slot (default).</param>
+public sealed record SweepSettings(bool Enabled = false, IReadOnlyList<string>? At = null, IReadOnlyList<DayOfWeek>? Days = null, string TimeZone = "UTC", int MaxSortsPerSweep = 200,
+    string? NightAt = null)
 {
     public static readonly IReadOnlyList<string> DefaultAt = ["08:00", "15:00", "20:00"];
 
     public IReadOnlyList<string> Times => At ?? DefaultAt;
 
     public IReadOnlyList<DayOfWeek> RunDays => Days ?? Enum.GetValues<DayOfWeek>();
+
+    /// <summary><see cref="Times"/> plus <see cref="NightAt"/> when it is set: every clock time <see cref="SweepSchedule"/> fires at.</summary>
+    public IReadOnlyList<string> AllTimes => NightAt is null ? Times : [.. Times, NightAt];
 
     /// <param name="githubSet">Whether <c>automation.github</c> is set: the sweep reads its repositories.</param>
     internal void Validate(bool githubSet)
@@ -196,6 +202,8 @@ public sealed record SweepSettings(bool Enabled = false, IReadOnlyList<string>? 
                 problems.Add($"at entry '{time}' must be HH:mm");
         if (Times.Count == 0)
             problems.Add("at must list at least one time");
+        if (NightAt is not null && !TimeOnly.TryParseExact(NightAt, "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            problems.Add($"night_at '{NightAt}' must be HH:mm");
         foreach (var day in RunDays)
             if (!Enum.IsDefined(day)) problems.Add($"days entry {(int)day} is not a day of the week");
         if (!KnownZone(TimeZone))
