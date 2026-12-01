@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.37](https://github.com/Egoushka/chargehand/compare/v0.19.36...v0.19.37) (2026-11-30)
+
+
+### Performance Improvements
+
+* **pool:** stop a tick's tries once a starter refusal repeats ([#1126](https://github.com/Egoushka/chargehand/issues/1126)) ([32d65ba](https://github.com/Egoushka/chargehand/commit/32d65ba1cec9cd1267cb0f8a971b8f973fb1b6ce))
+
 ## [0.19.36](https://github.com/Egoushka/chargehand/compare/v0.19.35...v0.19.36) (2026-11-30)
 
 
