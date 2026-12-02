@@ -151,7 +151,20 @@ jobs:
       - if: steps.pack.outputs.new == 'true'
         env:
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "$RUNNER_TEMP"/nupkg/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        # nuget.org sometimes answers "Pushing took too long": retry, with a growing wait. --skip-duplicate makes a retry after a half-finished push safe.
+        run: |
+          for attempt in 1 2 3; do
+            if dotnet nuget push "$RUNNER_TEMP"/nupkg/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              wait=$((attempt * 30))
+              echo "::warning::nuget push attempt $attempt failed; retrying in ${wait}s"
+              sleep "$wait"
+            fi
+          done
+          echo "::error::nuget push failed after 3 attempts"
+          exit 1
 
   # ADR 0058: the server and session images for linux/arm64, so a Mac (or any arm64 machine) can be a runner and `docker pull` works on Apple silicon. Built natively on an arm64 runner, not under emulation: the image runs dotnet, node and
   # npm while it builds. A job of its own after the release job, so it sits behind that job's environment approval (needs) without a second one, and an arm64 failure leaves the amd64
