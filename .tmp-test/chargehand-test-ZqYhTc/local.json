@@ -1,0 +1,1 @@
+{"schema":"profile/v1","driven":{"enabled":true,"integrator":{"app_id":1,"private_key_secret":"k"}},"automation":{"github":{"repositories":{"octo/repo":{"path":"/p"}},"allowed_authors":[]}}}
