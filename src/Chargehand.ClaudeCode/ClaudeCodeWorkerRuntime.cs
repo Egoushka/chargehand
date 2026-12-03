@@ -310,6 +310,8 @@ public sealed class ClaudeCodeWorkerRuntime : IWorkerRuntime, IServiceHealth
         }
     }
 
+    private static string? RunId(NodeSpec spec) => spec.Metadata.TryGetValue(IRunCleanup.RunMetadataKey, out var id) ? id : null;
+
     private Session Get(string sessionId) =>
         _sessions.TryGetValue(sessionId, out var s) ? s : throw new KeyNotFoundException($"no Claude Code session {sessionId} in this process");
 
@@ -319,14 +321,14 @@ public sealed class ClaudeCodeWorkerRuntime : IWorkerRuntime, IServiceHealth
     /// With the CLI login none is set, so an inherited one cannot switch the worker to another account.
     /// On the fallback the key goes to its own endpoint without the subscription's headers, which carry the subscription's gateway key.
     /// </summary>
-    private Dictionary<string, string?> Env(bool onFallback) => onFallback && _fallback is { } f
+    private Dictionary<string, string?> Env(bool onFallback, string? runId = null) => onFallback && _fallback is { } f
         ? new Dictionary<string, string?>
         {
             ["ANTHROPIC_API_KEY"] = f.Gate.ApiIgnored && f.IgnoreKey is { } ignoreKey ? ignoreKey : f.Key,
             ["CLAUDE_CODE_OAUTH_TOKEN"] = null,
             ["ANTHROPIC_AUTH_TOKEN"] = null,
             ["ANTHROPIC_BASE_URL"] = f.BaseUrl?.ToString().TrimEnd('/'),
-            ["ANTHROPIC_CUSTOM_HEADERS"] = null,
+            ["ANTHROPIC_CUSTOM_HEADERS"] = WithRunHeader(null, f.BaseUrl is null ? null : runId),
         }
         : new Dictionary<string, string?>
         {
@@ -334,8 +336,20 @@ public sealed class ClaudeCodeWorkerRuntime : IWorkerRuntime, IServiceHealth
             ["CLAUDE_CODE_OAUTH_TOKEN"] = _credential.Subscription ? _credential.Secret : null,
             ["ANTHROPIC_AUTH_TOKEN"] = null,
             ["ANTHROPIC_BASE_URL"] = _baseUrl?.ToString().TrimEnd('/'),
-            ["ANTHROPIC_CUSTOM_HEADERS"] = _customHeaders,
+            ["ANTHROPIC_CUSTOM_HEADERS"] = WithRunHeader(_customHeaders, _baseUrl is null ? null : runId),
         };
+
+    /// <summary>The header a gateway logs to tie a call to the run that made it (<c>x-chargehand-run</c>, read from Bifrost's <c>logging_headers</c>): the run's id only, never a credential.
+    /// Added to the subscription's header lines, or alone on the fallback, where those lines are withheld. Only toward a gateway (a base URL): Anthropic direct gets no header. No run id, no header.</summary>
+    internal const string RunHeader = "x-chargehand-run";
+
+    internal static string? WithRunHeader(string? headers, string? runId)
+    {
+        if (string.IsNullOrWhiteSpace(runId) || runId.Any(c => c is '\r' or '\n' or ':'))
+            return headers;
+        var line = $"{RunHeader}: {runId}";
+        return string.IsNullOrEmpty(headers) ? line : $"{headers}\n{line}";
+    }
 
     /// <summary>
     /// <c>--bare</c> keeps the owner's hooks, plugins, CLAUDE.md, auto-memory and keychain out of the worker (the
@@ -390,7 +404,7 @@ public sealed class ClaudeCodeWorkerRuntime : IWorkerRuntime, IServiceHealth
         Process p;
         try
         {
-            p = StartWithRetry(() => Process.Start(Psi(_binary, s.Spec.Directory, args, Env(fallback))));
+            p = StartWithRetry(() => Process.Start(Psi(_binary, s.Spec.Directory, args, Env(fallback, RunId(s.Spec)))));
         }
         catch
         {
