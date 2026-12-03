@@ -47,6 +47,9 @@ const string Usage = """
       runs replay <actions.jsonl>  prints a recorded run's tool calls and handover steps in order, read-only (ADR 0090)
       runs kill --all              removes every driven-session container and batch network by label (works with the server down)
       learn report [--since <days>d|<time>] [--include-bench]
+      learn failures [--since <days>d|<time>] [--top N]
+                                   the window's failed and partial tasks' root-cause clusters, largest first: class, count and run ids
+                                   (issue #989, FailureClusterReport.Top); 7 days and top 5 by default
       learn replay [--budget-factor <n>] [--stop-signal <signal>]... [--since <days>d|<time>] [--include-bench]
                                    replays the learning log under a candidate governor policy: stops, false stops (stopped tasks that completed), spend after the stop, per signal and size class
       learn phases [--last <runs>]  median wall seconds per run phase (clone, restore, model turns, checks, handover) over the last runs, 30 by default
@@ -328,6 +331,8 @@ switch (argv)
         return await Chargehand.Modules.Oversight.Api.LearningCli.ReplayAsync(replayOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["learn", "report", .. var learnOptions]:
         return await Chargehand.Modules.Oversight.Api.LearningCli.RunAsync(learnOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
+    case ["learn", "failures", .. var failuresOptions]:
+        return await Chargehand.Modules.Oversight.Api.LearningCli.FailuresAsync(failuresOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["learn", "publish", .. var publishOptions]:
         return await Chargehand.Modules.Oversight.Api.UnattendedMergeRate.RunAsync(publishOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["cost", .. var costOptions]:

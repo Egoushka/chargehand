@@ -108,6 +108,15 @@ public static class FailureClusterReport
             .Select(g => new FailureCluster(g.Key, g.Count(), [.. g.Select(e => e.Record.RunId)]))
             .OrderByDescending(c => c.Count)
             .Take(top)];
+
+    /// <summary>The table <c>chargehand learn failures</c> prints: the same clusters <c>GET /v1/learn/failures</c> answers as JSON (issue #989).</summary>
+    public static string Render(IReadOnlyList<FailureCluster> clusters, DateTimeOffset since, int top)
+    {
+        var sb = new StringBuilder().AppendLine("| class | count | run ids |").AppendLine("|---|---|---|");
+        foreach (var c in clusters)
+            sb.AppendLine(CultureInfo.InvariantCulture, $"| {c.Class} | {c.Count} | {string.Join(", ", c.RunIds)} |");
+        return sb.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"Top {top} root-cause cluster{(top == 1 ? "" : "s")} since {since:u}.").ToString();
+    }
 }
 
 /// <summary>The autopsy step after a batch (issue #454): every task of the batch that ended failed or partial and has no autopsy yet gets one, written to the learning log. One that cannot be

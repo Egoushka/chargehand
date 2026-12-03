@@ -389,6 +389,23 @@ public static partial class ChargehandServer
             return Json(report, StatusCodes.Status200OK);
         });
 
+        // The weekly job's input before it files tracker items (issue #989): the window's failed and partial tasks' root-cause clusters, largest first, as `chargehand learn failures` prints them.
+        app.MapGet("/v1/learn/failures", async (HttpContext ctx) =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset? since = now.AddDays(-7);
+            if (ctx.Request.Query.TryGetValue("since", out var sinceText) && (since = Chargehand.Modules.Oversight.Api.LearningReport.ParseSince(sinceText.ToString(), now)) is null)
+                return Json(Problem("since must be a number of days such as 7d, or an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            var top = 5;
+            if (ctx.Request.Query.TryGetValue("top", out var topText) && (!int.TryParse(topText, out top) || top < 1))
+                return Json(Problem("top must be a positive integer"), StatusCodes.Status400BadRequest);
+            // An account sees the tasks of its own batches (ADR 0050); the owner sees all.
+            var who = PrincipalHttp.Of(ctx);
+            var entries = driven?.Learning is { } store ? (await store.ReadAsync(ctx.RequestAborted)).Where(e => Principal.Sees(who, e.Record.Actor)).ToList() : [];
+            var clusters = Chargehand.Modules.Oversight.Api.FailureClusterReport.Top(entries, since.Value, top);
+            return Json(new { since = since.Value, top, clusters }, StatusCodes.Status200OK);
+        });
+
         // What a task is expected to cost before it starts (CHARGEHAND-438): the most similar finished tasks of the repository, else of the size class; an account's own records only.
         app.MapPost("/v1/forecast", async (HttpContext ctx) =>
         {

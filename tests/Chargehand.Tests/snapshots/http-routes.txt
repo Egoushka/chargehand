@@ -37,6 +37,7 @@ POST /v1/intake/rank
 GET /v1/intake/sources
 PUT /v1/intake/sources
 GET /v1/learn
+GET /v1/learn/failures
 GET /v1/limits/daily-warning
 PUT /v1/limits/daily-warning
 GET /v1/limits/run-approval
