@@ -389,6 +389,13 @@ public static partial class ChargehandServer
             return Json(report, StatusCodes.Status200OK);
         });
 
+        // The proposals `chargehand learn fixes` prints as JSON (issue #987): what HumanEditLearner wrote once a human-fix category recurred, for a person to act on.
+        app.MapGet("/v1/learn/fixes", async (HttpContext ctx) =>
+        {
+            var proposals = driven is not null ? await driven.ReadProposalsAsync(ctx.RequestAborted) : [];
+            return Json(new { proposals }, StatusCodes.Status200OK);
+        });
+
         // What a task is expected to cost before it starts (CHARGEHAND-438): the most similar finished tasks of the repository, else of the size class; an account's own records only.
         app.MapPost("/v1/forecast", async (HttpContext ctx) =>
         {
