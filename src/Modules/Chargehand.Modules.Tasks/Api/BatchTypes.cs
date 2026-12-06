@@ -1,4 +1,5 @@
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 using Chargehand.Modules.Sessions.Api;
 
 namespace Chargehand.Modules.Tasks.Api;
@@ -85,8 +86,8 @@ public interface ITaskRunner
 /// <param name="MaxTokensTotal">Input plus output tokens over the batch; null for none.</param>
 /// <param name="MaxUsdTotal">Dollars over the batch; null for none.</param>
 /// <param name="Gate">Shared too: the gateway's refusals shrink the pool or halt starts (<see cref="IStartGate"/>).</param>
-/// <param name="Global">Shared between batches: a task holds one slot while it runs (driven.max_parallel_total).</param>
-public sealed record BatchLimits(int MaxParallel, long? MaxTokensTotal, decimal? MaxUsdTotal, TaskLimits PerTask, SemaphoreSlim? Global = null, IStartGate? Gate = null);
+/// <param name="Governor">Shared between batches: a task holds one slot while it runs (driven.max_parallel_total).</param>
+public sealed record BatchLimits(int MaxParallel, long? MaxTokensTotal, decimal? MaxUsdTotal, TaskLimits PerTask, ILoadGovernor? Governor = null, IStartGate? Gate = null);
 
 /// <param name="Action">What the caller should do about a stop the batch could not fix by itself (a rate-limited subscription); null otherwise.</param>
 /// <param name="Error">Set when the batch stopped starting tasks because of the provider's usage or rate limit (<see cref="ErrorCode.RateLimited"/>): the batch is retryable after the reset.</param>

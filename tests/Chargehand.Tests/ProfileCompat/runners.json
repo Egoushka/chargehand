@@ -22,8 +22,8 @@
   "driven": {
     "names_runners": true,
     "enabled": true,
-    "max_parallel": 2,
-    "max_parallel_total": 4,
+    "max_parallel": null,
+    "max_parallel_total": null,
     "images": [
       "session@sha256:1111111111111111111111111111111111111111111111111111111111111111"
     ],
@@ -37,7 +37,7 @@
     "runner": null,
     "push_secret": null,
     "task_source": null,
-    "max_session_calls": 2,
+    "max_session_calls": null,
     "limits": null,
     "governor": {
       "mode": "observe",

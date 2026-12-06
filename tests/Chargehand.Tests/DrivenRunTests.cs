@@ -92,7 +92,7 @@ public class DrivenRunTests
             _learning = learning;
             Records = records ? new BatchRecords(Path.Combine(Dir.Path, "records")) : null;
             _fallback = fallback;
-            Run = new DrivenRun(Profile, Log, Repo.Root, services, _state, learning, Records, fallback);
+            Run = new DrivenRun(Profile, Log, Repo.Root, services, _state, learning, Records, fallback, tasks: QuietLoad.Governor());
         }
 
         /// <summary>What the batch's events and its tasks' sessions are kept in; null: nothing is kept.</summary>
@@ -104,7 +104,7 @@ public class DrivenRunTests
         public DrivenRun Restart()
         {
             Run.Dispose();
-            return Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state, _learning, Records, _fallback);
+            return Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state, _learning, Records, _fallback, tasks: QuietLoad.Governor());
         }
 
         public void Dispose()

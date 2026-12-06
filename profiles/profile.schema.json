@@ -315,9 +315,9 @@
       "description": "Driven writing sessions (ADR 0039): each task runs in its own container and ends in a draft pull request. Off unless enabled.",
       "properties": {
         "enabled": { "type": "boolean", "description": "Default false." },
-        "max_parallel": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Tasks running at once in one batch. Default 2. How many really run is governed by admission (memory, pressure, load) and the rate-limit pause." },
-        "max_parallel_total": { "type": "integer", "minimum": 1, "maximum": 32, "description": "Tasks running at once across batches. Default 4. The runner's --max-containers must allow them." },
-        "max_session_calls": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Research and review runs that sessions may have executing at once, across all sessions. Default 2; with more sessions than this, a session's call waits for a slot." },
+        "max_parallel": { "type": "integer", "minimum": 1, "description": "Optional ceiling on tasks running at once in one batch. Unset: derived from the live load (the batch's own task count is the most it could use), admission (memory, pressure, load) and the rate-limit pause." },
+        "max_parallel_total": { "type": "integer", "minimum": 1, "description": "Optional ceiling on tasks running at once across batches. Unset: derived from the live load (the load average against the processors). The runner's --max-containers must allow what runs." },
+        "max_session_calls": { "type": "integer", "minimum": 1, "description": "Optional ceiling on research and review runs that sessions have executing at once, across all sessions. Unset: derived from the live load; one such run is always let in for a session that waits for it." },
         "images": { "type": "array", "items": { "type": "string", "pattern": "^[^@\\s]+@sha256:[0-9a-f]{64}$" }, "description": "Session images by digest; nothing else may run." },
         "limits": {
           "type": "object",
@@ -876,8 +876,7 @@
         "max_concurrent_runs": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 8,
-          "description": "Runs the server executes at once (a driven batch counts as one). Default 1, one at a time, as ADR 0011's per-model limit assumes; raise it only when the model's rate limit allows."
+          "description": "Optional ceiling on runs the server executes at once (a driven batch counts as one). Unset: derived from the live load, so a run starts while the processors have room and waits while they do not."
         },
         "api_key_secret": {
           "type": "string",

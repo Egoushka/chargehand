@@ -166,11 +166,11 @@ public class ConfigFileTests
 
     [Theory]
     [InlineData("""{"schema":"profile/v1","driven":{"max_parallel":16,"max_parallel_total":32,"max_session_calls":8}}""", true)]
-    [InlineData("""{"schema":"profile/v1","driven":{"max_parallel":17}}""", false)]
-    [InlineData("""{"schema":"profile/v1","driven":{"max_parallel_total":33}}""", false)]
-    [InlineData("""{"schema":"profile/v1","driven":{"max_session_calls":9}}""", false)]
+    [InlineData("""{"schema":"profile/v1","driven":{"max_parallel":17}}""", true)]
+    [InlineData("""{"schema":"profile/v1","driven":{"max_parallel_total":33}}""", true)]
+    [InlineData("""{"schema":"profile/v1","driven":{"max_session_calls":9}}""", true)]
     [InlineData("""{"schema":"profile/v1","driven":{"max_parallel":0}}""", false)]
-    public void The_schema_bounds_the_driven_parallelism(string profile, bool valid)
+    public void The_schema_sets_no_upper_bound_on_the_optional_driven_ceilings_but_needs_one_at_least(string profile, bool valid)
     {
         using var doc = JsonDocument.Parse(profile);
         Assert.Equal(valid, ProfileSchema.Evaluate(doc.RootElement).IsValid);
