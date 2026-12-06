@@ -709,20 +709,21 @@ public class GitHubIntakeTests
         rig.Pull(9);
         await rig.Poll();
         Assert.Equal(IntakePhase.Done, rig.State.Tasks.Single().Phase);
+        var attemptsBeforeTheRound = rig.Starter.Attempts;
 
         rig.Review(9, "alice", "Fix this.");
         rig.Starter.Refuse = "account 'intake': continue_from run-1 is not a run of account 'intake'";
         rig.Starter.RefuseCode = "continue_not_allowed";
         await rig.Poll();
 
-        Assert.Equal(1, rig.Starter.Attempts);
+        Assert.Equal(1, rig.Starter.Attempts - attemptsBeforeTheRound);
         Assert.Single(rig.Starter.Started);
         Assert.Empty(rig.State.Pending);
         Assert.Single(rig.GitHub.Posted, p => p.Issue == 9 && p.Body.Contains("is not continuing this", StringComparison.Ordinal) && p.Body.Contains("continue_from run-1", StringComparison.Ordinal));
 
         await rig.Poll();
 
-        Assert.Equal(1, rig.Starter.Attempts);
+        Assert.Equal(1, rig.Starter.Attempts - attemptsBeforeTheRound);
         Assert.Single(rig.Starter.Started);
         Assert.Single(rig.GitHub.Posted, p => p.Body.Contains("is not continuing this", StringComparison.Ordinal));
     }
