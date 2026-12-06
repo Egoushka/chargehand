@@ -11,7 +11,7 @@ context would avoid. Each slice closes a class; the first makes the rest measura
 
 ## What the measurement showed
 
-Source: the owner's trace store, gateway spend view and event log, over the 14 days before this spec.
+Source: the owner's trace store, gateway spend view and event log, over the fortnight before this spec.
 
 1. Every model call used one paid model. Free-first routing (ADR 0103) and its ledger (ADR 0104, `FreeFirstGate.Record`,
    `CallLedger`) are built and already record a paid reason per paid call. Why no call routed free is unknown. The first
@@ -70,7 +70,7 @@ exists, with a fallback when there are no records.
   `not_applicable`, counted separately. Fails on any UNKNOWN.
 - A2 live headline: cost per merged issue over a window after each slice's deploy against an equal window before, from
   the slice-1 report. Pass when the after median is below the before median by more than the before window's bootstrap
-  95% interval. No constant.
+  interval (derive: from the before window's own spread). No constant.
 - A2b replay: `chargehand cost replay --set <file>` replays runs whose PR is verified merged on the before and after
   builds. A replay costs about twice the set size in real runs; that spend is recorded against this result. The set size
   is derived from the observed spread until the interval is narrower than the expected gain. A replay stands in for A2
