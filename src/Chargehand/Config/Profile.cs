@@ -222,8 +222,8 @@ internal sealed class MemoryListConverter : JsonConverter<IReadOnlyList<MemoryPr
 
 /// <summary>chargehand serve (ADR 0018): a port, and the secret-store item holding the API key callers send. Listen and
 /// AllowedHosts open it beyond loopback, for a private network only (ADR 0024).</summary>
-/// <param name="MaxConcurrentRuns">Runs executing at once; 1 (the default) runs them one at a time, as ADR 0011's per-model limit assumes.
-/// Raise it only when the model's rate limit allows: every run's workers draw on it.</param>
+/// <param name="MaxConcurrentRuns">Operator ceiling on runs executing at once; null (the default): derived from the live load (<c>LoadGovernor</c>), so a run starts while the box has
+/// processors to spare and waits while it does not.</param>
 /// <param name="Accounts">Accounts besides the implicit <c>owner</c> that <c>ApiKeySecret</c> opens (ADR 0050); their keys come from <c>chargehand accounts add</c>.</param>
 /// <param name="Ui">Serve the operator console at <c>/console/</c> (ADR 0056); <c>/ui/</c> redirects to it (ADR 0072). Off by default.</param>
 /// <param name="CloudflareAccess">Sign in by the email Cloudflare Access checked, with no key (ADR 0071); null: keys only.</param>
@@ -232,7 +232,7 @@ internal sealed class MemoryListConverter : JsonConverter<IReadOnlyList<MemoryPr
 /// <param name="Events">Turns on the event log (ADR 0090): <c>/v1/events</c>, its stream and <c>/v1/threads</c>, in <c>events.db</c> beside the run log. Null: the routes are not there.</param>
 /// <param name="Pool">Turns on the task pool (ADR 0099): the MCP tool <c>enqueue</c> and the governor that starts workers, in <c>pool.db</c> beside the run log. Null: neither is there.</param>
 public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string Listen = "127.0.0.1", IReadOnlyList<string>? AllowedHosts = null,
-    int MaxConcurrentRuns = 1, IReadOnlyList<AccountSettings>? Accounts = null, bool Ui = false, CloudflareAccessSettings? CloudflareAccess = null,
+    int? MaxConcurrentRuns = null, IReadOnlyList<AccountSettings>? Accounts = null, bool Ui = false, CloudflareAccessSettings? CloudflareAccess = null,
     ProxySignInSettings? ProxySignIn = null, ConversationSettings? Conversations = null, EventsSettings? Events = null,
     TaskPoolSettings? Pool = null)
 {
@@ -258,8 +258,8 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
 /// <param name="Images">Session images by digest (<c>name@sha256:...</c>); a repository may pick one of these by name, never another.</param>
 /// <param name="Network">Hosts added to the preset's allowlist.</param>
 /// <param name="PushSecret">The secret item holding the credential that pushes non-default branches and opens draft pull requests.</param>
-/// <param name="MaxSessionCalls">Research and review runs that sessions may have executing at once, across all sessions (default 2). With more
-/// sessions than this, a session's call waits for a slot.</param>
+/// <param name="MaxSessionCalls">Research and review runs that sessions may have executing at once, across all sessions (operator ceiling; null: derived from the
+/// live load). A session's call waits while the box is full.</param>
 /// <param name="Limits">Operational limits that replace the driven preset's: tuning them needs no Prompt CI run, which gates the preset file.</param>
 /// <param name="Governor">ADR 0045's governor; null: the defaults of <see cref="DrivenGovernor"/> (observe).</param>
 /// <param name="Admission">What the host must have free before a task starts; null: the defaults of <see cref="DrivenAdmission"/>.</param>
@@ -274,14 +274,14 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
 /// pins into a per-repository home volume before each session, <c>Services.Caches</c> and <c>Services.Images</c> are ignored, and the repository's CI verifies (the driver runs the declared check before the push).</param>
 public sealed partial record DrivenSettings(
     bool Enabled = false,
-    int MaxParallel = 2,
-    int MaxParallelTotal = 4,
+    int? MaxParallel = null,
+    int? MaxParallelTotal = null,
     IReadOnlyList<string>? Images = null,
     DrivenNetwork? Network = null,
     DrivenRunner? Runner = null,
     string? PushSecret = null,
     DrivenTaskSource? TaskSource = null,
-    int MaxSessionCalls = 2,
+    int? MaxSessionCalls = null,
     DrivenLimits? Limits = null,
     DrivenGovernor? Governor = null,
     DrivenAdmission? Admission = null,

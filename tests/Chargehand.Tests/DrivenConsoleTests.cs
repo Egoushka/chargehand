@@ -24,7 +24,7 @@ public class DrivenConsoleTests
         Assert.Null(off.Run.Engine);
         Assert.Null(off.Run.Host);
         Assert.Equal(0, off.Run.SessionsRunning);
-        Assert.Equal(4, off.Run.MaxParallelTotal);
+        Assert.Null(off.Run.MaxParallelTotal);
         Assert.Empty(off.Run.LiveBatches());
 
         using var on = new DrivenRunTests.Rig();

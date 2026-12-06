@@ -164,7 +164,7 @@
     "names_runners": false,
     "enabled": true,
     "max_parallel": 3,
-    "max_parallel_total": 4,
+    "max_parallel_total": null,
     "images": [
       "session@sha256:0000000000000000000000000000000000000000000000000000000000000000"
     ],
@@ -180,7 +180,7 @@
     "runner": null,
     "push_secret": "chargehand-push-token",
     "task_source": null,
-    "max_session_calls": 2,
+    "max_session_calls": null,
     "limits": {
       "max_minutes": 90,
       "no_progress_minutes": null,

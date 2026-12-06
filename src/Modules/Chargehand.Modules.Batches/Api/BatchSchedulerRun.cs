@@ -7,8 +7,8 @@ using Chargehand.Modules.Tasks.Api;
 
 namespace Chargehand.Modules.Batches.Api;
 
-/// <summary>What the shell runs a batch's tasks with: the runner delegate, the shared slots, the host, the operator's controls, the clock and the batch's journal (null: nothing is kept).</summary>
-internal sealed record ScheduleHost(RunTask Run, SemaphoreSlim? Global, IAdmission? Admission, int TaskRequestMb, BatchControl? Control, TimeProvider Time, TaskJournal? Journal = null, IStartGate? Gate = null);
+/// <summary>What the shell runs a batch's tasks with: the runner delegate, the load governor shared by every batch, the host, the operator's controls, the clock and the batch's journal (null: nothing is kept).</summary>
+internal sealed record ScheduleHost(RunTask Run, ILoadGovernor? Governor, IAdmission? Admission, int TaskRequestMb, BatchControl? Control, TimeProvider Time, TaskJournal? Journal = null, IStartGate? Gate = null);
 
 /// <summary>The caller's callbacks; see <see cref="BatchScheduler.RunAsync"/>.</summary>
 internal sealed record ScheduleCallbacks(Func<TaskOutcome, Task>? Finished, Action<string, string>? Hold, Func<TaskOutcome, Task>? Skipped, Action<string, DateTimeOffset>? Pause);
@@ -85,8 +85,8 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
                     await Task.Delay(left, host.Time, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 break;
             default:
-                // Only the shared limit or the host is in the way: look again shortly.
-                await Task.Delay(100, CancellationToken.None);
+                // Only the load or the host is in the way: look again when the governor says (or, for a gate that does not say, after a wait that doubles up to the time already waited).
+                await Task.Delay(BlockedWait(), host.Time, CancellationToken.None);
                 break;
         }
         return await SweepAsync();
@@ -94,8 +94,25 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
 
     private void Release()
     {
-        host.Global?.Release();
+        host.Governor?.Ended();
         host.Gate?.Exit();
+    }
+
+    private TimeSpan? _governorRecheck;
+    private TimeSpan _blockedWait;
+    private DateTimeOffset? _blockedSince;
+
+    private TimeSpan BlockedWait()
+    {
+        if (_governorRecheck is { } told)
+        {
+            _governorRecheck = null;
+            return told;
+        }
+        _blockedSince ??= Now;
+        var floor = TimeSpan.FromTicks(Math.Max(1, _blockedWait.Ticks * 2));
+        _blockedWait = TimeSpan.FromTicks(Math.Min(floor.Ticks, Math.Max(1, (Now - _blockedSince.Value).Ticks)));
+        return _blockedWait;
     }
 
     private DateTimeOffset Now => host.Time.GetUtcNow();
@@ -120,13 +137,22 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
     {
         if (host.Gate?.HaltedUntil is { } until)
             return Apply(new Refused(place.TaskId, $"the model gateway's budget is used up until {until.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss'Z'}", Now, ErrorCode.RateLimited))!;
-        if (host.Global is not null && !await host.Global.WaitAsync(0, CancellationToken.None))
-            return Apply(new Blocked(Now))!;
+        if (host.Governor is { } governor)
+        {
+            var verdict = await governor.TryStartAsync(false, CancellationToken.None);
+            if (!verdict.Admit)
+            {
+                _governorRecheck = verdict.RecheckAfter;
+                return Apply(new Blocked(Now))!;
+            }
+        }
         if (host.Gate is { } gate && !gate.TryEnter())
         {
-            Release();
+            host.Governor?.Ended();
             return Apply(new Blocked(Now))!;
         }
+        _blockedSince = null;
+        _blockedWait = default;
         if (host.Admission is null)
             return Apply(new Admitted(place.TaskId, null, null, Now))!;
         AdmissionDecision decision;

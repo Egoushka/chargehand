@@ -1,4 +1,5 @@
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 using Chargehand.Modules.Batches.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
@@ -12,7 +13,7 @@ public class BatchSchedulerTests
 {
     private static ResolvedTask[] Tasks(int n) => [.. Enumerable.Range(1, n).Select(i => new ResolvedTask($"t{i}", null, $"goal {i}"))];
 
-    private static BatchLimits Limits(int parallel = 2, long? tokens = null, decimal? usd = null, long perTaskTokens = 1000, decimal? perTaskUsd = null, SemaphoreSlim? global = null) =>
+    private static BatchLimits Limits(int parallel = 2, long? tokens = null, decimal? usd = null, long perTaskTokens = 1000, decimal? perTaskUsd = null, ILoadGovernor? global = null) =>
         new(parallel, tokens, usd, new TaskLimits(perTaskTokens, perTaskUsd), global);
 
     /// <summary>A task runner whose tasks finish when the test says so, and which reports progress on demand.</summary>
@@ -211,9 +212,9 @@ public class BatchSchedulerTests
     }
 
     [Fact]
-    public async Task The_global_limit_is_shared_between_batches()
+    public async Task The_load_governor_is_shared_between_batches()
     {
-        var global = new SemaphoreSlim(2, 2);
+        var global = new LoadGovernor([new DelegateLoadProbe("load", _ => ValueTask.FromResult<LoadReading?>(new LoadReading(0, 64, 1)))], ceiling: 2);
         var runnerA = new ScriptedRunner();
         var runnerB = new ScriptedRunner();
         var a = new BatchScheduler(runnerA).RunAsync(Tasks(2), Limits(parallel: 2, global: global), default);
@@ -230,7 +231,7 @@ public class BatchSchedulerTests
                 r.Finish(id);
         await Task.WhenAll(a, b);
         Assert.Equal(4, runnerA.Started.Count + runnerB.Started.Count);
-        Assert.Equal(2, global.CurrentCount);
+        Assert.Equal(0, global.Running);
     }
 
     private static ResolvedTask Dep(string id, params string[] dependsOn) => new(id, null, $"goal {id}", DependsOn: dependsOn.Length == 0 ? null : dependsOn);

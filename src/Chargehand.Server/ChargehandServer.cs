@@ -35,7 +35,7 @@ namespace Chargehand.Server;
 /// <param name="PresetsDirectory">Where presets live, to refuse an unknown preset before a run starts.</param>
 /// <param name="Listen">Address to bind; loopback unless the server runs on a private network (ADR 0024).</param>
 /// <param name="AllowedHosts">Host names accepted besides localhost and 127.0.0.1; required when Listen is not loopback.</param>
-/// <param name="MaxConcurrentRuns">Runs the server executes at once (a driven batch counts as one); the rest wait.</param>
+/// <param name="MaxConcurrentRuns">Operator ceiling on runs the server executes at once (a driven batch counts as one); null: derived from the live load. The rest wait.</param>
 /// <param name="MaxSessionCalls">Research and review runs driven sessions may have executing at once, across all sessions.</param>
 /// <param name="StateDirectory">Where the run-token key is kept so tokens outlive a restart (ADR 0043); null: a fresh key each start.</param>
 /// <param name="Accounts">The accounts besides the owner that the profile declares (ADR 0050).</param>
@@ -59,7 +59,7 @@ namespace Chargehand.Server;
 /// <param name="Warmer">Restores each checkout the event log announces (ADR 0090); null: none is warmed.</param>
 /// <param name="Pool">The profile's <c>http.pool</c> with its database path (ADR 0099); null: the pool is off and the <c>enqueue</c> tool refuses.</param>
 public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirectory, string Listen = "127.0.0.1",
-    IReadOnlyList<string>? AllowedHosts = null, int MaxConcurrentRuns = 1, int MaxSessionCalls = 2, string? StateDirectory = null,
+    IReadOnlyList<string>? AllowedHosts = null, int? MaxConcurrentRuns = null, int? MaxSessionCalls = null, string? StateDirectory = null,
     IReadOnlyList<AccountSettings>? Accounts = null, string? AccountKeysFile = null, TimeProvider? Clock = null, bool Ui = false,
     Profile? Profile = null, Func<string, bool>? SecretPresent = null, string? IntakeStatePath = null, string? InboxDismissalsPath = null, string? DailyWarningPath = null, string? RunApprovalPath = null, TimeSpan? McpWait = null,
     CloudflareAccessSettings? Access = null, Func<CancellationToken, Task<string>>? AccessCerts = null,
@@ -502,7 +502,7 @@ public static partial class ChargehandServer
 
     /// <summary>What both hosts share: the run service, the tool, the tasks store and the instructions.</summary>
     private static IMcpServerBuilder AddOrchestrate(IServiceCollection services, Orchestrator orchestrator, string presetsDirectory, Chargehand.Driven.DrivenRun? driven = null,
-        int maxConcurrentRuns = 1, int maxSessionCalls = 2, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
+        int? maxConcurrentRuns = null, int? maxSessionCalls = null, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
         IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null, IEventLog? events = null)
     {
         services.AddSingleton(sp => new RunService(orchestrator, presetsDirectory,

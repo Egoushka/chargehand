@@ -15,25 +15,25 @@ using Microsoft.AspNetCore.Http;
 namespace Chargehand.Server;
 
 /// <summary>
-/// Runs requests in the background, one at a time unless the profile raises <c>http.max_concurrent_runs</c>: ADR 0011
-/// allows 2 concurrent nodes per model, and a split already uses both. A run outlives the HTTP or MCP call that started it. Start and run records live in the run log, which
+/// Runs requests in the background, as many at once as the live load allows (<see cref="ILoadGovernor"/>); <c>http.max_concurrent_runs</c> is an operator's ceiling on top. A run outlives the HTTP or MCP call that started it. Start and run records live in the run log, which
 /// the CLI shares (ADR 0018); events live here only while the run is unfinished.
 /// </summary>
 /// <param name="accounts">The profile's accounts: which model credential each one's runs use (<see cref="CredentialHealth.KeyOf"/>).</param>
 /// <param name="notify">Posts a title and a text to the owner (the schedules' <c>notify_url</c>); null: nowhere.</param>
 /// <param name="approvals">The owner's approval gate for paid spend (ADR 0092); null: the threshold is the default and nothing is kept across a restart.</param>
 public sealed partial class RunService(Orchestrator orchestrator, string presetsDirectory, CancellationToken stopping, DrivenRun? driven = null,
-    int maxConcurrentRuns = 1, int maxSessionCalls = 2, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
-    IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null, IEventLog? events = null) : IDisposable, IAsyncDisposable
+    int? maxConcurrentRuns = null, int? maxSessionCalls = null, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
+    IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null, IEventLog? events = null,
+    ILoadGovernor? governor = null, ILoadGovernor? childGovernor = null) : IDisposable, IAsyncDisposable
 {
     /// <summary>Unfinished top-level runs held at most; beyond it a new run is refused (HTTP 429). A session's research and review runs do not count: the child gate and the session count bound them.</summary>
     public const int MaxUnfinished = 10;
 
-    private readonly SemaphoreSlim _gate = new(Math.Max(1, maxConcurrentRuns), Math.Max(1, maxConcurrentRuns));
+    private readonly ILoadGovernor _gate = governor ?? new LoadGovernor([new ProcLoadProbe()], maxConcurrentRuns);
 
-    /// <summary>Runs a driven session starts through its token (research, review) use this gate, not the main one: the batch that holds the main gate
-    /// is waiting for them, so sharing it would deadlock (ADR 0039). Its size is <c>driven.max_session_calls</c>, shared by every session.</summary>
-    private readonly SemaphoreSlim _childGate = new(Math.Max(1, maxSessionCalls), Math.Max(1, maxSessionCalls));
+    /// <summary>Runs a driven session starts through its token (research, review) use this governor, not the main one: the batch that holds a start of the main one
+    /// is waiting for them, so one child is always admitted (ADR 0039). <c>driven.max_session_calls</c> is the operator's ceiling on them, shared by every session.</summary>
+    private readonly ILoadGovernor _childGate = childGovernor ?? new LoadGovernor([new ProcLoadProbe()], maxSessionCalls);
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new();
 
     /// <summary>The runs' background work until it ends, so a stop can wait for it.</summary>
@@ -49,8 +49,6 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
             Task.WhenAll(_executing.Keys).Wait(TimeSpan.FromSeconds(5));
             _emitter.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
-        _gate.Dispose();
-        _childGate.Dispose();
         driven?.Dispose();
     }
 
@@ -318,7 +316,7 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
         var gate = chargeTo is null ? _gate : _childGate;
         try
         {
-            await gate.WaitAsync(run.Token);
+            await gate.WaitToStartAsync(chargeTo is not null, run.Token);
             try
             {
                 // A batch holds one slot of the main gate and schedules its own tasks (ADR 0039); without a driven setup the orchestrator refuses the request.
@@ -333,7 +331,7 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
             }
             finally
             {
-                gate.Release();
+                gate.Ended();
             }
         }
         catch (OperationCanceledException) when (run.CancelledByCaller)

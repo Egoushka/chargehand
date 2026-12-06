@@ -498,7 +498,8 @@ public class ConsoleViewsTests
         Assert.True(driven.GetProperty("enabled").GetBoolean());
         Assert.True(driven.GetProperty("runner").GetProperty("reachable").GetBoolean());
         Assert.Equal((8000, 6976, 1024), (driven.GetProperty("host").GetProperty("available_mb").GetInt32(), driven.GetProperty("host").GetProperty("free_after_reserve_mb").GetInt32(), driven.GetProperty("host").GetProperty("reserve_mb").GetInt32()));
-        Assert.Equal((0, 4), (driven.GetProperty("sessions").GetProperty("running").GetInt32(), driven.GetProperty("sessions").GetProperty("max_parallel_total").GetInt32()));
+        Assert.Equal(0, driven.GetProperty("sessions").GetProperty("running").GetInt32());
+        Assert.False(driven.GetProperty("sessions").TryGetProperty("max_parallel_total", out _), "no ceiling is set, so none is reported");
         Assert.False(driven.GetProperty("rate_limit").GetProperty("paused").GetBoolean());
         Assert.Equal("owner", body.GetProperty("standing").GetProperty("name").GetString());
         Assert.Equal(["owner", "alice"], body.GetProperty("accounts").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
