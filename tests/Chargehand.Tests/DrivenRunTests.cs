@@ -796,6 +796,15 @@ public class DrivenRunTests
     }
 
     [Fact]
+    public void Every_variable_of_claude_codes_own_export_is_one_a_session_container_may_get()
+    {
+        var route = DrivenOtlpRoute.Parse("http://collector-host:4318", [4300])!;
+        var env = route.Environment("run-batch-1", "t1", "run-1", "trace");
+
+        Assert.Equal(env.Count, ContainerTemplate.EnvFileLines(env).Count);
+    }
+
+    [Fact]
     public async Task A_collector_url_turns_on_claude_codes_own_export_through_a_forward_tagged_with_the_batch_task_and_trace()
     {
         using var rig = new Rig(mcpForward: "chargehand-host:4300", otlpUrl: "http://collector-host:4318");
