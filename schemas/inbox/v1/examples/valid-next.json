@@ -1,0 +1,1 @@
+{ "contract_version": "inbox/v1", "generated_at": "2026-12-06T10:00:00Z", "items": [ { "id": "question:b-q:t1", "kind": "question", "lane": "decide", "next_action": "answer", "proposal_id": "p-1" } ] }
