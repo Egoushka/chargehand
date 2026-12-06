@@ -45,6 +45,7 @@ public sealed class LoadGovernor(IReadOnlyList<ILoadProbe> probes, int? ceiling 
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _running;
     private int _unsettled;
+    private int _holds;
     private double? _lastPressure;
     private DateTimeOffset _lastAt;
     private TimeSpan _lastRecheck;
@@ -56,6 +57,16 @@ public sealed class LoadGovernor(IReadOnlyList<ILoadProbe> probes, int? ceiling 
         {
             lock (_lock)
                 return _running;
+        }
+    }
+
+    /// <summary>How many start requests were held so far; a test waits on it instead of sleeping.</summary>
+    public int Holds
+    {
+        get
+        {
+            lock (_lock)
+                return _holds;
         }
     }
 
@@ -158,6 +169,7 @@ public sealed class LoadGovernor(IReadOnlyList<ILoadProbe> probes, int? ceiling 
 
     private LoadVerdict Hold(DateTimeOffset now, double? pressure, TimeSpan latency, string detail)
     {
+        _holds++;
         _holdSince ??= now;
         var floor = latency > TimeSpan.Zero ? latency : TimeSpan.FromTicks(1);
         var recheck = Math.Max(_lastRecheck.Ticks * 2, floor.Ticks);

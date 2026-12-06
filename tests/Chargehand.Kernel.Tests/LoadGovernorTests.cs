@@ -121,7 +121,8 @@ public class LoadGovernorTests
         var governor = new LoadGovernor([load]);
         await governor.TryStartAsync(false, CancellationToken.None);
         var waiting = governor.WaitToStartAsync(false, CancellationToken.None);
-        await Task.Delay(50);
+        while (governor.Holds < 1)
+            await Task.Yield();
         Assert.False(waiting.IsCompleted);
         load.Value = Load(1);
         await waiting.WaitAsync(TimeSpan.FromSeconds(30));

@@ -24,7 +24,7 @@ public sealed class RunAdmissionTests
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "the condition did not come true in time");
-            await Task.Delay(20);
+            await Task.Yield();
         }
     }
 
@@ -46,7 +46,7 @@ public sealed class RunAdmissionTests
 
             load.Set(64);
             var held = Enumerable.Range(0, 2).Select(_ => runs.Start(Runs.DraftRequest())!).ToList();
-            await Task.Delay(300);
+            await Until(() => governor.Holds >= 2);
             Assert.Equal(4, governor.Running);
             Assert.Equal(4, runtime.Created.Count);
 
@@ -68,11 +68,12 @@ public sealed class RunAdmissionTests
     {
         using var dir = new TempDir();
         var runtime = new ScriptedRuntime(Runs.DraftReply) { Hold = new TaskCompletionSource() };
+        var governor = new LoadGovernor([new Dial(0, 64)], 2);
         await using var runs = new RunService(Runs.Orchestrator(runtime, dir.Path, new JsonlRunLog(Path.Combine(dir.Path, "log.jsonl"))),
-            Repo.Path("presets"), CancellationToken.None, maxConcurrentRuns: 2, governor: new LoadGovernor([new Dial(0, 64)], 2));
+            Repo.Path("presets"), CancellationToken.None, maxConcurrentRuns: 2, governor: governor);
         var all = Enumerable.Range(0, 3).Select(_ => runs.Start(Runs.DraftRequest())!).ToList();
         await Until(() => runtime.Created.Count == 2);
-        await Task.Delay(300);
+        await Until(() => governor.Holds >= 1);
         Assert.Equal(2, runtime.Created.Count);
         runtime.Hold.SetResult();
         await Task.WhenAll(all.Select(r => r.Done));
