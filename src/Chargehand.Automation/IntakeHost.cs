@@ -69,6 +69,9 @@ public interface IIntakeHost
     /// <summary>The bodies of an issue's or pull request's conversation comments, oldest first: where the hidden markers of fix attempts and review rounds are.</summary>
     Task<IReadOnlyList<string>> CommentBodiesAsync(string repository, int number, CancellationToken ct);
 
+    /// <summary>An issue's conversation comments, oldest first, author and body kept: a fresh start on the issue carries forward the ones an allowed author wrote.</summary>
+    Task<IReadOnlyList<IntakeComment>> CommentsAsync(string repository, int number, CancellationToken ct);
+
     /// <summary>The bodies of the conversation comments that <paramref name="login"/> wrote, oldest first: a marker that gates a merge is read only from the App's own.</summary>
     Task<IReadOnlyList<string>> CommentBodiesByAsync(string repository, int number, string login, CancellationToken ct);
 
