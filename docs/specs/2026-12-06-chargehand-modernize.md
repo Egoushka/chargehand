@@ -1,81 +1,95 @@
 # Spec: modernize chargehand's spend (2026-12-06)
 
-Status: draft, awaiting design review. Public text: no hosts, ids, prompts or budgets. Raw baseline numbers live in the
-gitignored `runs/` and the owner's Langfuse, never here.
+Status: reviewed once (design review, approve with changes; changes applied). Public text: no counts, hosts, ids,
+prompts or budgets. The raw baseline lives in the gitignored `runs/` and the owner's Langfuse.
 
 ## Intent
 
-Chargehand spends model money and turns in ways newer workspace capabilities already do cheaper. The class: every
-place a run pays for a model call, a session turn or a wait that a derived route, a cached proof, an event or a smaller
-context would avoid. Fixing one call site is not the goal; each slice below closes a class, and the first slice makes the
-rest measurable.
+Chargehand spends model money and turns in ways newer capabilities of the owner's workspace do cheaper. The class: every
+place a run pays for a model call, a session turn or a wait that a derived route, a reused result, an event or a smaller
+context would avoid. Each slice closes a class; the first makes the rest measurable.
 
-## What the 14-day measurement showed (2026-11-22 to 2026-12-06)
+## What the measurement showed
 
-Source: the owner's Langfuse `chargehand.*` spans, Bifrost `lab spend`, `bin/events.py` (baseline file kept in `scratch/`).
+Source: the owner's trace store, gateway spend view and event log, over the 14 days before this spec.
 
-1. All 11,623 model calls were one paid model. Free-first routing (ADR 0103) is built, yet no call in the window went to
-   a free or cheaper model. Why is unknown; slice 1 finds out.
-2. 96% of the cost is the `review` preset's `worker` node; every call sits under one node name, so phase is UNKNOWN.
-3. Cache reads dominate tokens (about 9 calls per run, tens of thousands of cached tokens per call); turns and context per
-   run are the lever, not price per token.
-4. Cost per merged issue is UNKNOWN: spans carry no PR or issue key. The cost field is list price; the gateway bills far
-   less for the same model, so billed spend is UNKNOWN until the route is confirmed.
-5. 5% of cost is runs that did not complete; driven tasks fail often (rate limit, stall, verification, push rejected).
+1. Every model call used one paid model. Free-first routing (ADR 0103) and its ledger (ADR 0104, `FreeFirstGate.Record`,
+   `CallLedger`) are built and already record a paid reason per paid call. Why no call routed free is unknown. The first
+   step is to read the server's call ledger and the run records' free-first notes; if the ledger is empty, the deployed
+   profile does not enable free-first and the fix is a config change in the deployment's repository.
+2. The review preset dominates spend, although it is read-only. Every call sits under one node, so phase is UNKNOWN; the
+   usable label is task class (review, ask, edit), not phase.
+3. Cache reads dominate tokens, so turns and context per run are the lever, not the per-token price.
+4. Cost per merged issue is UNKNOWN: spans carry no issue or PR key. The cost field is a list price. Chargehand's calls do
+   not pass through the gateway, so billed spend and its route are UNKNOWN; the first slice finds the route.
+5. Driven sessions (the edit path) are a separate spend, with frequent failures (rate limit, stall, verification, push
+   rejected), and their cost carries no issue or outcome key.
+6. One day carried about a third of the spend; its cause is unknown.
 
-## Capability map (each: uses / partly / does not, then the action)
+## Capability map
 
 | Capability | State | Action (slice) |
 |---|---|---|
-| Free-first routing, D-308 | built, effect not seen in records | 1: find why no call routed free; add `paid_reason` to the record |
-| Haiku/Sonnet/Opus by phase | slots exist, one paid model used | 3: route mechanical nodes to the cheapest model whose eval score holds |
-| Proof store (`ws prove`) | not used | 6: measure identical-tree test reruns first; build only if the share is non-zero |
-| Admission from live load | memory-based; parallel limits fixed | 5: derive limits and poll interval from live headroom |
-| No-nudge (workspace#1865) | one live nudge (verify feedback re-enters the writer session) | 4: emit as event, next fix round is a new session |
-| Cheap context per turn | fixed character caps on follow-ups | 4: derive caps from the session window |
-| Event-bus waits | 30 s polls in code | 6: code polls cost no tokens; do only if measured to cost turns |
-| Spend ledger rule | attempts link to outcomes; usage rows do not | 1: outcome, phase and paid_reason on every usage row |
-| Tiered gate, D-188 | critic disabled; support check on every run | 3: tier by live-derived diff size, or delete the dead critic config |
+| Free-first routing | built and ledgered; effect not seen | 1: read the ledger, then fix config or code |
+| Cheapest model per task class | slots exist, one paid model used | 3: per node, the cheapest model whose eval score holds |
+| Subagent model guard | none on the route | 1: small additive change in `TaskRunner.Route` |
+| Proof reuse (keyed by tree hash) | not used | 3 and 6: a review cache for repeat reviews of one PR at new heads; test-rerun proof only if measured |
+| Admission from live load | memory-based; parallel limits fixed | 5 |
+| No-nudge | verify feedback re-enters the writer session (caller in `Orchestrator`, via the general turn submit) | 4, gated on the live cost delta |
+| Cheap context per turn | fixed character caps, on continuation and CI-fix goal and body text only, not on review turns | 4: derive from the window; expect no saving on review spend |
+| Event-driven waits | 30 s polls in code; code polls cost no tokens | 6, only if measured to cost turns |
+| Spend ledger rule | attempts link to outcomes; usage rows and driven sessions do not | 1 |
+| Tiered gate | critic disabled; support check on every run | 3: tier by live-derived diff size, or delete the dead config |
+| CI-fix sessions | edit runs never route free, so they always pay | 3 |
 
-Fixed constants to replace by live derivation (owner rule): fix rounds, continuations, check retries, concurrent and
-parallel run limits, poll intervals, follow-up character caps. The CI-fix attempt cap has no located source: UNKNOWN.
+Fixed constants to replace by derivation: fix rounds, continuations, check retries, concurrent and parallel run limits,
+poll intervals, follow-up character caps, and the review preset's own budgets (input tokens, dollar cap, compaction
+buffer). The CI-fix attempt cap has no located source: UNKNOWN. Hard cost caps stay until a bound derived from records
+exists, with a fallback when there are no records.
 
 ## Slices (one PR each, in order)
 
-1. Ledger. Every usage row and run span carries `issue`, `pr`, `phase`, `outcome`, `paid_reason`. New
-   `chargehand cost report --since <t>` prints cost per merged issue, per phase and per model from the records.
-   Also reports why free-first did not route (reason histogram).
-2. Free-first fix, whatever slice 1 finds (config in the deployment repo or a code defect), with a test using
+1. Ledger and reading. Read the call ledger first. Every usage row, run span and driven session carries `issue`, `pr`,
+   `task_class`, `outcome` and the ledger's paid reason, and a review run carries the PR it reviewed. New
+   `chargehand cost report --since <t>` prints cost per merged issue (including every review of that issue's PR), reviews
+   per merged PR, cost by task class and model, driven-session cost, and the free-first reason histogram. It also finds
+   the billing route and the cause of the spend spike. A feature file under `context/wired/` declares what the report
+   needs; `ws wired` passes.
+2. Free-first fix: whatever slice 1 finds (config in the deployment repository, or a code defect), tested with
    `ScriptedRuntime.GenerateFailures`.
-3. Model per phase and tiered gate: cheapest model that holds the eval score per node; gate tier from diff size.
-4. Context and no-nudge: caps derived from the window; verify failure becomes a run event, the next round a new session.
-5. Derived limits: replace the fixed constants above with values computed from the run records (rounds past runs needed
-   to succeed, live host headroom).
-6. Only if slice 1 data justifies it: proof reuse for identical trees; event-driven CI waits.
+3. Cheapest model per task class (review preset first), review reuse for a PR whose reviewed tree is unchanged, tiered
+   gate, free routing for CI-fix sessions.
+4. Context and no-nudge, gated on the live cost delta (a new session loses the cache; larger caps raise cost).
+5. Derived limits, with fallbacks.
+6. Only if slice 1 data justifies it: test-rerun proof, event-driven waits.
 
 ## Acceptance checks (machine-run)
 
-- A1 (ledger): `chargehand cost report --since <deploy time> --json` shows zero runs with `pr`, `phase` or `outcome`
-  UNKNOWN among runs started after the deploy. Fails if any is missing.
-- A2 (headline): `chargehand cost replay --set <file>` runs the replay set (recent merged-issue runs, listed by the owner's
-  records, not committed) on the before build and the after build and prints median cost per merged issue for each.
-  Pass when the after median is below the before median by more than the spread of the before arm (bootstrap 95% interval
-  over the set). The threshold is computed from the data; no constant.
-- A3 (free-first): after slice 2, the share of calls routed free is above zero on a replay set where a free model is
-  eligible, and `paid_reason` explains every paid call.
-- A4 (no fixed limits): a test greps the listed constants and fails if any remains a literal.
-- A5 (quality guard): the eval score of the after build on the replay set is not below the before build's by more than the
-  before arm's own run-to-run spread.
-- A6 (live): after deploy, one real agent-ready issue runs end to end; `cost report` shows its cost per merged issue and
-  compares it with the A2 before median.
-- Every slice: `scripts/check.sh` per the devbox rule in CLAUDE.md, architecture tests, guide-claims check.
+- A1 ledger: `chargehand cost report --since <deploy time> --json` shows zero runs with `issue`, `pr`, `task_class` or
+  `outcome` UNKNOWN, among runs where the field applies; runs with no PR by nature (an ask, a review of an outside PR) are
+  `not_applicable`, counted separately. Fails on any UNKNOWN.
+- A2 live headline: cost per merged issue over a window after each slice's deploy against an equal window before, from
+  the slice-1 report. Pass when the after median is below the before median by more than the before window's bootstrap
+  95% interval. No constant.
+- A2b replay: `chargehand cost replay --set <file>` replays runs whose PR is verified merged on the before and after
+  builds. A replay costs about twice the set size in real runs; that spend is recorded against this result. The set size
+  is derived from the observed spread until the interval is narrower than the expected gain. A replay stands in for A2
+  when traffic is too thin.
+- A3 free-first: every paid call whose class was free-eligible carries a reason (`free_failed` or `all_exhausted`), and
+  the free share is reported against the share before the change.
+- A4 no fixed limits: for each replaced constant, a test feeds two different record sets and asserts the derived value
+  changes, and that it falls back safely with no records.
+- A5 quality: the eval score on the replay set is not lower than before by more than the before arm's own spread.
+- A6 live: after the last slice deploys, one real agent-ready issue runs end to end; the report's cost for it is shown
+  next to the A2 before median (a single run is evidence, not a pass condition).
+- Each slice: `scripts/check.sh` per the devbox rule in CLAUDE.md, architecture tests, guide-claims check.
 
 ## Out of scope
 
-Changing prompts' task content, the OpenCode contract, or schemas below an additive change.
+Prompt task content, the OpenCode contract, schema changes beyond additive ones.
 
 ## Risks
 
-- Billed spend may differ from the list-price field; slice 1 reconciles both and A2 reports both.
-- Reducing context can lower success; A5 is the guard.
-- Run records live on the server; the cost report must read them there, not via the owner's laptop.
+- Billed spend may differ from the list-price field; the report shows both once the route is known.
+- Less context or fresh sessions can lower success or lose the cache and raise cost; A2 and A5 gate slices 3 to 5.
+- Run records live on the server; the report reads them there.
