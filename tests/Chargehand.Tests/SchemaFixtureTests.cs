@@ -38,6 +38,7 @@ public class SchemaFixtureTests
     [InlineData("conversation-event/v1", "urn:chargehand:schema:conversation-event:v1")]
     [InlineData("events/v1", "urn:chargehand:schema:events:v1")]
     [InlineData("enqueue/v1", "urn:chargehand:schema:enqueue:v1")]
+    [InlineData("inbox/v1", "urn:chargehand:schema:inbox:v1")]
     public void Embedded_schema_carries_its_major_in_the_id(string name, string id)
     {
         using var doc = JsonDocument.Parse(ContractSchemas.Text(name));

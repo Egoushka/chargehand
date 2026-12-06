@@ -101,6 +101,7 @@ internal static class InboxCatalog
     {
         Lane = HandledLane,
         ResolvedBy = reason,
+        NextAction = "undo",
         Options = [new("undo", "Undo", "Puts it back in the inbox; a rule does not resolve it again.", Call: new InboxCall("POST", "/v1/inbox/restore", new { ids = new[] { item.Id } }))],
     };
 
