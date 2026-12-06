@@ -258,11 +258,17 @@ internal sealed class FakeStarter(FakeRunLog log) : IBatchStarter
 
     public string? Refuse { get; set; }
 
+    /// <summary>The code <see cref="Refuse"/> is refused with; null (the default) for a refusal with no code, as most of them have.</summary>
+    public string? RefuseCode { get; set; }
+
     /// <summary>How many starts the account admits in all, as a money cap that covers that many; null: no cap.</summary>
     public int? Allowance { get; set; }
 
     /// <summary>The process dies at the next start: before the batch exists (<c>before</c>) or after it, before the caller learns its id (<c>after</c>).</summary>
     public string? Die { get; set; }
+
+    /// <summary>Every call to <see cref="StartAsync(RunRequest, CancellationToken)"/>, refused or not.</summary>
+    public int Attempts { get; private set; }
 
     public Task<BatchStart> StartAsync(RunRequest request, bool budgetIsCap, CancellationToken ct)
     {
@@ -272,10 +278,11 @@ internal sealed class FakeStarter(FakeRunLog log) : IBatchStarter
 
     public Task<BatchStart> StartAsync(RunRequest request, CancellationToken ct)
     {
+        Attempts++;
         if (BudgetIsCap.Count < Started.Count + 1)
             BudgetIsCap.Add(false);
         if (Refuse is not null)
-            return Task.FromResult(new BatchStart(null, Refuse));
+            return Task.FromResult(new BatchStart(null, Refuse, RefuseCode));
         if (Started.Count >= Allowance)
             return Task.FromResult(new BatchStart(null, "account 'automation': budget_exceeded: max_usd_per_day"));
         if (Die == "before")

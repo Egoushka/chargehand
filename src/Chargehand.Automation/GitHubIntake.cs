@@ -624,6 +624,19 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         if (started.RunId is not { } run)
         {
             _warn($"intake: {name}#{issue}: the server did not start the batch: {started.Refusal}");
+            // A continuation whose parent predates an automation.account change can never be admitted (RunService.cs refuses it every time): retried forever it would poll the
+            // server for up to 7 days running (issue #917). Drop it once instead, with one comment saying why.
+            if (started.Code == "continue_not_allowed")
+            {
+                await NotifyOnceAsync($"notallowed:{key}", name, issue, $"chargehand is not continuing this: {started.Refusal}. It will not retry; a person needs to pick this up from here.", ct);
+                if (replaces is not null)
+                    state.Replace(replaces, replaces with { Phase = IntakePhase.Done });
+                state.Handled.Add(key);
+                settled?.Invoke();
+                Log(key, "dropped", "continue_not_allowed");
+                state.Save(_time.GetUtcNow());
+                return Outcome.Settled;
+            }
             Wait(key, name, issue, "admission", started.Refusal);
             return Outcome.Deferred;
         }
@@ -700,7 +713,8 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
     internal static bool IsChargehandBranch(string branch, bool sameRepository) => sameRepository && BranchName().IsMatch(branch) && !branch.Contains("..", StringComparison.Ordinal);
 
     /// <summary>Starts a review round for each pull request that has comments waiting (ADR 0051): one continuation of the task that opened it, with the comments as its answers. A comment waits while the
-    /// branch is busy or a cap says wait; it is dropped when the pull request is closed, when its task cannot be found, when the round cap is used, or when a round already took it.</summary>
+    /// branch is busy or a cap says wait; it is dropped when the pull request is closed, when its task cannot be found, when the round cap is used, when a round already took it, or when the server
+    /// refuses the continuation as not of this account's run (issue #917: <see cref="LaunchAsync"/> settles it once with a comment, instead of retrying it forever).</summary>
     private async Task GatherRoundCandidatesAsync(string name, IBatchStarter starter, List<Candidate> candidates, CancellationToken ct)
     {
         state.Pending.RemoveAll(p => _time.GetUtcNow() - p.At > PendingFor);
