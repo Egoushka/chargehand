@@ -103,12 +103,42 @@ public static partial class LearningReport
 
     [GeneratedRegex(@"^(\d{1,5})d$")]
     private static partial Regex Days();
+
+    /// <summary>The proposals <c>chargehand learn fixes</c> prints (issue #987): what <see cref="HumanEditLearner"/> wrote once a human-fix category recurred, newest first.</summary>
+    public static string RenderFixes(IReadOnlyList<ProposalRecord> proposals)
+    {
+        if (proposals.Count == 0)
+            return "No fix proposals yet.\n";
+        var sb = new StringBuilder();
+        foreach (var p in proposals.OrderByDescending(p => p.At))
+        {
+            sb.AppendLine(CultureInfo.InvariantCulture, $"## {p.Title}").AppendLine(CultureInfo.InvariantCulture, $"{p.Category}, {p.Occurrences} occurrences, {p.At:u}").AppendLine();
+            sb.AppendLine(p.Body).AppendLine();
+            foreach (var example in p.Examples)
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- {example}");
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
 }
 
 /// <summary><c>chargehand learn report [--since 30d|&lt;time&gt;] [--include-bench]</c> (ADR 0045): reads the learning records and prints the table. Benchmark tasks are counted only with <c>--include-bench</c>.
 /// Exit 0, 2 on a usage error.</summary>
 public static class LearningCli
 {
+    /// <summary><c>chargehand learn fixes</c> (issue #987): the proposals <see cref="HumanEditLearner"/> wrote once a human-fix category recurred, for a person to turn into a repository rule,
+    /// a pre-push check, a tracker item or a draft pull request. Exit 0, 2 on a usage error.</summary>
+    public static async Task<int> FixesAsync(IReadOnlyList<string> args, IProposalSink sink, TextWriter output, TextWriter error, CancellationToken ct)
+    {
+        if (args.Count != 0)
+        {
+            error.WriteLine("usage: chargehand learn fixes");
+            return 2;
+        }
+        output.Write(LearningReport.RenderFixes(await sink.ReadAsync(ct)));
+        return 0;
+    }
+
     /// <summary><c>chargehand learn phases [--last 30]</c>: the median wall time per run phase (issue #781). Exit 0, 2 on a usage error.</summary>
     public static async Task<int> PhasesAsync(IReadOnlyList<string> args, ILearningStore store, TextWriter output, TextWriter error, CancellationToken ct)
     {

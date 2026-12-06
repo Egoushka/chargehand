@@ -634,6 +634,10 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
             : new HumanEditTracker(learning, new JsonlHumanEditStore(Path.Combine(stateDirectory, "human-edits.jsonl")),
                 new JsonlProposalSink(Path.Combine(stateDirectory, "proposals.jsonl")), ReadHost).RefreshAsync(ct);
 
+    /// <summary>The proposals recorded so far for a person to review (issue #987): <c>chargehand learn fixes</c> and <c>GET /v1/learn/fixes</c>. Empty without a state directory.</summary>
+    public Task<IReadOnlyList<ProposalRecord>> ReadProposalsAsync(CancellationToken ct) =>
+        stateDirectory is null ? Task.FromResult<IReadOnlyList<ProposalRecord>>([]) : new JsonlProposalSink(Path.Combine(stateDirectory, "proposals.jsonl")).ReadAsync(ct);
+
     /// <summary>How often <see cref="ClusterReportAsync"/> should run.</summary>
     public TimeSpan ClusterCheckEvery => TimeSpan.FromDays((profile.Driven?.Learning ?? new DrivenLearning()).ClusterCheckDays);
 

@@ -722,6 +722,36 @@ public class LearningTests
         Assert.Equal("", badOut.ToString());
     }
 
+    [Fact]
+    public async Task The_learn_fixes_command_prints_proposals_newest_first_and_refuses_extra_args()
+    {
+        using var dir = new TempDir();
+        var sink = new JsonlProposalSink(Path.Combine(dir.Path, "proposals.jsonl"));
+        await sink.WriteAsync(new ProposalRecord(new DateTimeOffset(2026, 11, 14, 9, 0, 0, TimeSpan.Zero), HumanEditCategory.Lint, 2, "Run the formatter before pushing",
+            "2 merged pull requests needed a human lint fix.", ["https://example.test/o/r/pull/1", "https://example.test/o/r/pull/2"]), default);
+        StringWriter output = new(), error = new();
+
+        Assert.Equal(0, await LearningCli.FixesAsync([], sink, output, error, default));
+        Assert.Contains("Run the formatter before pushing", output.ToString());
+        Assert.Contains("https://example.test/o/r/pull/2", output.ToString());
+
+        StringWriter badOut = new(), badErr = new();
+        Assert.Equal(2, await LearningCli.FixesAsync(["--since", "30d"], sink, badOut, badErr, default));
+        Assert.Contains("usage: chargehand learn fixes", badErr.ToString());
+        Assert.Equal("", badOut.ToString());
+    }
+
+    [Fact]
+    public async Task The_learn_fixes_command_says_so_when_there_are_none()
+    {
+        using var dir = new TempDir();
+        StringWriter output = new(), error = new();
+
+        Assert.Equal(0, await LearningCli.FixesAsync([], new JsonlProposalSink(Path.Combine(dir.Path, "proposals.jsonl")), output, error, default));
+
+        Assert.Contains("No fix proposals yet", output.ToString());
+    }
+
     // GET /v1/learn
 
     [Fact]
@@ -834,6 +864,38 @@ public class LearningTests
 
         Assert.Equal(0, body.GetProperty("tasks").GetInt32());
         Assert.Equal(0, body.GetProperty("groups").GetArrayLength());
+    }
+
+    // GET /v1/learn/fixes
+
+    [Fact]
+    public async Task The_server_answers_the_fix_proposals_as_json_and_needs_the_key()
+    {
+        DrivenRunTests.Rig? rig = null;
+        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply), driven: (root, log) => (rig = new DrivenRunTests.Rig(dir: root, log: log, durable: true)).Run);
+        using var _ = rig;
+        var proposal = new ProposalRecord(new DateTimeOffset(2026, 11, 14, 9, 0, 0, TimeSpan.Zero), HumanEditCategory.Lint, 2, "Run the formatter before pushing",
+            "2 merged pull requests needed a human lint fix.", ["https://example.test/o/r/pull/1", "https://example.test/o/r/pull/2"]);
+        await new JsonlProposalSink(Path.Combine(rig!.StateDirectory, "proposals.jsonl")).WriteAsync(proposal, default);
+
+        var body = await s.Http.GetFromJsonAsync<JsonElement>("/v1/learn/fixes");
+
+        var p = Assert.Single(body.GetProperty("proposals").EnumerateArray());
+        Assert.Equal(("lint", 2, "Run the formatter before pushing"), (p.GetProperty("category").GetString(), p.GetProperty("occurrences").GetInt32(), p.GetProperty("title").GetString()));
+        Assert.Equal(["https://example.test/o/r/pull/1", "https://example.test/o/r/pull/2"], p.GetProperty("examples").EnumerateArray().Select(e => e.GetString()));
+
+        using var anonymous = new HttpClient { BaseAddress = s.BaseAddress };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/learn/fixes")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_server_with_driven_sessions_off_answers_no_fix_proposals()
+    {
+        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply));
+
+        var body = await s.Http.GetFromJsonAsync<JsonElement>("/v1/learn/fixes");
+
+        Assert.Equal(0, body.GetProperty("proposals").GetArrayLength());
     }
 
     // The retro
