@@ -1,0 +1,10 @@
+{
+  "repo": "example/project",
+  "worktree": "/work/example/.claude/worktrees/task",
+  "base": "0123456789abcdef0123456789abcdef01234567",
+  "spec": { "path": "docs/specs/example.md", "commit": "89abcdef0123456789abcdef0123456789abcdef" },
+  "checks": [{ "id": "tests", "command": "dotnet test" }],
+  "scope": ["src/**"],
+  "risk": "low",
+  "run": "run-1"
+}

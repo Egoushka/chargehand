@@ -26,6 +26,7 @@
     <Project Path="src/Modules/Chargehand.Modules.Forge/Chargehand.Modules.Forge.csproj" />
     <Project Path="src/Modules/Chargehand.Modules.Gateway/Chargehand.Modules.Gateway.csproj" />
     <Project Path="src/Modules/Chargehand.Modules.Handover/Chargehand.Modules.Handover.csproj" />
+    <Project Path="src/Modules/Chargehand.Modules.Landing/Chargehand.Modules.Landing.csproj" />
     <Project Path="src/Modules/Chargehand.Modules.Intake/Chargehand.Modules.Intake.csproj" />
     <Project Path="src/Modules/Chargehand.Modules.Journal/Chargehand.Modules.Journal.csproj" />
     <Project Path="src/Modules/Chargehand.Modules.Ledger/Chargehand.Modules.Ledger.csproj" />
@@ -71,6 +72,7 @@
     <Project Path="tests/Chargehand.Modules.Forge.Tests/Chargehand.Modules.Forge.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Gateway.Tests/Chargehand.Modules.Gateway.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Handover.Tests/Chargehand.Modules.Handover.Tests.csproj" />
+    <Project Path="tests/Chargehand.Modules.Landing.Tests/Chargehand.Modules.Landing.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Intake.Tests/Chargehand.Modules.Intake.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Journal.Tests/Chargehand.Modules.Journal.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Memory.Tests/Chargehand.Modules.Memory.Tests.csproj" />

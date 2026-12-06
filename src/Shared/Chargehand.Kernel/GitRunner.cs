@@ -15,7 +15,9 @@ public static class GitRunner
     /// <param name="ct">Cancels the run and kills git.</param>
     /// <param name="timeout">A deadline after which git is killed and the result reports <see cref="GitRunResult.TimedOut"/>; null means none.</param>
     /// <param name="utf8Stdout">Decode stdout as UTF-8 regardless of the console's encoding.</param>
-    public static async Task<GitRunResult> RunAsync(string? workingDirectory, IReadOnlyList<string> args, CancellationToken ct, TimeSpan? timeout = null, bool utf8Stdout = false)
+    /// <param name="environment">Variables set for this one process on top of the caller's (for example <c>GIT_INDEX_FILE</c>).</param>
+    public static async Task<GitRunResult> RunAsync(string? workingDirectory, IReadOnlyList<string> args, CancellationToken ct, TimeSpan? timeout = null, bool utf8Stdout = false,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var psi = new ProcessStartInfo("git") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         if (workingDirectory is not null)
@@ -24,6 +26,9 @@ public static class GitRunner
             psi.StandardOutputEncoding = Encoding.UTF8;
         foreach (var a in args)
             psi.ArgumentList.Add(a);
+        if (environment is not null)
+            foreach (var (key, value) in environment)
+                psi.Environment[key] = value;
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("could not start git");
         process.StandardInput.Close();
         var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);

@@ -22,6 +22,8 @@ internal static class Skeleton
         ["Chargehand.Modules.Forge"] = 2,
         // A public repository's shallow clone (gh:owner/name), separate from anything else here.
         ["Chargehand.Modules.PeerClones"] = 2,
+        // The landing service core (ADR 0102): git plumbing and a queue, on the Kernel only.
+        ["Chargehand.Modules.Landing"] = 2,
         // Accounts prices a request against the account's spend, which the Ledger keeps.
         ["Chargehand.Modules.Accounts"] = 3,
         // Warms a checkout's restore results when the event log says one was made (ADR 0090): reads and appends events only.
