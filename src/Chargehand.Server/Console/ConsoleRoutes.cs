@@ -44,6 +44,16 @@ internal static class ConsoleRoutes
             return Json(await ConsoleInbox.BuildAsync(c, PrincipalHttp.Of(ctx), since, limit, ctx.RequestAborted));
         });
 
+        app.MapGet("/v1/next", async (HttpContext ctx) =>
+        {
+            var c = Context(ctx);
+            if (Since(ctx, c, ConsoleInbox.DefaultWindow) is not { } since)
+                return Json(ChargehandServer.Problem("since must be a number of days such as 14d, or an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            if (Limit(ctx, 100, 500) is not { } limit)
+                return Json(ChargehandServer.Problem("limit must be 1 to 500"), StatusCodes.Status400BadRequest);
+            return Json(await ConsoleInbox.NextAsync(c, PrincipalHttp.Of(ctx), since, limit, ctx.RequestAborted));
+        });
+
         app.MapGet("/v1/batches/{id}", async (string id, HttpContext ctx) =>
         {
             if (Limit(ctx, 500, 2000, "events", 0) is not { } events)

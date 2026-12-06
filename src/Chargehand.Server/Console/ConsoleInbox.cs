@@ -17,10 +17,13 @@ namespace Chargehand.Server;
 /// <param name="Options">What a person can do about it, each with its effect: only options that can succeed.</param>
 /// <param name="Lane"><c>decide</c> (a person's choice: a question, a pull request, a policy), <c>fix</c> (a failure) or <c>handled</c> (a rule or a person resolved it; in <c>handled</c> only).</param>
 /// <param name="ResolvedBy">For a handled item: the rule that resolved it (<see cref="InboxRules"/>) or <c>dismissed</c>.</param>
+/// <param name="NextAction">The one thing to do next: the id of the item's first option (<c>answer</c>, <c>approve</c>, <c>open</c>, <c>retry</c>, <c>dismiss</c>, <c>undo</c>), so a client renders it without knowing chargehand's internals.</param>
+/// <param name="ProposalId">The <c>origin.proposal_id</c> of the run or batch the item came from; null when its request named none.</param>
 /// <param name="Usd">For an approval: the most the held run may spend, and in <c>reason</c> where the figure comes from, <c>budget</c> or <c>forecast</c>.</param>
 public sealed record InboxItem(string Kind, string Id, DateTimeOffset At, string? Actor, string? BatchRunId, string? TaskId, string? RunId, string? Repository, string Title,
     IReadOnlyList<string> Questions, AnswerHint? Answer, PullRequestBody? PullRequest, ErrorBody? Error, string? Reason, string? Subject, int Count = 1, string? What = null, string? Why = null,
-    IReadOnlyList<InboxOption>? Options = null, string? Lane = null, string? ResolvedBy = null, string? CauseKey = null, string? Owner = null, decimal? Usd = null);
+    IReadOnlyList<InboxOption>? Options = null, string? Lane = null, string? ResolvedBy = null, string? CauseKey = null, string? Owner = null, decimal? Usd = null,
+    string? NextAction = null, string? ProposalId = null);
 
 /// <param name="Decide">Open items in the Decide lane: what the console's badge counts (ADR 0085).</param>
 /// <param name="Approvals">Runs held for the owner's approval of their spend (ADR 0092); they are in <paramref name="Total"/> but in none of the three counts before it.</param>
@@ -46,6 +49,9 @@ public sealed record InboxGroup(string Id, string Kind, string? Repository, stri
 /// <param name="Handled">What a rule resolved or a person dismissed in the window, newest first, up to the <c>limit</c>: each with <c>resolved_by</c> and an <c>undo</c> option (ADR 0085).</param>
 public sealed record InboxBody(string ContractVersion, DateTimeOffset GeneratedAt, DateTimeOffset Since, InboxCounts Counts, IReadOnlyList<InboxItem> Items, IReadOnlyList<string> NotRecorded,
     InboxResolved Resolved, IReadOnlyList<InboxGroup>? Groups = null, IReadOnlyList<InboxItem>? Handled = null);
+
+/// <summary><c>GET /v1/next</c>: the items waiting for a person's decision (inbox/v1).</summary>
+public sealed record NextBody(string ContractVersion, DateTimeOffset GeneratedAt, IReadOnlyList<InboxItem> Items);
 
 /// <summary>An open item and the ids of the items it stands for.</summary>
 internal sealed record InboxEntry(InboxItem Item, IReadOnlyList<string> Members);
@@ -104,7 +110,12 @@ internal static class ConsoleInbox
         var decided = candidates.Select(x => (Candidate: x, Reason: dismissed.GetValueOrDefault(x.Item.Id) is { Kept: true } ? null : rules.Resolve(x) ?? (dismissed.ContainsKey(x.Item.Id) ? Dismissed : null)))
             .ToList();
         // Who answers for the card: the profile's inbox.owners glob for its repository, else the account that started it (ADR 0085).
-        InboxItem Owned(InboxItem item) => item with { Owner = c.Profile?.Inbox?.OwnerOf(item.Repository) ?? item.Actor };
+        InboxItem Owned(InboxItem item) => item with
+        {
+            Owner = c.Profile?.Inbox?.OwnerOf(item.Repository) ?? item.Actor,
+            NextAction = item.Options?.FirstOrDefault()?.Id,
+            ProposalId = ProposalOf(index, item),
+        };
         // Identical open failures fold into the newest; every other item is its own entry.
         var open = decided.Where(d => d.Reason is null).Select(d => d.Candidate)
             .GroupBy(x => x.Item.Kind == "failure" ? (x.Item.Kind, x.Item.Subject, x.Code, x.Item.Repository, x.Text) : (x.Item.Kind, x.Item.Id, null, null, ""))
@@ -116,6 +127,16 @@ internal static class ConsoleInbox
         var handled = decided.Where(d => d.Reason is not null).OrderByDescending(d => d.Candidate.Item.At)
             .Select(d => InboxCatalog.Handled(Owned(InboxCatalog.Describe(d.Candidate, d.Candidate.Item.RunId is { } run ? byRun.GetValueOrDefault(run) : null)), d.Reason!)).ToList();
         return new InboxView(open, decided.Where(d => d.Reason is not null).ToLookup(d => d.Candidate.Item.Id, d => d.Reason!), resolved, Groups(open), handled);
+    }
+
+    private static string? ProposalOf(RunIndex index, InboxItem item) =>
+        new[] { item.BatchRunId, item.RunId }.OfType<string>().Select(id => index.Starts.GetValueOrDefault(id)?.Request.Origin?.ProposalId).FirstOrDefault(p => p is not null);
+
+    /// <summary>What a person has to decide, newest first, for <c>GET /v1/next</c>: the Decide lane of the inbox, the same items in the same order, so a client needs no more than <c>next_action</c>.</summary>
+    public static async Task<NextBody> NextAsync(ConsoleContext c, Principal? who, DateTimeOffset since, int limit, CancellationToken ct)
+    {
+        var view = await ViewAsync(c, who, since, ct);
+        return new NextBody(Contract, c.Now, [.. view.Open.Select(e => e.Item).Where(i => i.Lane == InboxCatalog.Decide).Take(Math.Clamp(limit, 1, 500))]);
     }
 
     public const string GroupPrefix = "group:";
