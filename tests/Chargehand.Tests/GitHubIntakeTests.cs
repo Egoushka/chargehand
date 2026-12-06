@@ -694,4 +694,36 @@ public class GitHubIntakeTests
 
         Assert.Single(rig.Starter.Started);
     }
+
+    /// <summary>Issue #917: <c>automation.account</c> changed after this task's own run started, so its account no longer owns that run; the server refuses every continuation of it with
+    /// <c>continue_not_allowed</c>, forever. The round is dropped after the one attempt, not retried on every later poll.</summary>
+    [Fact]
+    public async Task A_review_round_the_server_refuses_as_not_this_accounts_run_is_dropped_once_with_a_comment()
+    {
+        using var rig = new IntakeRig(Settings());
+        await rig.Poll();
+        rig.Labeled(7, "alice", 41);
+        await rig.Poll();
+        rig.Log.TaskRun("task-run", "run-1", "chargehand/task-run");
+        rig.Log.End("run-1", IntakeRig.Pr());
+        rig.Pull(9);
+        await rig.Poll();
+        Assert.Equal(IntakePhase.Done, rig.State.Tasks.Single().Phase);
+
+        rig.Review(9, "alice", "Fix this.");
+        rig.Starter.Refuse = "account 'intake': continue_from run-1 is not a run of account 'intake'";
+        rig.Starter.RefuseCode = "continue_not_allowed";
+        await rig.Poll();
+
+        Assert.Equal(1, rig.Starter.Attempts);
+        Assert.Single(rig.Starter.Started);
+        Assert.Empty(rig.State.Pending);
+        Assert.Single(rig.GitHub.Posted, p => p.Issue == 9 && p.Body.Contains("is not continuing this", StringComparison.Ordinal) && p.Body.Contains("continue_from run-1", StringComparison.Ordinal));
+
+        await rig.Poll();
+
+        Assert.Equal(1, rig.Starter.Attempts);
+        Assert.Single(rig.Starter.Started);
+        Assert.Single(rig.GitHub.Posted, p => p.Body.Contains("is not continuing this", StringComparison.Ordinal));
+    }
 }
