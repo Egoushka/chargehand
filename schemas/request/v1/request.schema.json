@@ -102,6 +102,18 @@
         "plan": { "type": "boolean", "description": "Run the planning step before the batch (ADR 0049): one cheap read-only run sizes tasks that have no size, splits a large task into an ordered chain and assigns shared numbers. true forces it, false skips it; left out, the profile's driven.planning.enabled decides. A task's own size and depends_on always win. The plan is the batch result's plan artifact." }
       }
     },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caller"],
+      "description": "Who is asking and what the run would do. Runs and run summaries carry it so a client can show who asked. The effects the server refuses are listed in docs/guide/server.md.",
+      "properties": {
+        "caller": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The calling system, like \"kiwi\"." },
+        "proposal_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The caller's id of the proposal this run carries out." },
+        "effects": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "description": "What the run would do beyond its repository. money, message_to_others, delete_without_backup and force_push_default_branch are refused with effect_not_allowed." },
+        "repos": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1 }, "description": "The repositories the run touches." }
+      }
+    },
     "caller_blocks": {
       "type": "array",
       "description": "Caller-owned prompt blocks. Placed in the task block and recorded in prompt_chain.",

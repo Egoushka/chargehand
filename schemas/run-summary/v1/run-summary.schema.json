@@ -26,6 +26,18 @@
     "commit": { "type": ["string", "null"], "description": "context.repository.commit of the request: the commit the run's citations are checked against." },
     "tokens": { "type": ["integer", "null"], "minimum": 0, "description": "Input plus output tokens of the finished run's result; null while it runs." },
     "credential": { "enum": ["api_key", "subscription", null], "description": "Who paid for the run (ADR 0082). Absent on a run from before the record held it, which counted as an API key. On a subscription, usd is the price table's figure, not money spent." },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caller"],
+      "description": "Who asked for the run: the request's origin. Absent when the request named none.",
+      "properties": {
+        "caller": { "type": "string", "minLength": 1 },
+        "proposal_id": { "type": "string", "minLength": 1 },
+        "effects": { "type": "array", "items": { "type": "string" } },
+        "repos": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "subscription_usage": {
       "type": ["object", "null"],
       "additionalProperties": false,
