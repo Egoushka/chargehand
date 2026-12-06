@@ -24,6 +24,9 @@ public static partial class ContainerTemplate
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY",
         // The subagents' model of a routed session (TaskRunner.Route): a model id, it names no file or library the process loads.
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        // ADR 0042: Claude Code's own OTLP export (DrivenOtlpRoute.Environment). Switches, a protocol name, a URL and attributes: none names a file or library the process loads.
+        "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "OTEL_RESOURCE_ATTRIBUTES",
         // ADR 0048: where the package managers keep their cache (each only with its fixed value, see EnvFileLines) and the test services of the batch.
         "NUGET_PACKAGES", "npm_config_cache", "PIP_CACHE_DIR", "GRADLE_USER_HOME", "MAVEN_OPTS", ServicesVariable,
     };
