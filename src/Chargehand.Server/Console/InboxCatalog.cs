@@ -38,6 +38,7 @@ internal static class InboxCatalog
         ["runtime_ambiguous"] = new("was refused before it started", "more than one agent CLI is installed and the profile names none", false),
         ["provider_unavailable"] = new("stopped because the model provider was down", "the model provider answered 502, 503 or 504", true),
         ["rate_limited"] = new("stopped on a rate limit", "the model provider limited requests", true),
+        ["host_not_allowed"] = new("was refused", "the request's repository is on a host outside the account's allowed_hosts", false),
         ["repository_not_allowed"] = new("was refused", "the repository is outside the profile's repository_roots", false),
         ["checkout_invalid"] = new("could not check out its repository", "the path is not a git checkout, the commit is not in it, or the clone failed", true),
         ["checkout_has_secrets"] = new("was refused", "the checkout holds files that look like secrets, so the preset will not read it", false),
