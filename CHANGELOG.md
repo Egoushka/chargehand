@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.39](https://github.com/Egoushka/chargehand/compare/v0.19.38...v0.19.39) (2026-12-06)
+
+
+### Features
+
+* **claude-code:** send the run id to a gateway as x-chargehand-run ([#1135](https://github.com/Egoushka/chargehand/issues/1135)) ([46f46b6](https://github.com/Egoushka/chargehand/commit/46f46b655906cf3e02b8c7adb8807ee94ca85941))
+
+
+### Bug Fixes
+
+* **runners:** let a session container get Claude Code's OTLP export variables ([#1138](https://github.com/Egoushka/chargehand/issues/1138)) ([e7dbec1](https://github.com/Egoushka/chargehand/commit/e7dbec10a6be013886c3d7a8ebedfebd25375a47))
+
 ## [0.19.38](https://github.com/Egoushka/chargehand/compare/v0.19.37...v0.19.38) (2026-12-01)
 
 
