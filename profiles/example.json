@@ -30,6 +30,15 @@
         "name": "peer-harvest",
         "max_usd_per_month": 20.0,
         "public_clone": true
+      },
+      {
+        "name": "kiwi",
+        "driven": true,
+        "allow_server_credential": true,
+        "max_usd_per_day": 5.0,
+        "max_pct_per_day_7d": 5,
+        "max_concurrent_runs": 2,
+        "allowed_hosts": ["github.com"]
       }
     ]
   },
