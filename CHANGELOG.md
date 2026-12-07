@@ -5,6 +5,28 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.40](https://github.com/Egoushka/chargehand/compare/v0.19.39...v0.19.40) (2026-12-07)
+
+
+### Features
+
+* **admission:** derive run concurrency from live load ([#1148](https://github.com/Egoushka/chargehand/issues/1148)) ([e6a29c6](https://github.com/Egoushka/chargehand/commit/e6a29c6eefdfb74cb6886d3941650950f0f7699b))
+* **cost:** cost report --since labels every run with issue, pr, task class and outcome ([#1152](https://github.com/Egoushka/chargehand/issues/1152)) ([e6f1959](https://github.com/Egoushka/chargehand/commit/e6f1959ce8d0e146451776488b66c24d45325428))
+* **driven:** derive the continuation limit from learning records ([#1154](https://github.com/Egoushka/chargehand/issues/1154)) ([9897c44](https://github.com/Egoushka/chargehand/commit/9897c4427adeec4bfaed80709261bdd98be7b76e))
+* **evaluation:** derive best-of-n attempts from live load ([#1153](https://github.com/Egoushka/chargehand/issues/1153)) ([b0a229b](https://github.com/Egoushka/chargehand/commit/b0a229b8eac42a697c9ff90ba8e5abe9b8258366))
+* **evaluation:** wire best-of-n into the task runner (verify-only handover, per-task model, opt-in, decorator) ([#1156](https://github.com/Egoushka/chargehand/issues/1156)) ([3d87fd3](https://github.com/Egoushka/chargehand/commit/3d87fd3b915876df5065bb4d58914ff4ac2a88b6))
+* **landing:** core of the landing service: landing/v1 and lease/v1, snapshot, merge-tree queue (ADR 0102) ([#1151](https://github.com/Egoushka/chargehand/issues/1151)) ([cb7bfd1](https://github.com/Egoushka/chargehand/commit/cb7bfd16e2b83c7f34d699942ee7cc908bb7a4cc))
+
+
+### Bug Fixes
+
+* **automation:** carry earlier allowed comments into a fresh issue goal ([#1147](https://github.com/Egoushka/chargehand/issues/1147)) ([c3a474a](https://github.com/Egoushka/chargehand/commit/c3a474aacb84e30ab4f530decb1ad145ce6ea20b))
+
+
+### Performance Improvements
+
+* pre-push format skips unchanged files; nuget cache in ci; tsc incremental ([#1150](https://github.com/Egoushka/chargehand/issues/1150)) ([2e25e05](https://github.com/Egoushka/chargehand/commit/2e25e05222c03fd8083a2f9d7d32753d926b3b4b))
+
 ## [0.19.39](https://github.com/Egoushka/chargehand/compare/v0.19.38...v0.19.39) (2026-12-06)
 
 
