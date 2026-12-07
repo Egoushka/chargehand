@@ -17,7 +17,7 @@ using Chargehand.Modules.Tasks.Api;
 namespace Chargehand.Server;
 
 /// <summary>A secret item is shown as set or not, never by name or value.</summary>
-public sealed record ProfileHttp(int Port, string Listen, IReadOnlyList<string> AllowedHosts, int MaxConcurrentRuns, bool Ui, bool ApiKeySet, IReadOnlyList<string> Accounts);
+public sealed record ProfileHttp(int Port, string Listen, IReadOnlyList<string> AllowedHosts, int? MaxConcurrentRuns, bool Ui, bool ApiKeySet, IReadOnlyList<string> Accounts);
 
 public sealed record ProfileClaudeCode(string Version, string Binary, string Credential, bool Gateway);
 
@@ -28,7 +28,7 @@ public sealed record ProfileRunner(string Name, string? Host, int? MaxSessions, 
 
 public sealed record ProfileIntegrator(bool AppConfigured, IReadOnlyDictionary<string, string> Repositories, IReadOnlyList<string> AlwaysAsk, DrivenCiFix CiFix);
 
-public sealed record ProfileDriven(bool Enabled, int MaxParallel, int MaxParallelTotal, int MaxSessionCalls, IReadOnlyList<string> Images, IReadOnlyList<string> NetworkAllow, IReadOnlyList<ProfileRunner> Runners, bool PushSecretSet,
+public sealed record ProfileDriven(bool Enabled, int? MaxParallel, int? MaxParallelTotal, int? MaxSessionCalls, IReadOnlyList<string> Images, IReadOnlyList<string> NetworkAllow, IReadOnlyList<ProfileRunner> Runners, bool PushSecretSet,
     DrivenLimits? Limits, DrivenGovernor? Governor, DrivenAdmission? Admission, ProfileIntegrator? Integrator, DrivenPlanning? Planning, DrivenLearning? Learning, string? ForgeKind, string? ForgeHost,
     IReadOnlyList<string> ServiceRepositories, bool TaskSourceSet);
 

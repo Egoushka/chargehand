@@ -76,7 +76,7 @@ public class MultiRunnerRunTests
                 (repo, _, _) => Task.FromResult(new DrivenCheckout("/srv/checkouts/repo-abc1234", Commit, "https://github.com/o/r.git", "main")), new DrivenRunTests.NoEvidenceProblems(),
                 name => $"value-of-{name}", HandoverFor: (_, _) => Handover, Poll: TimeSpan.FromMilliseconds(1), Stacker: stacker, Runners: [Box.Site, Laptop.Site], OutageGrace: outageGrace);
             _state = durable ? Path.Combine(Dir.Path, "batches") : null;
-            Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state);
+            Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state, tasks: QuietLoad.Governor());
         }
 
         /// <summary>A new server process on the same run log, state directory and runners; the profile may have changed.</summary>
@@ -86,7 +86,7 @@ public class MultiRunnerRunTests
             if (change is not null)
                 Profile = Profile with { Driven = change(Profile.Driven!) };
             _services = _services with { Runners = runners ?? [Box.Site, Laptop.Site] };
-            return Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state);
+            return Run = new DrivenRun(Profile, Log, Repo.Root, _services, _state, tasks: QuietLoad.Governor());
         }
 
         public Task<ResultContract> RunAsync(RunRequest request, string runId = "run-batch-m", OpenBatch? resume = null, bool cancelledByCaller = false, CancellationToken ct = default) =>

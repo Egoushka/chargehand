@@ -117,7 +117,8 @@ public interface IIntakeHost
 }
 
 /// <summary>The id of a batch that started, or why it did not.</summary>
-public sealed record BatchStart(string? RunId, string? Refusal = null);
+/// <param name="Code">The account refusal's own code (<c>AccountRefusal.Code</c>), e.g. <c>continue_not_allowed</c>; null for a refusal with no account, or none of this shape.</param>
+public sealed record BatchStart(string? RunId, string? Refusal = null, string? Code = null);
 
 /// <summary>Starts a driven batch on this server; the server implements it over its run service.</summary>
 public interface IBatchStarter

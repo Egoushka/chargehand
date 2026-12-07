@@ -75,7 +75,7 @@ internal sealed class ConsoleRig : IAsyncDisposable
             {
                 learning = new JsonlLearningStore(Path.Combine(dir, "learning.jsonl"));
                 records = new BatchRecords(Path.Combine(dir, "records"));
-                return driven = new DrivenRun(built!, log, Repo.Root, services?.Invoke(dir), batches, learning, records);
+                return driven = new DrivenRun(built!, log, Repo.Root, services?.Invoke(dir), batches, learning, records, tasks: QuietLoad.Governor());
             },
             // The server's settings are made before its driven run, so the profile is made here.
             tweak: (dir, settings) =>

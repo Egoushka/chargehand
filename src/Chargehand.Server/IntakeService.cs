@@ -48,7 +48,7 @@ internal sealed class RunServiceStarter(RunService runs, AccountSettings? accoun
         var who = account is null ? null : new Principal(account.Name, account);
         var (admitted, refusal) = await runs.AdmitAsync(who, request, ct);
         if (refusal is not null)
-            return new BatchStart(null, account is null ? refusal.Message : $"account '{account.Name}': {refusal.Message}");
+            return new BatchStart(null, account is null ? refusal.Message : $"account '{account.Name}': {refusal.Message}", refusal.Code);
         if (account is not null)
         {
             if (account.PauseOnForecast && await runs.ForecastAsync(account, ct, runs.ReservedUsd(account.Name) + (admitted.Driven?.MaxUsdTotal ?? 0)) is { OverCap: true } forecast)

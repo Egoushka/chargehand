@@ -30,8 +30,8 @@
   "driven": {
     "names_runners": false,
     "enabled": true,
-    "max_parallel": 2,
-    "max_parallel_total": 4,
+    "max_parallel": null,
+    "max_parallel_total": null,
     "images": null,
     "network": null,
     "runner": null,
@@ -49,7 +49,7 @@
       "title": "item.title",
       "body": "item.body"
     },
-    "max_session_calls": 2,
+    "max_session_calls": null,
     "limits": null,
     "governor": null,
     "admission": null,

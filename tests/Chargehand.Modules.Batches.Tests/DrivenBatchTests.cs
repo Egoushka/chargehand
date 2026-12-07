@@ -73,17 +73,17 @@ public class DrivenBatchTests
     }
 
     [Fact]
-    public void Parallelism_is_the_smaller_of_the_request_and_the_profile_and_never_above_the_ceiling()
+    public void Parallelism_is_the_smaller_of_the_request_and_the_operators_ceiling_and_with_neither_the_batchs_own_task_count()
     {
-        static long Parallel(int? requested, int profile) =>
-            DrivenBatch.Limits(Request(new RequestDriven([new DrivenTask("a", null, "g")], MaxParallel: requested, MaxTokensTotal: 1)), On with { MaxParallel = profile }, Preset, 2m, priced: false, null).MaxParallel;
+        static long Parallel(int? requested, int? profile, int tasks = 40) =>
+            DrivenBatch.Limits(Request(new RequestDriven([.. Enumerable.Range(0, tasks).Select(i => new DrivenTask($"t{i}", null, "g"))], MaxParallel: requested, MaxTokensTotal: 1)), On with { MaxParallel = profile }, Preset, 2m, priced: false, null).MaxParallel;
         Assert.Equal(2, Parallel(null, 2));
         Assert.Equal(1, Parallel(1, 3));
         Assert.Equal(3, Parallel(4, 3));
         Assert.Equal(4, Parallel(4, 8));
-        Assert.Equal(16, Parallel(16, 16));
-        Assert.Equal(DrivenBatch.ParallelCeiling, Parallel(40, 40));
-        Assert.Equal(16, DrivenBatch.ParallelCeiling);
+        Assert.Equal(40, Parallel(null, null));
+        Assert.Equal(7, Parallel(null, null, tasks: 7));
+        Assert.Equal(32, Parallel(32, null));
     }
 
     [Fact]

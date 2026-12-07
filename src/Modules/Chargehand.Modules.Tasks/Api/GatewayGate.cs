@@ -1,19 +1,20 @@
 namespace Chargehand.Modules.Tasks.Api;
 
-/// <summary>The <see cref="IStartGate"/> of one server. The pool starts at <c>driven.max_parallel_total</c>; each plain 429 halves what it allows now (never below 1), and one slot returns
-/// after every <see cref="Recovery"/> without a 429.</summary>
+/// <summary>The <see cref="IStartGate"/> of one server. The pool starts at <c>driven.max_parallel_total</c>, or with none set (<paramref name="max"/> null) at no bound: the load governor decides how many
+/// start. Each plain 429 halves what it allows now (never below 1; with no bound, half of the tasks running), and one slot returns after every <see cref="Recovery"/> without a 429.</summary>
 /// <param name="log">Told once per halt, for stderr; the console reads it from the batches' progress.</param>
-public sealed class GatewayGate(int max, TimeProvider? time = null, Action<string>? log = null) : IStartGate
+public sealed class GatewayGate(int? max, TimeProvider? time = null, Action<string>? log = null) : IStartGate
 {
     public static readonly TimeSpan Recovery = TimeSpan.FromMinutes(10);
 
     private readonly object _gate = new();
-    private readonly int _max = Math.Max(1, max);
+    private readonly int _max = Math.Max(1, max ?? int.MaxValue);
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private int _floor = Math.Max(1, max);
+    private int _floor = Math.Max(1, max ?? int.MaxValue);
     private DateTimeOffset _since;
     private DateTimeOffset _holdUntil;
     private DateTimeOffset _haltUntil;
+    private readonly bool _unbounded = max is null;
     private int _running;
 
     /// <summary>What the pool allows now.</summary>
@@ -58,7 +59,7 @@ public sealed class GatewayGate(int max, TimeProvider? time = null, Action<strin
         lock (_gate)
         {
             var now = _time.GetUtcNow();
-            _floor = Math.Max(1, EffectiveAt(now) / 2);
+            _floor = Math.Max(1, (_unbounded ? Math.Min(EffectiveAt(now), _running) : EffectiveAt(now)) / 2);
             _since = now;
             if (retryAfter is { } at && at > _holdUntil)
                 _holdUntil = at;

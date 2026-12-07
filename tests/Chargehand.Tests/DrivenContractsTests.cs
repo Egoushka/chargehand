@@ -387,11 +387,11 @@ public class DrivenContractsTests
     }
 
     [Fact]
-    public void Run_and_session_call_concurrency_default_to_one_and_two_and_load_from_the_profile()
+    public void Run_and_session_call_concurrency_are_derived_unless_the_profile_sets_a_ceiling()
     {
         var defaults = LoadProfile("""{"schema":"profile/v1","http":{"api_key_secret":"k"},"driven":{"enabled":true}}""");
-        Assert.Equal(1, defaults.Http!.MaxConcurrentRuns);
-        Assert.Equal(2, defaults.Driven!.MaxSessionCalls);
+        Assert.Null(defaults.Http!.MaxConcurrentRuns);
+        Assert.Null(defaults.Driven!.MaxSessionCalls);
 
         var raised = LoadProfile("""{"schema":"profile/v1","http":{"api_key_secret":"k","max_concurrent_runs":3},"driven":{"enabled":true,"max_session_calls":6}}""");
         Assert.Equal(3, raised.Http!.MaxConcurrentRuns);

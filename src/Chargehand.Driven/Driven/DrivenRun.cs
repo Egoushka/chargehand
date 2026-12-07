@@ -52,7 +52,7 @@ public sealed record DrivenServices(IContainerEngine Engine, IWorkspaceEngine Wo
 /// (<c>environment</c>).</summary>
 /// <param name="learning">Where each finished task's record is written and pull request outcomes are read back (ADR 0045); null: nothing is recorded.</param>
 /// <param name="records">Where a batch's events and its tasks' sessions, governor decisions, checks and CI fix attempts are kept for the console (CHARGEHAND-214); null: they are not.</param>
-public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null) : IDisposable
+public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null, ILoadGovernor? tasks = null) : IDisposable
 {
     private readonly PoolRouting _routing = routing ?? new PoolRouting(profile.Pools, log, warn: message => Console.Error.WriteLine($"chargehand: {message}"));
 
@@ -86,12 +86,13 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     /// <summary>The batches' lifecycle, their live view and the journal of their side effects (ADR 0061); the profile's wiring is <see cref="RunBatchAsync"/>.</summary>
     private readonly BatchLifecycle _lifecycle = new(log, stateDirectory, records);
 
-    private readonly int _maxParallelTotal = Math.Max(1, profile.Driven?.MaxParallelTotal ?? 4);
+    private readonly int? _maxParallelTotal = profile.Driven?.MaxParallelTotal is { } cap ? Math.Max(1, cap) : null;
 
     /// <summary>What the model gateway's refusals allow now: a spent budget halts starts until its reset, a rate limit shrinks the pool (issue #578).</summary>
-    private readonly GatewayGate _gate = new(Math.Max(1, profile.Driven?.MaxParallelTotal ?? 4), log: message => Console.Error.WriteLine($"chargehand: {message}"));
+    private readonly GatewayGate _gate = new(profile.Driven?.MaxParallelTotal is { } cap ? Math.Max(1, cap) : null, log: message => Console.Error.WriteLine($"chargehand: {message}"));
 
-    private readonly SemaphoreSlim _global = new(Math.Max(1, profile.Driven?.MaxParallelTotal ?? 4));
+    /// <summary>Admits a task from the live load (the processors against the load average), with <c>driven.max_parallel_total</c> as the operator's ceiling when set; shared by every batch.</summary>
+    private readonly ILoadGovernor _tasks = tasks ?? new LoadGovernor([new ProcLoadProbe()], profile.Driven?.MaxParallelTotal);
 
     /// <summary>What an operator can do to a batch this process is running now (CHARGEHAND-214); null for any other.</summary>
     public BatchControl? ControlOf(string batchRunId) => _lifecycle.ControlOf(batchRunId);
@@ -140,7 +141,6 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
 
     public void Dispose()
     {
-        _global.Dispose();
         _lifecycle.Dispose();
         (_admission as IDisposable)?.Dispose();
     }
@@ -164,17 +164,17 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     /// <summary>Where admission reads the host's free memory and load; null when driven sessions are off.</summary>
     public IHostSource? Host => services?.Host;
 
-    /// <summary><c>driven.max_parallel_total</c>: tasks running at once across every batch.</summary>
-    public int MaxParallelTotal => _maxParallelTotal;
+    /// <summary><c>driven.max_parallel_total</c>, the operator's ceiling on tasks running at once across every batch; null: derived from the live load.</summary>
+    public int? MaxParallelTotal => _maxParallelTotal;
 
-    /// <summary><see cref="MaxParallelTotal"/> as the gateway's rate limits leave it now (never below 1).</summary>
-    public int EffectiveMaxParallelTotal => _gate.Effective;
+    /// <summary><see cref="MaxParallelTotal"/> as the gateway's rate limits leave it now (never below 1); null while nothing bounds it.</summary>
+    public int? EffectiveMaxParallelTotal => _gate.Effective is var e && e < int.MaxValue ? e : null;
 
     /// <summary>Until when a spent gateway budget holds every start; null when none does.</summary>
     public DateTimeOffset? GatewayHaltedUntil => _gate.HaltedUntil;
 
     /// <summary>Tasks running now, across every batch of this process.</summary>
-    public int SessionsRunning => Math.Max(0, _maxParallelTotal - _global.CurrentCount);
+    public int SessionsRunning => _tasks.Running;
 
     /// <summary>The unfinished batches this process carries (ADR 0043): those it started, and those its predecessor left, read back by <see cref="UnfinishedAsync"/> at the start; each with its
     /// tasks as the journal folds them now.</summary>
@@ -453,7 +453,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         var own = new AccountCredentials(profile.Http?.Accounts).For(c.Actor);
         var priced = own is not null || claude.ApiKeySecret is not null;
         var perTaskUsd = Math.Min(kind.Budget.MaxUsd, c.Request.Driven!.MaxUsdTotal ?? decimal.MaxValue);
-        var limits = DrivenBatch.Limits(c.Request, options, drivenPreset, perTaskUsd, priced, _global, gate);
+        var limits = DrivenBatch.Limits(c.Request, options, drivenPreset, perTaskUsd, priced, _tasks, gate);
         // No push_secret: the GitHub App pushes, once the checkout says the remote is on GitHub (PushOf).
         var push = settings.PushSecret is { } pushSecret ? new PushCredential(Resolve(s, pushSecret)) : s.AppToken is not null ? null : throw new ChargehandException(ErrorCode.CredentialUnavailable,
             "driven.push_secret is not set and there is no GitHub App (driven.integrator), so nothing could be pushed",

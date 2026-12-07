@@ -6,8 +6,8 @@ namespace Chargehand.Modules.Batches.Api;
 
 /// <summary>The profile's <c>driven</c> keys a batch is prepared with.</summary>
 /// <param name="Enabled"><c>driven.enabled</c>.</param>
-/// <param name="MaxParallel"><c>driven.max_parallel</c>: the most tasks of one batch at once.</param>
-public sealed record BatchOptions(bool Enabled, int MaxParallel);
+/// <param name="MaxParallel"><c>driven.max_parallel</c>: the operator's ceiling on tasks of one batch at once; null: derived from the load.</param>
+public sealed record BatchOptions(bool Enabled, int? MaxParallel);
 
 /// <summary>Turns a tracker item id into a goal; the host supplies it from its task source.</summary>
 /// <exception cref="TaskSourceException">The item cannot be read or has no title.</exception>
@@ -19,9 +19,6 @@ public sealed class TaskSourceException(string message) : Exception(message);
 /// preset.</summary>
 public static class DrivenBatch
 {
-    /// <summary>The most tasks of one batch that run at once, whatever the profile says. Memory admission and the rate-limit pause govern how many really run (ADR 0045); this only stops a typo.</summary>
-    public const int ParallelCeiling = 16;
-
     /// <returns>The tasks ready to run, and the ones that failed to resolve (their outcome, already final).</returns>
     /// <exception cref="ChargehandException">The profile has driven sessions off; ids repeat; a task names a <c>ref</c> and no task source is configured; or a task continues one the run log cannot continue from.</exception>
     public static async Task<(IReadOnlyList<ResolvedTask> Ready, IReadOnlyList<TaskOutcome> Failed)> PrepareAsync(RunRequest request, BatchOptions profile, TaskSourceResolver? source,
@@ -82,15 +79,16 @@ public static class DrivenBatch
     /// <param name="priced">The credential has a dollar price (an API key): the dollar cap is required and enforced. A subscription has none: a batch that
     /// names no token cap gets the per-task cap once per task, which is what the scheduler reserves for a task before starting it.</param>
     /// <param name="perTaskUsd">A task's dollar cap where the credential is priced.</param>
-    public static BatchLimits Limits(RunRequest request, BatchOptions profile, DrivenPreset preset, decimal perTaskUsd, bool priced, SemaphoreSlim? global, IStartGate? gate = null)
+    public static BatchLimits Limits(RunRequest request, BatchOptions profile, DrivenPreset preset, decimal perTaskUsd, bool priced, ILoadGovernor? governor, IStartGate? gate = null)
     {
         var driven = request.Driven!;
         if (priced && driven.MaxUsdTotal is null)
             throw new ChargehandException(ErrorCode.InvalidRequest, "driven.max_usd_total is required with an API key: the batch needs a dollar cap", "Add max_usd_total to the driven block.");
         // The scheduler reserves a whole per-task cap before a start, so a per-task cap above the batch's would never let a task start.
         var perTask = Math.Min(preset.MaxTokens ?? DefaultTaskTokens, driven.MaxTokensTotal ?? long.MaxValue);
-        var parallel = Math.Clamp(Math.Min(driven.MaxParallel ?? profile.MaxParallel, profile.MaxParallel), 1, ParallelCeiling);
+        // An operator's or the caller's number is a ceiling; with none, the batch's own task count is the most it could use, and the load governor holds starts back.
+        var parallel = Math.Max(1, Math.Min(driven.MaxParallel ?? int.MaxValue, Math.Min(profile.MaxParallel ?? int.MaxValue, driven.Tasks.Count)));
         return new BatchLimits(parallel, driven.MaxTokensTotal ?? (priced ? null : perTask * driven.Tasks.Count), priced ? driven.MaxUsdTotal : null,
-            new TaskLimits(perTask, priced ? perTaskUsd : null), global, gate);
+            new TaskLimits(perTask, priced ? perTaskUsd : null), governor, gate);
     }
 }

@@ -54,6 +54,7 @@ const string Usage = """
                                    how their pull requests ended (reads learning.jsonl next to the run log; the server writes it)
       learn publish [--out <file>] the unattended merge rate: { merged, batches, asOf } over every driven task, for an external status page
                                    (not bench publish's replay-benchmark rate); prints to stdout, or writes --out
+      cost report --since <time> [--json]  labels every run with issue, pr, task class and outcome (exit 1 on an UNKNOWN); cost per merged issue, free-first route
       cost [--json]                dollars per merged pull request per repository and preset over 7 and 30 days, and the spend that left
                                    nothing (run log joined to the outcomes the server recorded in learning.jsonl)
       watch <run-id> [--url <server>]
@@ -330,6 +331,10 @@ switch (argv)
         return await Chargehand.Modules.Oversight.Api.LearningCli.RunAsync(learnOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
     case ["learn", "publish", .. var publishOptions]:
         return await Chargehand.Modules.Oversight.Api.UnattendedMergeRate.RunAsync(publishOptions, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow, ct);
+    case ["cost", "report", .. var costReportOptions]:
+        return await Chargehand.Modules.Economics.Api.CostLedgerCli.RunAsync(costReportOptions, await runLog.ReadAllAsync(ct),
+            new Chargehand.Modules.Economics.Api.RecordedPullRequestStates(await learning.ReadAsync(ct)), Console.Out, Console.Error, DateTimeOffset.UtcNow,
+            report => JsonSerializer.Serialize(report, ContractJson.Options), ct);
     case ["cost", .. var costOptions]:
         return await Chargehand.Modules.Economics.Api.CostCli.RunAsync(costOptions, runLog, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow,
             report => JsonSerializer.Serialize(report, ContractJson.Options), ct);

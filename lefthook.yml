@@ -21,6 +21,7 @@ commit-msg:
 pre-push:
   jobs:
     # Whitespace only: `dotnet format style` loads the solution and takes minutes; CI runs the full check.
+    # The script skips files that already passed unchanged (about 2.4 CPU-seconds per run otherwise).
     - name: dotnet-format
       glob: "*.cs"
-      run: dotnet format whitespace --folder --verify-no-changes --include {push_files}
+      run: scripts/pre-push-format.sh {push_files}

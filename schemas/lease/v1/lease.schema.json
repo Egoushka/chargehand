@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:chargehand:schema:lease:v1",
+  "title": "chargehand Lease, v1",
+  "description": "A claim on a working copy: a worktree path on a host, or a branch (ADR 0102). The holder heartbeats; an expired lease may be reaped after a snapshot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resource", "holder", "acquired_at", "heartbeat_at", "expires_at"],
+  "properties": {
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["worktree", "branch"] },
+        "name": { "type": "string", "minLength": 1, "description": "The worktree path, or the branch name." },
+        "host": { "type": "string", "minLength": 1, "description": "The host the worktree is on; absent for a branch." }
+      }
+    },
+    "holder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session", "host", "run"],
+      "properties": {
+        "session": { "type": "string", "minLength": 1 },
+        "host": { "type": "string", "minLength": 1 },
+        "run": { "type": "string", "minLength": 1 }
+      }
+    },
+    "acquired_at": { "type": "string", "format": "date-time" },
+    "heartbeat_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" }
+  }
+}
