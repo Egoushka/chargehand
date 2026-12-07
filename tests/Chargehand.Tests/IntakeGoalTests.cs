@@ -59,6 +59,26 @@ public class IntakeGoalTests
     }
 
     [Fact]
+    public void History_carries_allowed_answers_oldest_first_cut_to_the_most_recent_MaxHistory()
+    {
+        var history = Enumerable.Range(1, IntakeGoal.MaxHistory + 1).Select(i => ("alice", $"answer {i}")).ToList();
+
+        var goal = IntakeGoal.Issue("octo/repo", Issue(), null, null, history);
+
+        Assert.DoesNotContain("answer 1\n", goal);
+        Assert.Contains("answer 2", goal);
+        Assert.Contains($"answer {IntakeGoal.MaxHistory + 1}", goal);
+        Assert.True(goal.IndexOf("answer 2", StringComparison.Ordinal) < goal.IndexOf($"answer {IntakeGoal.MaxHistory + 1}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_history_section_is_added_when_there_is_none_to_carry()
+    {
+        Assert.DoesNotContain("Earlier comments already on the issue", IntakeGoal.Issue("octo/repo", Issue(), null, null, []));
+        Assert.DoesNotContain("Earlier comments already on the issue", IntakeGoal.Issue("octo/repo", Issue(), null, null));
+    }
+
+    [Fact]
     public void A_review_comment_names_who_said_it_and_where_and_stays_one_bullet()
     {
         Assert.Equal("review comment by alice on src/Retry.cs line 12: Use a constant.\n  Not a literal.", IntakeGoal.ReviewAnswer("alice", "src/Retry.cs", 12, " Use a constant.\r\nNot a literal.\n"));

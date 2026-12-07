@@ -179,6 +179,11 @@ internal sealed class FakeGitHub : IIntakeHost
     public Task<IReadOnlyList<string>> CommentBodiesAsync(string repository, int number, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>([.. Comments.Where(c => c.IssueNumber == number).OrderBy(c => c.Id).Select(c => c.Body)]);
 
+    public bool CommentsReadFailFor { get; set; }
+
+    public Task<IReadOnlyList<IntakeComment>> CommentsAsync(string repository, int number, CancellationToken ct) =>
+        CommentsReadFailFor ? throw new IntakeException("GitHub answered 500 to the conversation", 500) : Task.FromResult<IReadOnlyList<IntakeComment>>([.. Comments.Where(c => c.IssueNumber == number).OrderBy(c => c.Id)]);
+
     public long AddReview(int pull, string author, string body, string path, int? line, bool reply, DateTimeOffset at)
     {
         var id = _next++;
