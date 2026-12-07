@@ -119,7 +119,7 @@ public class RankerTests
     [Fact]
     public void The_core_names_no_path_repository_or_tenant()
     {
-        var core = File.ReadAllText(Repo.Path("src", "Chargehand", "Evals", "Ranker.cs"));
+        var core = File.ReadAllText(Repo.Path("src", "Modules", "Chargehand.Modules.Evaluation", "Api", "Ranker.cs"));
         foreach (var word in new[] { "System.IO", "Path.", "File.", "Directory", "Repository", "Tenant", "Profile", "work/", "personal/" })
             Assert.DoesNotContain(word, core, StringComparison.Ordinal);
     }

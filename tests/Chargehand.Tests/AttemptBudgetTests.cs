@@ -61,7 +61,7 @@ public class AttemptBudgetTests
         var governor = new FakeGovernor(2);
         var options = new BestOfNOptions(["free/a", "free/b", "free/c"], new HashSet<string> { "free/a", "free/b", "free/c" }, "paid/sonnet");
         var runner = new Throwing();
-        var record = await new BestOfN(options, runner, runner, governor: governor).RunAsync("t", false, default);
+        var record = await new BestOfN(options, runner, new Paying(), governor: governor).RunAsync("t", false, default);
         Assert.Equal(3, record.N);
         Assert.Equal(2, governor.Ended_);
     }
@@ -86,6 +86,12 @@ public class AttemptBudgetTests
         await unknown.TryStartAsync(false, default);
         // Nothing answers: the governor runs one start at a time, so no extra is admitted.
         Assert.Equal(1, (await AttemptSlots.AcquireAsync(unknown, 3, default)).Count);
+    }
+
+    private sealed class Paying : IAttemptRunner
+    {
+        public Task<AttemptResult> RunAsync(string taskId, int attempt, string model, CancellationToken ct) =>
+            Task.FromResult(new AttemptResult(model, false, true, new TokenCounts(1, 1, 0, 0, 0)));
     }
 
     private sealed class Throwing : IAttemptRunner
