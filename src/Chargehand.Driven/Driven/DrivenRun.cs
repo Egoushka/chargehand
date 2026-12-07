@@ -403,6 +403,10 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         return BatchLifecycle.Result(c, unresolved, replanned, ran, routes[0].Delivery, setup.Priced, setup.Claude.Version, plan, retro, fallback);
     }
 
+    /// <summary>Whether best-of-N must keep the batch's repository from free models: anything the data classifier does not vouch for. Nothing is looked up when best-of-N is off.</summary>
+    private async Task<bool> RestrictedAsync(BatchRunContext c, BatchSetup setup) =>
+        setup.Settings.BestOfN is null || await _routing.ClassifyAsync(c.Request.Context.Repository?.Path, c.Ct) == DataClass.Restricted;
+
     /// <summary>The failure autopsy of the batch's failed and partial tasks (issue #454); nothing while it is off, no model is wired, or the batch is stopping.</summary>
     private Task AutopsiesAsync(BatchRunContext c, DrivenSettings settings, DrivenServices services) =>
         settings.Learning is { Autopsy: true } && learning is not null && services.Autopsy is { } autopsy && !c.Detaching() && !c.Ct.IsCancellationRequested
@@ -562,7 +566,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         try
         {
             var sites = new SiteBatches(setup, routes, checkout, c, new SiteBatches.SiteParts(log, mint, tasks, learning, records?.Tasks, steps, ControlOf(c.RunId)?.Sessions, profile,
-                ApprovedFor(c, setup, checkout.Checkout)));
+                ApprovedFor(c, setup, checkout.Checkout), await RestrictedAsync(c, setup), _tasks));
             var (replanned, ran) = await ScheduleAsync(c, setup, ready, tasks, sites, checkout.Checkout, reservation);
             return (replanned, ran, reservation?.Report());
         }
