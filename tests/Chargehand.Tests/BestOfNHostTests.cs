@@ -17,7 +17,7 @@ public class BestOfNHostTests
     private static DrivenSettings Settings(string driven)
     {
         var file = Path.Combine(Path.GetTempPath(), $"bon-host-{Guid.NewGuid():N}.json");
-        File.WriteAllText(file, $$"""{"schema":"profile/v1","driven":{{{driven}}}}""");
+        File.WriteAllText(file, "{\"schema\":\"profile/v1\",\"driven\":{" + driven + "}}");
         try
         {
             return Profile.Load(file).Driven!;
