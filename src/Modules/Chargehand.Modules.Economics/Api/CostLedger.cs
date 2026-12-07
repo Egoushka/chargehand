@@ -69,16 +69,26 @@ public static partial class CostLedgerBuilder
     private static LedgerRow Label(StartRecord start, RunRecord run, List<PullRequestKey> pulls, Dictionary<PullRequestKey, PullRequestState> state, Dictionary<PullRequestKey, string> issueOfPull)
     {
         var cls = TaskClass(run, start);
-        var edit = cls == "edit";
-        var reviews = cls == "review";
         var failed = run.Result.Status == ResultStatus.Failed;
-        var pr = !edit && !reviews ? NotApplicable : pulls.Count > 0 ? string.Join(",", pulls.Select(Name)) : edit && failed ? NotApplicable : UnknownValue;
-        var issue = edit ? IssueOf(start) ?? (failed && pulls.Count == 0 ? NotApplicable : UnknownValue)
-            : reviews ? (pulls.Select(p => issueOfPull.GetValueOrDefault(p)).FirstOrDefault(i => i is not null) ?? NotApplicable) : NotApplicable;
         var outcome = pulls.Count > 0 ? PullOutcome(pulls.Select(p => state[p]).ToList()) : run.Result.Status.ToString().ToLowerInvariant();
         var model = run.Attempts?.LastOrDefault(a => !a.Free)?.Model ?? run.Route?.Model ?? "unrecorded";
         var driven = start.Request.Driven is not null || run.Result.Artifacts.Any(a => a.Kind == "driven-batch");
-        return new LedgerRow(run.RunId, cls, issue, pr, outcome, FreeRoute(run), run.Route?.Pool ?? UnknownValue, model, run.Result.Usage.Usd ?? 0, driven, run.Finished);
+        return new LedgerRow(run.RunId, cls, IssueLabel(cls, start, pulls, failed, issueOfPull), PrLabel(cls, pulls, failed), outcome, FreeRoute(run), run.Route?.Pool ?? UnknownValue, model,
+            run.Result.Usage.Usd ?? 0, driven, run.Finished);
+    }
+
+    private static string PrLabel(string cls, List<PullRequestKey> pulls, bool failed)
+    {
+        if (cls is not ("edit" or "review"))
+            return NotApplicable;
+        return pulls.Count > 0 ? string.Join(",", pulls.Select(Name)) : cls == "edit" && failed ? NotApplicable : UnknownValue;
+    }
+
+    private static string IssueLabel(string cls, StartRecord start, List<PullRequestKey> pulls, bool failed, Dictionary<PullRequestKey, string> issueOfPull)
+    {
+        if (cls == "edit")
+            return IssueOf(start) ?? (failed && pulls.Count == 0 ? NotApplicable : UnknownValue);
+        return cls == "review" ? pulls.Select(p => issueOfPull.GetValueOrDefault(p)).FirstOrDefault(i => i is not null) ?? NotApplicable : NotApplicable;
     }
 
     internal static string TaskClass(RunRecord run, StartRecord start)
