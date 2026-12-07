@@ -15,8 +15,8 @@ internal sealed record ScheduleCallbacks(Func<TaskOutcome, Task>? Finished, Acti
 
 /// <summary>One batch's run of <see cref="BatchMachine"/>: it carries out each step the machine asks for and feeds back what happened as events, with the time read on the host's clock.
 /// The state is swapped under one lock, because live usage arrives on the tasks' own threads; a cancel the machine asks for happens under it too, so it never reaches a task that ended. A task's end
-/// and skip are told to the caller, and waited for, before the next step: what the caller records of them is in place before another task starts. With a journal (ADR 0063), each end and each
-/// operator cancel of a task that has not started is appended before that, and a restart folds them again before its first look at the batch; nothing decided after a halt is kept.</summary>
+/// and skip are told to the caller, and waited for, before the next step: what the caller records of them is in place before another task starts. With a journal (ADR 0063), each end, each
+/// operator cancel and the stop on the batch's cap is appended before that, and a restart folds them again before its first look at the batch; nothing decided after a halt is kept.</summary>
 internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, ScheduleCallbacks on, CancellationToken ct) : IDisposable
 {
     private readonly object _gate = new();
@@ -58,12 +58,12 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
         if (pause is not null && pause.Until > Now)
             on.Pause?.Invoke(pause.TaskId, pause.Until);
         foreach (var id in host.Control?.Keep(KeepCancelAsync) ?? [])
-            await KeepCancelAsync(id);
+            await KeepCancelAsync(id, false);
     }
 
-    private Task KeepCancelAsync(string taskId)
+    private Task KeepCancelAsync(string taskId, bool running)
     {
-        var (kind, payload) = ScheduleEventJson.Encode(taskId, Now);
+        var (kind, payload) = running ? ScheduleEventJson.EncodeRunningCancel(taskId, Now) : ScheduleEventJson.Encode(taskId, Now);
         return host.Journal!.AppendAsync(kind, payload);
     }
 
@@ -243,7 +243,10 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
             // The halt is read as each decision is made, as a cancelled token reads before its callbacks run: a task that ends on the halt never frees its slot for another.
             if (ct.IsCancellationRequested && !_state.Halted)
                 _state = BatchMachine.Decide(_state, new Halt()).State;
+            var before = _state;
             decision = BatchMachine.Decide(_state, input);
+            if (!before.Halted && before.StopReason is null && decision.State.StopError is ErrorCode.CostCapReached)
+                KeepCapStop(decision.State);
             if (input is Ended ended && !_state.Halted)
                 Keep(ended, decision);
             _state = decision.State;
@@ -254,6 +257,15 @@ internal sealed class BatchSchedulerRun(SchedulePlan plan, ScheduleHost host, Sc
         foreach (var command in decision.Commands)
             Execute(command);
         return decision.Step;
+    }
+
+    // The batch's cap stopping it goes to the journal before the stop is acted on (ADR 0107): the write is queued ahead of the ends and skips the stop causes.
+    private void KeepCapStop(ScheduleState state)
+    {
+        if (host.Journal is not { } journal || BatchMachine.CapStop(state) is not { } stop)
+            return;
+        var (kind, payload) = ScheduleEventJson.Encode(new CapReached(Now, stop.Unit, stop.Spent, stop.Cap));
+        _told.Enqueue(() => journal.AppendAsync(kind, payload));
     }
 
     // The end goes to the journal before the caller is told of it. A final end is kept as the caps left it: what rewrote it (live usage) is not journaled, so a replay must not rewrite it again.

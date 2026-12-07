@@ -1,6 +1,7 @@
 # Durable execution: what a restart still loses, and compensation for partial driven runs
 
 - Status: draft for the maintainer's review. No code. Every decision below is the proposer's. approved 2026-11-30 (owner: 'make sure all the specs would be implemented'), queued on the board as b-2923d729, b-d7f96b7b, b-40cee912, b-5ffca9c9.
+- Part 3 built 2026-12-07: ADR 0107, PR #1180.
 - Date: 2026-10-18
 
 ## Goal

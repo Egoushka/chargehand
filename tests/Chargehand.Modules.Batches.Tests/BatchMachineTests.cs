@@ -182,6 +182,10 @@ public class BatchMachineTests
         ["a kept end's spend counts towards the batch's cap"] = new(Plan(2, 1, tokens: 2500, perTask: 2000), [End("t1", tokens: 1800)], [Tick()], ["done"]),
         ["an event that is not kept is skipped on replay"] = new(Plan(2, 1), [Tick(), Admit("t1"), Report("t1", 5000), new Halt()], [Tick()], ["place t1"]),
         ["a kept end of a task the plan does not have is skipped"] = new(Plan(2, 1), [End("t9"), new OperatorCancelled("t9")], [Tick()], ["place t1"]),
+        ["a kept overspend stops the batch: no task is placed"] = new(Plan(3, 1, tokens: 10_000), [new CapReached(At(1), "tokens", 10_500, 10_000)], [Tick(2)], ["done"]),
+        ["a kept overspend after an end leaves the end in place and starts nothing"] = new(Plan(3, 1, tokens: 10_000), [End("t1"), new CapReached(At(1), "usd", 5.5m, 5m)], [Tick(2)], ["done"]),
+        ["a kept cancel of a running task keeps it from being taken up again"] = new(Plan(2, 1), [new OperatorCancelled("t1")], [Tick()], ["skip t1 Cancelled Cancelled", "place t2"]),
+        ["a kept cancel of a running task that then ended keeps its end"] = new(Plan(2, 1), [new OperatorCancelled("t1"), End("t1", TaskState.Cancelled, error: ErrorCode.Cancelled)], [Tick()], ["place t2"]),
         ["a second kept end of an ended task is skipped"] = new(Plan(3, 1), [End("t1"), RateLimit("t1")], [Tick()], ["place t2"]),
     };
 
@@ -231,6 +235,32 @@ public class BatchMachineTests
         Assert.Null(ScheduleEventJson.Decode("ended", """{"task":"t1","outc"""));
         Assert.Null(ScheduleEventJson.Decode("operator_cancelled", """{"at":"2026-10-14T12:04:00+00:00"}"""));
     }
+
+    [Fact]
+    public void The_overspend_and_the_running_cancel_round_trip_and_are_named_as_the_spec_says()
+    {
+        var (kind, payload) = ScheduleEventJson.Encode(new CapReached(At(5), "tokens", 10_500, 10_000));
+        Assert.Equal(("overspent", """{"at":"2026-10-14T12:05:00+00:00","unit":"tokens","spent":10500,"cap":10000}"""), (kind, payload));
+        Assert.Equal(new CapReached(At(5), "tokens", 10_500, 10_000), ScheduleEventJson.Decode(kind, payload));
+        var (cancelKind, cancelPayload) = ScheduleEventJson.EncodeRunningCancel("t1", At(6));
+        Assert.Equal(("cancel_requested", """{"task":"t1","at":"2026-10-14T12:06:00+00:00"}"""), (cancelKind, cancelPayload));
+        Assert.Equal(new OperatorCancelled("t1"), ScheduleEventJson.Decode(cancelKind, cancelPayload));
+        Assert.Null(ScheduleEventJson.Decode("overspent", """{"at":"2026-10-14T12:05:00+00:00","unit":"tokens"}"""));
+        Assert.Null(ScheduleEventJson.Decode("cancel_requested", """{"at":"2026-10-14T12:06:00+00:00"}"""));
+    }
+
+    [Fact]
+    public void The_cap_stop_names_what_stopped_the_batch()
+    {
+        var plan = Plan(3, 1, tokens: 2500, perTask: 2000);
+        var stopped = Run(plan, [Tick(), Admit("t1"), End("t1", tokens: 1800), Tick()]);
+        Assert.Equal(("tokens", 1800m, 2500m), BatchMachine.CapStop(stopped)!.Value);
+        var over = Run(Plan(2, 2, tokens: 1500, perTask: 1000), [Tick(), Admit("t1"), Report("t1", 1600)]);
+        Assert.Equal(("tokens", 1600m, 1500m), BatchMachine.CapStop(over)!.Value);
+        Assert.Null(BatchMachine.CapStop(Run(Plan(), [Tick()])));
+    }
+
+    private static ScheduleState Run(SchedulePlan plan, ScheduleEvent[] events) => events.Aggregate(BatchMachine.Begin(plan), (s, e) => BatchMachine.Decide(s, e).State);
 
     [Fact]
     public void A_task_that_can_never_fit_and_the_rest_are_not_started_on_the_cap()
