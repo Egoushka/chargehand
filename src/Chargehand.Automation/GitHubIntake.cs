@@ -627,14 +627,18 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         state.Save(_time.GetUtcNow());
     }
 
+    /// <summary>The issue a run is for, as the cost report reads it (<c>CostLedgerBuilder</c> takes the issue from an input's source URL). The driven path never puts inputs in a prompt.</summary>
+    private static CallerInput IssueInput(string name, int issue) =>
+        new("issue", "issue", $"GitHub issue {name}#{issue.ToString(CultureInfo.InvariantCulture)}", $"https://github.com/{name}/issues/{issue.ToString(CultureInfo.InvariantCulture)}");
+
     private async Task<Outcome> LaunchAsync(string key, string name, int issue, RepositoryRef repository, DrivenTask task, Func<string, IntakeTask> track, IBatchStarter starter, Func<string, string> announce,
-        IntakeTask? replaces, Action? settled, CancellationToken ct)
+        IntakeTask? replaces, Action? settled, CancellationToken ct, IReadOnlyList<CallerInput>? inputs = null)
     {
         // A continuation's goal starts with this text and a finished one replaces the pull request's body, so the closing keyword is here as well as in the issue's goal. A round's number, and that of
         // a reply to a round's questions, is a pull request's.
         var closes = key.StartsWith("round:", StringComparison.Ordinal) || replaces?.Round is not null ? "" : $"\n\n{IntakeGoal.Closes(issue)}";
         var request = new RunRequest("request/v1", $"Triggered from GitHub: {name}#{issue.ToString(CultureInfo.InvariantCulture)}.{closes}", new RequestContext(false, Preset, Repository: repository),
-            Driven: new RequestDriven([task], MaxParallel: 1, MaxTokensTotal: settings.MaxTokensTotal, MaxUsdTotal: MaxUsdTotal));
+            inputs ?? [IssueInput(name, issue)], Driven: new RequestDriven([task], MaxParallel: 1, MaxTokensTotal: settings.MaxTokensTotal, MaxUsdTotal: MaxUsdTotal));
         var started = await TriggeredStart.StartAsync(starter, log, state.Starting, state.Save, key, request, _time.GetUtcNow(), ct);
         if (started.RunId is not { } run)
         {
@@ -799,7 +803,8 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
         {
             if (await SlotAsync(key, name, number, ct2) is { } held)
                 return held;
-            if ((await log.ReadAsync(found.Batch, ct2)).Start?.Request.Context.Repository is not { } repository)
+            var parent = (await log.ReadAsync(found.Batch, ct2)).Start?.Request;
+            if (parent?.Context.Repository is not { } repository)
             {
                 await NotifyOnceAsync($"gone:{name}#{number}", name, number, $"chargehand cannot continue run `{found.Batch}`: it is no longer in the run log.", ct2);
                 Drop(waiting);
@@ -808,7 +813,9 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
             return await LaunchAsync(key, name, number, repository, task, run => new IntakeTask(name, number, run, taskId, _time.GetUtcNow(), settings.BudgetClass, Branch: pull.HeadBranch, Round: round), starter,
                 run => $"{FixMarker.ReviewRound(round, taken.Select(t => t.Id))}\nchargehand is starting review round {round.ToString(CultureInfo.InvariantCulture)} of {DrivenCiFix.AttemptCap.ToString(CultureInfo.InvariantCulture)} "
                     + $"(run `{run}`) for {taken.Count.ToString(CultureInfo.InvariantCulture)} comment(s) by {authors}, on `{pull.HeadBranch}`. Rounds and CI fix attempts share the cap of {DrivenCiFix.AttemptCap.ToString(CultureInfo.InvariantCulture)} per pull request.",
-                null, () => Drop(waiting.Where(w => taken.Any(t => t.Id == w.Id) || reviewed.Contains(w.Id))), ct2);
+                null, () => Drop(waiting.Where(w => taken.Any(t => t.Id == w.Id) || reviewed.Contains(w.Id))), ct2,
+                // The round's number is the pull request's; its issue is the parent run's, when the parent names one.
+                [.. (parent.Inputs ?? []).Where(i => i.Kind == "issue")]);
         }, _ => { }));
     }
 
