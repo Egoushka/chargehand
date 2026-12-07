@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:chargehand:schema:landing:v1",
+  "title": "chargehand Landing, v1",
+  "description": "The request of the landing service's land call: one worktree's work, landed through the service instead of git push (ADR 0102).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo", "worktree", "base", "spec", "checks", "scope", "risk", "run"],
+  "properties": {
+    "repo": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$", "description": "owner/name." },
+    "worktree": { "type": "string", "minLength": 1, "description": "A path the caller holds a lease on." },
+    "base": { "type": "string", "minLength": 1, "description": "The commit the work started from." },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A spec path (with its commit) or an issue number.",
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "commit": { "type": "string", "minLength": 1 },
+        "issue": { "type": "integer", "minimum": 1 }
+      },
+      "anyOf": [{ "required": ["path"] }, { "required": ["issue"] }]
+    },
+    "checks": {
+      "type": "array",
+      "description": "The acceptance commands, each with an id. Data: the service never passes one through a shell.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "command"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "command": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "scope": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Path globs the change may touch." },
+    "risk": { "enum": ["none", "low", "high"] },
+    "run": { "type": "string", "minLength": 1, "description": "The run id, which carries the agent's identity." }
+  }
+}

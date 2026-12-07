@@ -1,0 +1,10 @@
+{
+  "repo": "example/project",
+  "worktree": "/work/example/.claude/worktrees/task",
+  "base": "0123456789abcdef0123456789abcdef01234567",
+  "spec": { "issue": 12 },
+  "checks": [],
+  "scope": [],
+  "risk": "none",
+  "run": "run-1"
+}

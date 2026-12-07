@@ -1,0 +1,7 @@
+{
+  "resource": { "kind": "worktree", "name": "/work/example/.claude/worktrees/task", "host": "host-a" },
+  "holder": { "session": "s-1", "host": "host-a", "run": "run-1" },
+  "acquired_at": "2026-12-06T10:00:00Z",
+  "heartbeat_at": "2026-12-06T10:01:00Z",
+  "expires_at": "2026-12-06T10:15:00Z"
+}
