@@ -123,6 +123,29 @@ public class SandboxTests
         Assert.Contains("ok", inside.OutputTail, StringComparison.Ordinal);
     }
 
+    [BubblewrapFact]
+    public async Task Bubblewrap_blocks_a_write_outside_the_workspace_and_hides_a_credential_directory()
+    {
+        using var dir = new TempDir();
+        var home = Directory.CreateDirectory(Path.Combine(dir.Path, "home")).FullName;
+        Directory.CreateDirectory(Path.Combine(home, ".ssh"));
+        File.WriteAllText(Path.Combine(home, ".ssh", "id"), "topsecret");
+        var work = Directory.CreateDirectory(Path.Combine(dir.Path, "work")).FullName;
+        var outside = Path.Combine(dir.Path, "outside.txt");
+        var sandbox = new BubblewrapSandbox(home);
+
+        var write = await sandbox.RunAsync(Spec(work, false, "/bin/sh", "-c", $"echo x > '{outside}'"), default);
+        var read = await sandbox.RunAsync(Spec(work, false, "/bin/cat", Path.Combine(home, ".ssh", "id")), default);
+        var inside = await sandbox.RunAsync(Spec(work, false, "/bin/sh", "-c", "echo ok > inside.txt && cat inside.txt"), default);
+
+        Assert.NotEqual(0, write.ExitCode);
+        Assert.False(File.Exists(outside));
+        Assert.NotEqual(0, read.ExitCode);
+        Assert.DoesNotContain("topsecret", read.OutputTail, StringComparison.Ordinal);
+        Assert.Equal(0, inside.ExitCode);
+        Assert.Contains("ok", inside.OutputTail, StringComparison.Ordinal);
+    }
+
     [MacOsFact]
     public async Task Seatbelt_blocks_a_connection_unless_the_network_is_allowed()
     {
@@ -243,5 +266,26 @@ public sealed class MacOsFactAttribute : FactAttribute
     {
         if (!OperatingSystem.IsMacOS())
             Skip = "macOS only";
+    }
+}
+
+/// <summary>Runs a test only on Linux with a working <c>bwrap</c> (user namespaces can be off in a container).</summary>
+public sealed class BubblewrapFactAttribute : FactAttribute
+{
+    public BubblewrapFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux() || !Works())
+            Skip = "needs Linux with a working bwrap";
+    }
+
+    private static bool Works()
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "--", "/bin/true"])
+            { RedirectStandardError = true });
+            return p is not null && p.WaitForExit(10_000) && p.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 }
