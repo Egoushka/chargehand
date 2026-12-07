@@ -234,4 +234,35 @@ public class DrivenRestartCharacterizationTests
         Assert.Equal(("t1", "completed"), (rows[0].Id, rows[0].Status));
         Assert.Equal(("t2", "cancelled"), (rows[1].Id, rows[1].Status));
     }
+
+    [Fact]
+    public async Task An_operator_cancel_of_a_running_task_survives_a_restart_and_the_task_is_not_taken_up_again()
+    {
+        using var rig = new DrivenRunTests.Rig(durable: true);
+        rig.Engine.HoldNth = 1;
+        using var stop = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Engine.OnStart = _ =>
+        {
+            started.TrySetResult();
+            return null;
+        };
+        var first = rig.Run.RunAsync(Request("one", "two"), BatchId, Token, stop.Token, null, () => false);
+        await started.Task.WaitAsync(Patience);
+        // The operator cancels t1 while it runs, and the server stops right after the cancel is answered.
+        Assert.True(await rig.Run.ControlOf(BatchId)!.CancelTaskAsync("t1", _ => true));
+        await stop.CancelAsync();
+        await first;
+        var state = Assert.Single(await rig.Restart().UnfinishedAsync(default));
+        rig.Engine.OnStart = null;
+        rig.Engine.Release();
+
+        var result = await rig.Run.RunAsync(state.Request, state.RunId, Token, default, null, () => false, state);
+
+        // t1 started once, before the restart; the resumed batch started only t2.
+        Assert.Equal(2, rig.Engine.Started.Count);
+        var rows = Rows(result);
+        Assert.Equal(("t1", "cancelled"), (rows[0].Id, rows[0].Status));
+        Assert.Equal(("t2", "completed"), (rows[1].Id, rows[1].Status));
+    }
 }

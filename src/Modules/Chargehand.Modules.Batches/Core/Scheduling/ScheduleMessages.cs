@@ -13,6 +13,10 @@ internal sealed record Tick(DateTimeOffset Now) : ScheduleEvent;
 /// <summary>An operator cancelled the task; if it has not started, it never does.</summary>
 internal sealed record OperatorCancelled(string TaskId) : ScheduleEvent;
 
+/// <summary>The batch's cap stopped it: <paramref name="Unit"/> is <c>tokens</c> or <c>usd</c>, <paramref name="Spent"/> what was spent or reserved and <paramref name="Cap"/> the cap (ADR 0107).
+/// Only a replay folds it; the shell writes it when the machine's own decision stopped the batch on the cap.</summary>
+internal sealed record CapReached(DateTimeOffset At, string Unit, decimal Spent, decimal Cap) : ScheduleEvent;
+
 /// <summary>The placed task got its slot and its host. <paramref name="Runner"/> is the runner the host chose (null with one host); <paramref name="Forced"/> says why it was let in against
 /// the rule.</summary>
 internal sealed record Admitted(string TaskId, string? Runner, string? Forced, DateTimeOffset Now) : ScheduleEvent;

@@ -47,6 +47,7 @@ internal static class BatchMachine
             Blocked blocked => Idle(state, blocked.Now, commands),
             Reported reported => Report(state, reported, commands),
             Ended ended => ended.Outcome.Replace ? PlaceAgain(state, ended, commands) : Close(state, ended, commands),
+            CapReached => state with { StopReason = state.StopReason ?? "the batch's cap was used up", StopError = state.StopError ?? ErrorCode.CostCapReached },
             Halt => state with { Halted = true },
             _ => throw new ArgumentOutOfRangeException(nameof(input), input, "an event the batch machine does not know"),
         };
@@ -54,7 +55,7 @@ internal static class BatchMachine
     }
 
     /// <summary>The state a restart resumes from (ADR 0063): the journaled events folded from <see cref="Begin"/> in the order they were appended, with none of their commands carried out.
-    /// Only <see cref="OperatorCancelled"/> and <see cref="Ended"/> are journaled; any other event, a task the plan does not have and a second end of a task that ended are skipped. The last
+    /// Only <see cref="OperatorCancelled"/> (also a cancel of a running task, ADR 0107), <see cref="CapReached"/> and <see cref="Ended"/> are journaled; any other event, a task the plan does not have and a second end of a task that ended are skipped. The last
     /// <see cref="Pause"/> the ends asked for comes back with the state, for the shell to tell again.</summary>
     public static (ScheduleState State, Pause? Pause) Replay(SchedulePlan plan, IEnumerable<ScheduleEvent> journaled)
     {
@@ -75,6 +76,7 @@ internal static class BatchMachine
     {
         OperatorCancelled cancel => s.Plan.IndexOf.ContainsKey(cancel.TaskId),
         Ended ended => s.Plan.IndexOf.TryGetValue(ended.TaskId, out var i) && s.Slots[i].Phase != SlotPhase.Ended,
+        CapReached => true,
         _ => false,
     };
 
@@ -171,14 +173,33 @@ internal static class BatchMachine
         return null;
     }
 
-    // "Afford" reserves each running task's whole cap, or what it reported when that is more.
-    private static bool Fits(ScheduleState s)
+    private static bool Fits(ScheduleState s) => Blocking(s) is null;
+
+    /// <summary>What a stop on the batch's cap came from (ADR 0107): the figure that is past its cap now, else the one that leaves no room for another task; null when neither.</summary>
+    public static (string Unit, decimal Spent, decimal Cap)? CapStop(ScheduleState s)
+    {
+        var running = s.Running.ToList();
+        var tokens = s.DoneTokens + running.Sum(i => s.Slots[i].Tokens);
+        var usd = s.DoneUsd + running.Sum(i => s.Slots[i].Usd);
+        if (s.Plan.MaxTokensTotal is { } t && tokens > t)
+            return ("tokens", tokens, t);
+        if (s.Plan.MaxUsdTotal is { } u && usd > u)
+            return ("usd", usd, u);
+        return Blocking(s);
+    }
+
+    // "Afford" reserves each running task's whole cap, or what it reported when that is more; the result is the figure that leaves no room for another task, null when one fits.
+    private static (string Unit, decimal Spent, decimal Cap)? Blocking(ScheduleState s)
     {
         var plan = s.Plan;
         var running = s.Running.Select(i => s.Slots[i]).ToList();
-        if (plan.MaxTokensTotal is { } tokenCap && s.DoneTokens + running.Sum(r => Math.Max(plan.PerTask.MaxTokens, r.Tokens)) + plan.PerTask.MaxTokens > tokenCap)
-            return false;
-        return plan.MaxUsdTotal is not { } usdCap || plan.PerTask.MaxUsd is not { } perTask || s.DoneUsd + running.Sum(r => Math.Max(perTask, r.Usd)) + perTask <= usdCap;
+        var tokens = s.DoneTokens + running.Sum(r => Math.Max(plan.PerTask.MaxTokens, r.Tokens));
+        if (plan.MaxTokensTotal is { } tokenCap && tokens + plan.PerTask.MaxTokens > tokenCap)
+            return ("tokens", tokens, tokenCap);
+        if (plan.MaxUsdTotal is not { } usdCap || plan.PerTask.MaxUsd is not { } perTask)
+            return null;
+        var usd = s.DoneUsd + running.Sum(r => Math.Max(perTask, r.Usd));
+        return usd + perTask > usdCap ? ("usd", usd, usdCap) : null;
     }
 
     private static ScheduleState Admit(ScheduleState s, Admitted admitted, List<ScheduleCommand> commands)
