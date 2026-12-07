@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.41](https://github.com/Egoushka/chargehand/compare/v0.19.40...v0.19.41) (2026-12-07)
+
+
+### Features
+
+* **driven:** register best-of-n in the host from driven.best_of_n ([#1157](https://github.com/Egoushka/chargehand/issues/1157)) ([dd92d5f](https://github.com/Egoushka/chargehand/commit/dd92d5fd5c794000e0f149b8b082625824190e3b))
+* **intake:** record the issue as a request input on runs started for it ([#1161](https://github.com/Egoushka/chargehand/issues/1161)) ([356d93a](https://github.com/Egoushka/chargehand/commit/356d93ab713e1577287d6f3352e5c34cc07869fd))
+* **server:** bound unfinished runs by live memory, not a count of 10 ([#1159](https://github.com/Egoushka/chargehand/issues/1159)) ([bd39958](https://github.com/Egoushka/chargehand/commit/bd3995876b904a23d59a53893b7d94b2b8e681de))
+
 ## [0.19.40](https://github.com/Egoushka/chargehand/compare/v0.19.39...v0.19.40) (2026-12-07)
 
 
