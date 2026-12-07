@@ -82,6 +82,27 @@ public sealed partial class ContinuationLimitWiringTests
     }
 
     [Fact]
+    public async Task A_benchmark_batch_keeps_the_presets_limit_whatever_the_records_say()
+    {
+        using var dir = new TempDir();
+        using var rig = new DrivenRunTests.Rig(learning: await StoreWith(dir, [.. Many(3, 1), .. Many(3, 2)]), outcomes: (_, goal) => Stalls(goal));
+        var request = One();
+        await rig.Run.RunAsync(request with { Driven = request.Driven! with { Bench = true } }, "run-batch-l", Token, default);
+
+        Assert.Equal(3, rig.Engine.Started.Count);
+    }
+
+    [Fact]
+    public void The_profile_schema_and_the_validator_name_the_one_ceiling()
+    {
+        var text = File.ReadAllText(Path.Combine(Repo.Root, "profiles", "profile.schema.json"));
+        var max = int.Parse(Regex.Match(text, "\"max_continuations\": \\{[^}]*\"maximum\": (\\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(ContinuationHistory.Ceiling, max);
+        new DrivenLimits(MaxContinuations: ContinuationHistory.Ceiling).Validate();
+        Assert.Throws<Chargehand.Kernel.ChargehandException>(() => new DrivenLimits(MaxContinuations: ContinuationHistory.Ceiling + 1).Validate());
+    }
+
+    [Fact]
     public void An_explicit_max_continuations_pins_the_preset_and_a_left_out_one_does_not()
     {
         Assert.False(new DrivenPreset().MaxContinuationsPinned);

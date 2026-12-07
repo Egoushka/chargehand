@@ -51,7 +51,7 @@ public sealed record DrivenLimits(int? MaxMinutes = null, int? NoProgressMinutes
         if (MemoryMb is < 256 or > 65_536) yield return "memory_mb must be 256 to 65536";
         if (Cpus is < 0.1 or > 32) yield return "cpus must be 0.1 to 32";
         if (Pids is < 16 or > 4096) yield return "pids must be 16 to 4096";
-        if (MaxContinuations is < 0 or > 5) yield return "max_continuations must be 0 to 5";
+        if (MaxContinuations is < 0 or > Oversight.Api.ContinuationHistory.Ceiling) yield return $"max_continuations must be 0 to {Oversight.Api.ContinuationHistory.Ceiling}";
         if (CheckRetries is < 0 or > 5) yield return "check_retries must be 0 to 5";
         if (GoalReminderMinutes is < 0) yield return "goal_reminder_minutes must be 0 (off) or more";
         if (GoalReminderTurns is < 1) yield return "goal_reminder_turns must be at least 1";

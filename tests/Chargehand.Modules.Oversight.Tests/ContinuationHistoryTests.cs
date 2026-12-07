@@ -16,7 +16,7 @@ public class ContinuationHistoryTests
 
     private static List<LearningRecord> Many(int count, int continuations, string outcome = LearningOutcome.Completed) => [.. Enumerable.Range(0, count).Select(_ => Task(continuations, outcome))];
 
-    private static ContinuationChoice Choose(IReadOnlyList<LearningRecord> records) => ContinuationHistory.Choose(Fallback, Ceiling, records, Now, Window);
+    private static ContinuationChoice Choose(IReadOnlyList<LearningRecord> records) => ContinuationHistory.Choose(Fallback, Ceiling, "o/r", records, Now, Window);
 
     [Fact]
     public void NoRecords_KeepTheFallback()
@@ -59,6 +59,27 @@ public class ContinuationHistoryTests
 
     [Fact]
     public void TheWindowEdge_IsInside() => Assert.Equal(3, Choose([Task(1, daysAgo: Window), Task(2, daysAgo: Window)]).Limit);
+
+    [Fact]
+    public void DeepFailuresDoNotBlameTheShallowLevels()
+    {
+        // Level 1 and 2 each finished their tasks; only the tasks stopped at level 3 failed. Counting a task toward every level up to its own would call level 1 and 2 failing (8 wins to 6 losses at 2, but 8 to 6 at 1 too).
+        var choice = Choose([.. Many(5, 1), .. Many(3, 2), .. Many(6, 3, LearningOutcome.Failed)]);
+        Assert.Equal(2, choice.Limit);
+    }
+
+    [Fact]
+    public void TheTasksOfThisRepositoryDecideWhenTheyShowContinuations()
+    {
+        var here = Many(3, 1).Concat(Many(3, 2)).ToList();
+        var elsewhere = Many(8, 1, LearningOutcome.Failed).Select(r => r with { Repository = "x/y" }).ToList();
+        Assert.Equal(3, Choose([.. here, .. elsewhere]).Limit);
+        Assert.Equal(1, Choose([.. elsewhere, Task(1) with { Repository = "x/y" }]).Limit);
+    }
+
+    [Fact]
+    public void WithNoContinuationsInThisRepository_AllRepositoriesDecide() =>
+        Assert.Equal(3, Choose([.. Many(4, 0), .. Many(3, 1).Concat(Many(3, 2)).Select(r => r with { Repository = "x/y" })]).Limit);
 
     [Fact]
     public void ReportsHowManyTasksItUsed() => Assert.Equal(6, Choose([.. Many(3, 1), .. Many(3, 2)]).Tasks);

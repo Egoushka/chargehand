@@ -28,8 +28,9 @@ public sealed partial class TaskRunner
         run.OutDirectory = Path.Combine(settings.ScratchRoot, "out", run.RunId);
         run.Seed = restartSeed;
         run.Stack = StackOf(task);
-        run.Budget = await BudgetAsync(task);
-        run.MaxContinuations = await ContinuationLimitAsync(task);
+        var records = await LearningRecordsAsync(task);
+        run.Budget = Budget(task, records);
+        run.MaxContinuations = ContinuationLimit(records);
         run.StackDirectory = Path.Combine(settings.ScratchRoot, $"{run.RunId}-stack");
         return run;
     }
