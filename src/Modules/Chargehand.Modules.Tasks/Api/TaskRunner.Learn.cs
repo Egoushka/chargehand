@@ -110,6 +110,26 @@ public sealed partial class TaskRunner
         return BudgetHistory.Choose(governor, task.Size, task.BudgetUsd, LearningRepository(), records, DateTimeOffset.UtcNow);
     }
 
+    /// <summary>How many continuations the task may take: the profile's <c>max_continuations</c> when it set one, else what the learning records say paid off (<see cref="ContinuationHistory"/>), the
+    /// preset's value when there are none. Chosen once when the task starts. Needs no governor: the window is the governor's history window when there is one, else the default.</summary>
+    private async Task<int> ContinuationLimitAsync(ResolvedTask task)
+    {
+        var preset = settings.Preset;
+        if (preset.MaxContinuationsPinned || learning is null)
+            return preset.MaxContinuations;
+        try
+        {
+            var records = (await learning.ReadAsync(CancellationToken.None)).Select(e => e.Record).ToList();
+            var window = (settings.Governor?.History ?? new DrivenGovernorHistory()).WindowDays;
+            return ContinuationHistory.Choose(preset.MaxContinuations, ContinuationHistory.Ceiling, records, DateTimeOffset.UtcNow, window).Limit;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"chargehand: could not read the learning records for the continuation limit of task {task.Id}: {e.Message}");
+            return preset.MaxContinuations;
+        }
+    }
+
     /// <summary>The batch was sent as a benchmark run: its records are tagged and kept out of budgets and reports.</summary>
     private bool IsBench => settings.Request.Driven?.Bench == true;
 

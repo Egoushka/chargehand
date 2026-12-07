@@ -8,9 +8,11 @@ namespace Chargehand.Modules.Tasks.Api;
 /// <param name="CheckRetries">Times a failed repository check or acceptance criterion goes back to the session before it ends <c>checks_failed</c>.</param>
 /// <param name="GoalReminderMinutes">The session is sent its goal and criteria again after this many minutes; 0: never.</param>
 /// <param name="GoalReminderTurns">Also after this many assistant messages; null: by minutes only.</param>
+/// <param name="MaxContinuations">Sessions after the first that a stopped task may get. The value here is the fallback: unless <paramref name="MaxContinuationsPinned"/>, a run derives its own from the learning records (<c>ContinuationHistory</c>).</param>
+/// <param name="MaxContinuationsPinned">The profile set <c>max_continuations</c>: that value is used as it is.</param>
 /// <param name="MutationShare">Issue 788: the share of mutants of the changed C# lines the tests must kill before the handover pushes, 0 to 1; null: no mutation check.</param>
 public sealed record DrivenPreset(int MaxMinutes = 45, int NoProgressMinutes = 10, int MaxTurns = 80, long? MaxTokens = null, int MemoryMb = 4096,
-    double Cpus = 2, int Pids = 512, IReadOnlyList<string>? Allow = null, int MaxContinuations = 2, int CheckRetries = 2, int GoalReminderMinutes = 60, int? GoalReminderTurns = null, double? MutationShare = null);
+    double Cpus = 2, int Pids = 512, IReadOnlyList<string>? Allow = null, int MaxContinuations = 2, int CheckRetries = 2, int GoalReminderMinutes = 60, int? GoalReminderTurns = null, double? MutationShare = null, bool MaxContinuationsPinned = false);
 
 /// <summary>The preset's <c>driven</c> limits, set per server. A key left out keeps the preset's value; the preset's allowlist stays the preset's
 /// (<c>network.allow</c> adds hosts). Prompts and permissions are not here: they are what Prompt CI evaluates.</summary>
@@ -27,6 +29,7 @@ public sealed record DrivenLimits(int? MaxMinutes = null, int? NoProgressMinutes
         Cpus = Cpus ?? preset.Cpus,
         Pids = Pids ?? preset.Pids,
         MaxContinuations = MaxContinuations ?? preset.MaxContinuations,
+        MaxContinuationsPinned = MaxContinuations is not null || preset.MaxContinuationsPinned,
         CheckRetries = CheckRetries ?? preset.CheckRetries,
         GoalReminderMinutes = GoalReminderMinutes ?? preset.GoalReminderMinutes,
         GoalReminderTurns = GoalReminderTurns ?? preset.GoalReminderTurns,
