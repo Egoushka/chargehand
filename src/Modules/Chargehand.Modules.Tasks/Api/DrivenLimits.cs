@@ -11,7 +11,9 @@ namespace Chargehand.Modules.Tasks.Api;
 /// <param name="MaxContinuations">Sessions after the first that a stopped task may get. The value here is the fallback: unless <paramref name="MaxContinuationsPinned"/>, a run derives its own from the learning records (<c>ContinuationHistory</c>).</param>
 /// <param name="MaxContinuationsPinned">The profile set <c>max_continuations</c>: that value is used as it is.</param>
 /// <param name="MutationShare">Issue 788: the share of mutants of the changed C# lines the tests must kill before the handover pushes, 0 to 1; null: no mutation check.</param>
+// derive: fallback preset values, used when the records and the profile say nothing
 public sealed record DrivenPreset(int MaxMinutes = 45, int NoProgressMinutes = 10, int MaxTurns = 80, long? MaxTokens = null, int MemoryMb = 4096,
+    // derive: fallback preset values, used when the records and the profile say nothing
     double Cpus = 2, int Pids = 512, IReadOnlyList<string>? Allow = null, int MaxContinuations = 2, int CheckRetries = 2, int GoalReminderMinutes = 60, int? GoalReminderTurns = null, double? MutationShare = null, bool MaxContinuationsPinned = false);
 
 /// <summary>The preset's <c>driven</c> limits, set per server. A key left out keeps the preset's value; the preset's allowlist stays the preset's
