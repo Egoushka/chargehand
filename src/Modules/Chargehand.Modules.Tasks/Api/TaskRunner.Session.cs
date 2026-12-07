@@ -81,7 +81,7 @@ public sealed partial class TaskRunner
             run.Best = new BestRun(runId, outDirectory, session.Commits);
         NoteRefusal(runId, session);
         Charge(run);
-        return Continues(session, run.Continuation - run.Reroutes, run.Total, run.Best, seeded) || Moves(run);
+        return Continues(session, run.Continuation - run.Reroutes, run.MaxContinuations, run.Total, run.Best, seeded) || Moves(run);
     }
 
     /// <summary>The session's governor decisions, records, question and span. An outcome read again after a restart (the task was saved Finished) publishes no events: they were published before.</summary>
@@ -317,10 +317,10 @@ public sealed partial class TaskRunner
 
     /// <summary>A session stopped by the turn limit or the wall clock (<see cref="StallDetector.ContinuableReasons"/>) with work on its branch gets another, while continuations and the task's caps
     /// last and the session added a commit past the one it was seeded with. Not a stall for no progress or a repeated call (it would loop again), not the token cap, not a question for a person.</summary>
-    private bool Continues(SessionOutcome session, int continuation, SessionOutcome total, BestRun? best, int seeded)
+    private bool Continues(SessionOutcome session, int continuation, int max, SessionOutcome total, BestRun? best, int seeded)
     {
         if (Bare || session is not { Status: SessionStatus.Stalled, BundleWritten: true, Commits: > 0 } || !StallDetector.Continuable(session.Reason) || best is null
-            || continuation >= settings.Preset.MaxContinuations || session.Commits <= seeded)
+            || continuation >= max || session.Commits <= seeded)
             return false;
         return HasRoom(total);
     }

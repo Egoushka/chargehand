@@ -66,7 +66,7 @@ public sealed partial class TaskRunner
     {
         if (!task.BlindTests || handed is not { Status: HandoverStatus.NotPushed, Error: ErrorCode.VerificationFailed } || !handed.Reason.StartsWith("blind_tests_failed", StringComparison.Ordinal))
             return false;
-        if (run.Continuation - run.Reroutes < settings.Preset.MaxContinuations && HasRoom(run.Total))
+        if (run.Continuation - run.Reroutes < run.MaxContinuations && HasRoom(run.Total))
         {
             run.BlindFeedback = BlindFeedbackOf(handed);
             if (await ContinueAsync(task, run, ct))
@@ -89,7 +89,7 @@ public sealed partial class TaskRunner
         if (run.BlindFeedback is not { } feedback)
             return;
         run.BlindFeedback = null;
-        run.Goal = ContinuationGoal(task.WorkGoal, $"Continuation {run.Continuation} of {settings.Preset.MaxContinuations}. Your work was finished, but it fails acceptance tests that another worker wrote from the issue alone. "
+        run.Goal = ContinuationGoal(task.WorkGoal, $"Continuation {run.Continuation} of {run.MaxContinuations}. Your work was finished, but it fails acceptance tests that another worker wrote from the issue alone. "
             + $"Fix the code so they pass; do not edit or delete those tests. What failed:\n{feedback}", ReadProgress(run.OutDirectory));
     }
 

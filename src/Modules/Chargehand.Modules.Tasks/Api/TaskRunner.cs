@@ -113,6 +113,9 @@ public sealed partial class TaskRunner(IContainerEngine engine, IWorkspaceEngine
         /// <summary>Sessions after the first (ADR 0044).</summary>
         public int Continuation { get; set; }
 
+        /// <summary>The continuations this task may take: the profile's value, or what the learning records say paid off (<c>ContinuationHistory</c>), chosen once when the task starts.</summary>
+        public int MaxContinuations { get; set; }
+
         /// <summary>The continuations that were a move to another pool after a provider's refusal, not a stall (ADR 0095, D-113): they are not counted against <c>MaxContinuations</c>.</summary>
         public int Reroutes { get; set; }
 

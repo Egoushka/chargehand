@@ -91,23 +91,34 @@ public sealed partial class TaskRunner
 
     /// <summary>The task's budget (ADR 0045): its own, else a percentile of what past tasks of its size class cost when there are enough, else the flat one. Chosen once when the task starts, so its
     /// sessions all hold it to the same figure. Null without a governor.</summary>
-    private async Task<BudgetChoice?> BudgetAsync(ResolvedTask task)
+    private BudgetChoice? Budget(ResolvedTask task, IReadOnlyList<LearningRecord> records) =>
+        settings.Governor is { } governor ? BudgetHistory.Choose(governor, task.Size, task.BudgetUsd, LearningRepository(), task.BudgetUsd is null ? records : [], DateTimeOffset.UtcNow) : null;
+
+    /// <summary>The learning records, read once when the task starts for both the budget and the continuation limit; none without a store or when the file cannot be read.</summary>
+    private async Task<IReadOnlyList<LearningRecord>> LearningRecordsAsync(ResolvedTask task)
     {
-        if (settings.Governor is not { } governor)
-            return null;
-        IReadOnlyList<LearningRecord> records = [];
-        if (learning is not null && task.BudgetUsd is null)
+        if (learning is null)
+            return [];
+        try
         {
-            try
-            {
-                records = [.. (await learning.ReadAsync(CancellationToken.None)).Select(e => e.Record)];
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"chargehand: could not read the learning records for the budget of task {task.Id}: {e.Message}");
-            }
+            return [.. (await learning.ReadAsync(CancellationToken.None)).Select(e => e.Record)];
         }
-        return BudgetHistory.Choose(governor, task.Size, task.BudgetUsd, LearningRepository(), records, DateTimeOffset.UtcNow);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"chargehand: could not read the learning records of task {task.Id}: {e.Message}");
+            return [];
+        }
+    }
+
+    /// <summary>How many continuations the task may take: the profile's <c>max_continuations</c> when it set one, the preset's value for a benchmark batch, else what the learning records say paid off (<see cref="ContinuationHistory"/>), the
+    /// preset's value when there are none. Chosen once when the task starts, from the records read for the budget. Needs no governor: the window is the governor's history window when there is one, else the default.</summary>
+    private int ContinuationLimit(IReadOnlyList<LearningRecord> records)
+    {
+        var preset = settings.Preset;
+        if (preset.MaxContinuationsPinned || IsBench)
+            return preset.MaxContinuations;
+        var window = (settings.Governor?.History ?? new DrivenGovernorHistory()).WindowDays;
+        return ContinuationHistory.Choose(preset.MaxContinuations, ContinuationHistory.Ceiling, LearningRepository(), records, DateTimeOffset.UtcNow, window).Limit;
     }
 
     /// <summary>The batch was sent as a benchmark run: its records are tagged and kept out of budgets and reports.</summary>

@@ -58,9 +58,9 @@ public sealed partial class TaskRunner
         var session = run.Session;
         if (!refused)
         {
-            run.Goal = ContinuationGoal(task.WorkGoal, $"Continuation {run.Continuation} of {settings.Preset.MaxContinuations}. A previous session was stopped by {session.Reason.Replace('_', ' ')} after {session.Turns} turns; "
+            run.Goal = ContinuationGoal(task.WorkGoal, $"Continuation {run.Continuation} of {run.MaxContinuations}. A previous session was stopped by {session.Reason.Replace('_', ' ')} after {session.Turns} turns; "
                 + "its work is on this branch (the last commit, 'WIP: ...').", ReadProgress(run.OutDirectory));
-            run.StartDetail = $"session container started (continuation {run.Continuation} of {settings.Preset.MaxContinuations}, previous stopped by {session.Reason})";
+            run.StartDetail = $"session container started (continuation {run.Continuation} of {run.MaxContinuations}, previous stopped by {session.Reason})";
             run.Seed = Path.Combine(run.OutDirectory, "chargehand.bundle");
             return;
         }
