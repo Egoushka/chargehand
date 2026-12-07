@@ -1,6 +1,6 @@
 using Chargehand.Kernel;
 
-namespace Chargehand.Evals;
+namespace Chargehand.Modules.Evaluation.Api;
 
 /// <summary>One attempt at an edit task in its own sandbox, after the repo's tests and gate ran on it.</summary>
 /// <param name="Free">The model is on the free private tier: the call costs nothing, its tokens are still counted.</param>
@@ -15,16 +15,13 @@ public interface IAttemptRunner
     Task<AttemptResult> RunAsync(string taskId, int attempt, string model, CancellationToken ct);
 }
 
-/// <param name="N">Free attempts per task; 3 is a starting value, not a measured one.</param>
-/// <param name="FreeModels">Models the attempts rotate through; each must be in <paramref name="PrivateFree"/>.</param>
+/// <param name="FreeModels">Models the attempts rotate through; each must be in <paramref name="PrivateFree"/>. Their count caps the attempts: N is derived from the live load (<see cref="AttemptSlots"/>), never a constant.</param>
 /// <param name="PrivateFree">The free private tier from the owner's model policy; read from config, never listed in this repository.</param>
 /// <param name="EscalationModel">The paid model that takes the task when no free attempt passes.</param>
-public sealed record BestOfNOptions(int N, IReadOnlyList<string> FreeModels, IReadOnlySet<string> PrivateFree, string EscalationModel)
+public sealed record BestOfNOptions(IReadOnlyList<string> FreeModels, IReadOnlySet<string> PrivateFree, string EscalationModel)
 {
     public void Validate()
     {
-        if (N < 1)
-            throw new ArgumentException("best-of-n needs N of at least 1", nameof(N));
         if (FreeModels.Count == 0)
             throw new ArgumentException("best-of-n needs at least one free model", nameof(FreeModels));
         if (FreeModels.FirstOrDefault(m => !PrivateFree.Contains(m)) is { } outside)
@@ -55,7 +52,7 @@ public sealed record BestOfNRecord(string Arm, string TaskId, int N, IReadOnlyLi
 /// Best-of-N on free models (docs/specs/2026-11-30-best-of-n.md): N attempts in parallel, each in its own sandbox; the repo's
 /// tests and gate pick the winner; the task goes to the paid model only when none passed. Employer data never reaches it.
 /// </summary>
-public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemptRunner paid, IReadOnlyList<IPairwiseCritic>? critics = null, string consumer = "chargehand-edit")
+public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemptRunner paid, IReadOnlyList<IPairwiseCritic>? critics = null, string consumer = "chargehand-edit", ILoadGovernor? governor = null)
 {
     public async Task<BestOfNRecord> RunAsync(string taskId, bool employerData, CancellationToken ct)
     {
@@ -63,15 +60,25 @@ public sealed class BestOfN(BestOfNOptions options, IAttemptRunner free, IAttemp
             throw new InvalidOperationException($"task {taskId} holds employer data; free models never get it");
         options.Validate();
 
-        var attempts = await Task.WhenAll(Enumerable.Range(0, options.N).Select(i => Attempt(taskId, i, ct)));
+        var slots = await AttemptSlots.AcquireAsync(governor, options.FreeModels.Count, ct);
+        var n = slots.Count;
+        AttemptResult[] attempts;
+        try
+        {
+            attempts = await Task.WhenAll(Enumerable.Range(0, n).Select(i => Attempt(taskId, i, ct)));
+        }
+        finally
+        {
+            slots.Release();
+        }
         var ranking = await Ranker.RankAsync(new RankRequest(new RankTask(taskId, consumer, "edit", taskId),
             [.. attempts.Select((a, i) => new Candidate(i.ToString(System.Globalization.CultureInfo.InvariantCulture), a.Output ?? ""))],
             new JudgeConfig([new AttemptTests(attempts)], critics ?? [], AllowedCriticModels: options.PrivateFree)), ct);
         if (ranking.Ranking[0].Passed)
-            return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, int.Parse(ranking.Ranking[0].Id, System.Globalization.CultureInfo.InvariantCulture), null, Ranking: ranking);
+            return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, n, attempts, int.Parse(ranking.Ranking[0].Id, System.Globalization.CultureInfo.InvariantCulture), null, Ranking: ranking);
 
-        var escalation = await paid.RunAsync(taskId, options.N, options.EscalationModel, ct);
-        return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, options.N, attempts, null, escalation, Ranking: ranking);
+        var escalation = await paid.RunAsync(taskId, n, options.EscalationModel, ct);
+        return new BestOfNRecord(BestOfNRecord.BestOfNArm, taskId, n, attempts, null, escalation, Ranking: ranking);
     }
 
     /// <summary>The repo's tests and gate already ran inside each attempt; this hands their verdicts to the ranker.</summary>
