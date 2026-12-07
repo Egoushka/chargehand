@@ -2,7 +2,7 @@
 # points opencode.url at a server the deployment runs next to this container.
 # The operator console (ADR 0056) is built here and embedded in the server. Node and the npm packages stay in this stage: the image gets the built files only.
 # The Node version must equal web/console/.nvmrc (CI checks it). Dependencies install from the lockfile, without install scripts.
-FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS web
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS web
 WORKDIR /web
 COPY web/console/package.json web/console/package-lock.json web/console/.npmrc ./
 RUN npm ci --ignore-scripts
