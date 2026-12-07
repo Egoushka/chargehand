@@ -19,6 +19,12 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 14 }
     commit-message: { prefix: build }
+    # Held back (PR #1132): react-virtual >3.14.15 renders no rows under jsdom; axe-core/playwright 4.14.0 flags label-content-name-mismatch on the needs-you link.
+    ignore:
+      - dependency-name: "@tanstack/react-virtual"
+        versions: [">3.14.15"]
+      - dependency-name: "@axe-core/playwright"
+        versions: [">4.13.0"]
     groups:
       console:
         update-types: [minor, patch]
