@@ -3,6 +3,7 @@
 # question through chargehand with the support check on, then `chargehand verify` on the signed result. It calls a real model
 # (a signed-in `claude`), so it runs by hand; `--dry` prints each command and calls nothing. The signing key is made in a temp
 # directory and removed when the script exits.
+# env: DEMO_MODEL (claude model alias for step 1), DEMO_PRESET (chargehand preset, default "default")
 # usage: scripts/demo.sh [--dry] <checkout-dir> <commit> ["question"]
 set -euo pipefail
 dry=0
@@ -20,7 +21,7 @@ step() { printf '\n== %s ==\n' "$1"; }
 run() { show "$*"; [ "$dry" -eq 1 ] || "$@"; }
 
 step "1. A plain answer: one read-only agent, no chargehand"
-run claude -p --allowedTools "Read,Grep,Glob" --add-dir "$repo" "$question"
+run claude -p ${DEMO_MODEL:+--model "$DEMO_MODEL"} --allowedTools "Read,Grep,Glob" --add-dir "$repo" -- "$question"
 
 step "2. The same question through chargehand (default preset, support check on, result signed)"
 if [ "$dry" -eq 0 ]; then
@@ -30,8 +31,9 @@ if [ "$dry" -eq 0 ]; then
 else
   show "openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out key.pem   # temp dir, removed on exit"
 fi
-printf '{"contract_version":"request/v1","text":%s,"context":{"interactive":false,"preset":"default","repository":{"path":%s,"commit":%s}}}\n' \
+printf '{"contract_version":"request/v1","text":%s,"context":{"interactive":false,"preset":%s,"repository":{"path":%s,"commit":%s}}}\n' \
   "$(printf '%s' "$question" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" \
+  "$(printf '%s' "${DEMO_PRESET:-default}" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" \
   "$(printf '%s' "$repo" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" \
   "$(printf '%s' "$commit" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" > "$work/request.json"
 show "CHARGEHAND_SIGNING_KEY_FILE=key.pem chargehand run < request.json > result.json"
