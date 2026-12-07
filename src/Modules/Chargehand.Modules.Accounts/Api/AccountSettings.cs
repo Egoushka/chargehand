@@ -63,14 +63,20 @@ public sealed record AccountSettings(string Name, decimal? MaxUsdPerDay = null, 
     public static bool HasWorkSegment(string path) =>
         Path.GetFullPath(path.Replace('\\', '/')).Split('/', '\\').Any(seg => seg.Equals("work", StringComparison.OrdinalIgnoreCase));
 
-    public IEnumerable<string> Problems()
+    private IEnumerable<string> CapProblems()
     {
-        if (!ValidName(Name)) yield return "name must be lowercase letters, digits and hyphens, starting with a letter, at most 32 characters";
-        if (Name == Owner) yield return "owner is the account of api_key_secret; pick another name";
         if (MaxUsdPerDay is <= 0) yield return "max_usd_per_day must be above 0";
         if (MaxUsdPerMonth is <= 0) yield return "max_usd_per_month must be above 0";
         if (MaxTokensPerDay is <= 0) yield return "max_tokens_per_day must be above 0";
         if (MaxTokensPerMonth is <= 0) yield return "max_tokens_per_month must be above 0";
+    }
+
+    public IEnumerable<string> Problems()
+    {
+        if (!ValidName(Name)) yield return "name must be lowercase letters, digits and hyphens, starting with a letter, at most 32 characters";
+        if (Name == Owner) yield return "owner is the account of api_key_secret; pick another name";
+        foreach (var problem in CapProblems())
+            yield return problem;
         foreach (var problem in PctProblems())
             yield return problem;
         if (PauseOnForecast && MaxUsdPerMonth is null) yield return "pause_on_forecast needs max_usd_per_month: the forecast has no cap to pass";
