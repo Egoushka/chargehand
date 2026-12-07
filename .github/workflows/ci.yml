@@ -81,6 +81,8 @@ jobs:
         run: dotnet run --no-build -c Release --project src/Chargehand.Cli -- claims check --root .
       - name: The pre-push format skip re-checks changed files
         run: sh scripts/tests/pre-push-format.test.sh
+      - name: The demo script's dry run calls nothing
+        run: sh scripts/tests/demo.test.sh
       - name: The current version has a changelog section
         run: scripts/release-notes.sh "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)" > /dev/null
 
