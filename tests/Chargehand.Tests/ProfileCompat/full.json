@@ -241,6 +241,7 @@
       "cluster_top": 5,
       "cluster_check_days": 7
     },
+    "best_of_n": null,
     "runners": null,
     "image_variants": null,
     "environment": null

@@ -86,6 +86,7 @@
       "preset": "default"
     },
     "learning": null,
+    "best_of_n": null,
     "runners": null,
     "image_variants": null,
     "environment": null
