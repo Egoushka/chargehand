@@ -492,7 +492,8 @@ public class ConsoleViewsTests
         Assert.Equal("overview/v1", body.GetProperty("contract_version").GetString());
         Assert.Equal(("owner", "owner"), (body.GetProperty("scope").GetString(), body.GetProperty("account").GetString()));
         var server = body.GetProperty("server");
-        Assert.Equal((false, 1, 10), (server.GetProperty("halted").GetBoolean(), server.GetProperty("runs_held").GetInt32(), server.GetProperty("max_unfinished").GetInt32()));
+        Assert.Equal((false, 1), (server.GetProperty("halted").GetBoolean(), server.GetProperty("runs_held").GetInt32()));
+        Assert.True(server.GetProperty("max_unfinished").GetInt32() >= 1);
         Assert.Equal(1, server.GetProperty("runs_queued").GetInt32() + server.GetProperty("runs_running").GetInt32());
         var driven = body.GetProperty("driven");
         Assert.True(driven.GetProperty("enabled").GetBoolean());

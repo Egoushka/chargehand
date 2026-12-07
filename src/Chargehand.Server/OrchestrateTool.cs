@@ -131,7 +131,7 @@ public static class OrchestrateTool
                 throw new McpException($"{held.Code}: {held.Message}");
             request = admitted.Request;
         }
-        var run = runs.Start(request, parentRunId, chargeTo, who?.Name) ?? throw new McpException($"{RunService.MaxUnfinished} runs are unfinished; retry later");
+        var run = runs.Start(request, parentRunId, chargeTo, who?.Name) ?? throw new McpException(RunService.NoRoom);
         // A task already hands the client an id to poll: the tasks filter runs every call from a client that opts in.
         if (context.JsonRpcRequest.Context?.ClientCapabilities?.Extensions?.ContainsKey(TasksProtocol.ExtensionId) == true)
         {

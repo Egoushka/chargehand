@@ -63,6 +63,6 @@ internal sealed class RunServiceStarter(RunService runs, AccountSettings? accoun
         // Over the owner's per-run threshold the start waits in the inbox (ADR 0092); intake asks again at its next poll and finds the answer.
         if (await runs.ApprovalAsync(who, asked, admitted, ct) is { } held)
             return new BatchStart(null, account is null ? held.Message : $"account '{account.Name}': {held.Message}");
-        return runs.Start(request, actor: actor, budgetIsCap: budgetIsCap) is { } run ? new BatchStart(run.Id) : new BatchStart(null, $"{RunService.MaxUnfinished} runs are unfinished");
+        return runs.Start(request, actor: actor, budgetIsCap: budgetIsCap) is { } run ? new BatchStart(run.Id) : new BatchStart(null, RunService.NoRoom);
     }
 }

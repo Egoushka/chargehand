@@ -8,7 +8,7 @@ using Chargehand.Modules.Tasks.Api;
 namespace Chargehand.Server;
 
 /// <param name="RunsHeld">Unfinished top-level runs this process holds (queued or running); for an account, its own.</param>
-public sealed record OverviewServer(string Version, bool Halted, int RunsHeld, int RunsQueued, int RunsRunning, int MaxUnfinished, int? MaxConcurrentRuns);
+public sealed record OverviewServer(string Version, bool Halted, int RunsHeld, int RunsQueued, int RunsRunning, int? MaxUnfinished, int? MaxConcurrentRuns);
 
 /// <param name="Running">Tasks holding a session slot now: across every batch for the owner, the account's own batches for an account.</param>
 /// <param name="MaxParallelTotal"><c>driven.max_parallel_total</c>; owner only.</param>
@@ -46,7 +46,7 @@ internal static class ConsoleOverview
         var standing = await AccountStanding.ReadAsync(who, c.Runs.Now, c.Runs.Unfinished(who.Name), c.Runs.Halted, c.Runs.Presets(), c.Runs.ReservedUsd(who.Name), c.Log, ct,
             who.Account is { } own ? await c.Runs.SubscriptionStandingAsync(own, own.Driven, ct) : null);
         var held = c.Runs.Held.Where(r => !r.IsChild && Principal.Sees(who, r.Actor)).ToList();
-        var server = new OverviewServer(ConsoleSystem.Version, c.Runs.Halted, held.Count, held.Count(r => r.Latest.Status == RunState.Queued), held.Count(r => r.Latest.Status == RunState.Running), RunService.MaxUnfinished,
+        var server = new OverviewServer(ConsoleSystem.Version, c.Runs.Halted, held.Count, held.Count(r => r.Latest.Status == RunState.Queued), held.Count(r => r.Latest.Status == RunState.Running), c.Runs.UnfinishedBound(),
             who.IsOwner ? c.Profile?.Http?.MaxConcurrentRuns : null);
         var driven = await DrivenAsync(c, who, ct);
         var accounts = who.IsOwner ? (await ConsoleAccounts.BuildAsync(c, null, null, ct)).Accounts : null;

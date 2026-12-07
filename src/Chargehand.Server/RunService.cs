@@ -24,10 +24,16 @@ namespace Chargehand.Server;
 public sealed partial class RunService(Orchestrator orchestrator, string presetsDirectory, CancellationToken stopping, DrivenRun? driven = null,
     int? maxConcurrentRuns = null, int? maxSessionCalls = null, string? stateDirectory = null, IRunLog? log = null, TimeProvider? clock = null,
     IReadOnlyList<AccountSettings>? accounts = null, Func<string, string, CancellationToken, Task>? notify = null, RunApprovalGate? approvals = null, IEventLog? events = null,
-    ILoadGovernor? governor = null, ILoadGovernor? childGovernor = null) : IDisposable, IAsyncDisposable
+    ILoadGovernor? governor = null, ILoadGovernor? childGovernor = null, IMemoryProbe? memory = null) : IDisposable, IAsyncDisposable
 {
-    /// <summary>Unfinished top-level runs held at most; beyond it a new run is refused (HTTP 429). A session's research and review runs do not count: the child gate and the session count bound them.</summary>
-    public const int MaxUnfinished = 10;
+    /// <summary>What a refused run says (HTTP 429, MCP error, intake): the server has no memory room to queue another.</summary>
+    public const string NoRoom = "the server has no memory room for more unfinished runs; retry later";
+
+    private readonly IMemoryProbe _memory = memory ?? new ProcessMemoryProbe();
+    private long _finished;
+
+    /// <summary>How many unfinished top-level runs the server can hold now, derived from live memory (ADR 0106). A session's research and review runs do not count: the child gate and the session count bound them.</summary>
+    public int UnfinishedBound() => RoomBound.Derive(_memory.Read(), _runs.Values.Count(r => !r.IsChild), Interlocked.Read(ref _finished));
 
     private readonly ILoadGovernor _gate = governor ?? new LoadGovernor([new ProcLoadProbe()], maxConcurrentRuns);
 
@@ -218,14 +224,14 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
 
     private static decimal Reserve(RunRequest request) => request.Driven is { } driven ? driven.MaxUsdTotal ?? 0 : request.Context.BudgetUsd ?? 0;
 
-    /// <summary>Queues a run, or returns null when <see cref="MaxUnfinished"/> top-level runs are unfinished (a run with <paramref name="chargeTo"/> is never refused).</summary>
+    /// <summary>Queues a run, or returns null when the top-level runs held reach <see cref="UnfinishedBound"/> (a run with <paramref name="chargeTo"/> is never refused).</summary>
     /// <param name="chargeTo">The parent run whose token started this one: it runs on the child gate and its cost goes to that run's ledger.</param>
     /// <param name="actor">The account that started it (ADR 0050); on the run's records, result and events.</param>
     /// <param name="budgetIsCap">The owner set the request's budget as the cap, lifting the preset's per-run cap (ADR 0085); admission still clamps it to the account.</param>
     public RunHandle? Start(RunRequest request, string? parentRunId = null, string? chargeTo = null, string? actor = null, bool budgetIsCap = false)
     {
         // ponytail: count-then-add is not atomic; two racing calls can exceed the bound by one.
-        if (chargeTo is null && _runs.Values.Count(r => !r.IsChild) >= MaxUnfinished)
+        if (chargeTo is null && _runs.Values.Count(r => !r.IsChild) >= UnfinishedBound())
             return null;
         var run = new RunHandle(RunIds.New(), stopping) { IsChild = chargeTo is not null, ParentRunId = parentRunId, Actor = actor, IsBatch = request.Driven is not null, ReservedUsd = Reserved(request, actor), Sink = Sink(request) };
         _runs[run.Id] = run;
@@ -350,6 +356,8 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
             if (!run.IsChild)
                 Archive(run);
             _runs.TryRemove(run.Id, out _);
+            if (!run.IsChild)
+                Interlocked.Increment(ref _finished);
             // Charged above when it ended; ended, failed or cancelled, its reservation goes back to the token (ADR 0039).
             if (chargeTo is not null)
                 Ledger.Release(chargeTo, request.Context.BudgetUsd ?? 0);

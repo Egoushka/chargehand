@@ -126,7 +126,7 @@ The `draft` preset takes no repository, and caller inputs are the evidence.
 
 ### HTTP server with a bearer key
 
-- [ServerTests](../../tests/Chargehand.Tests/ServerTests.cs) (key on every route, Host check, refusal to listen beyond loopback without allowed hosts, status codes, events, the bound of 10 unfinished runs).
+- [ServerTests](../../tests/Chargehand.Tests/ServerTests.cs) (key on every route, Host check, refusal to listen beyond loopback without allowed hosts, status codes, events, the memory bound on unfinished runs is in `UnfinishedBoundTests`).
 - [Phase 5 exit](../benchmarks.md#content-engines-call-through-the-interface-met): `samples/ContentEngineCall` sent its draft to `POST /v1/runs`.
 
 ### MCP over Streamable HTTP (/v1/mcp)
