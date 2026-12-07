@@ -47,24 +47,29 @@ public static partial class CostLedgerBuilder
     public static async Task<CostLedgerReport> BuildAsync(RunLogData data, IPullRequestStates states, DateTimeOffset now, DateTimeOffset since, CancellationToken ct)
     {
         var starts = data.Starts.GroupBy(s => s.RunId).ToDictionary(g => g.Key, g => g.Last());
-        var runs = data.Runs.GroupBy(r => r.RunId).Select(g => g.Last())
-            .Where(r => r.Finished >= since && starts.TryGetValue(r.RunId, out var s) && s.ParentRunId is null)
-            .OrderBy(r => r.Finished).Select(r => (Start: starts[r.RunId], Run: r)).ToList();
+        var finished = data.Runs.GroupBy(r => r.RunId).Select(g => g.Last()).Where(r => !starts.TryGetValue(r.RunId, out var s) || s.ParentRunId is null).OrderBy(r => r.Finished).ToList();
+        var known = finished.Where(r => starts.ContainsKey(r.RunId)).Select(r => (Start: starts[r.RunId], Run: r)).ToList();
 
-        var pulls = runs.ToDictionary(r => r.Run.RunId, r => RunPullRequests.Parts(r.Start, r.Run).Select(p => p.Pull).OfType<PullRequestKey>().Distinct().ToList());
+        var pulls = known.ToDictionary(r => r.Run.RunId, r => RunPullRequests.Parts(r.Start, r.Run).Select(p => p.Pull).OfType<PullRequestKey>().Distinct().ToList());
+        var window = finished.Where(r => r.Finished >= since).ToList();
         var state = new Dictionary<PullRequestKey, PullRequestState>();
-        foreach (var pull in pulls.Values.SelectMany(p => p).Distinct())
+        foreach (var pull in known.Where(r => r.Run.Finished >= since || TaskClass(r.Run, r.Start) == "edit").SelectMany(r => pulls[r.Run.RunId]).Distinct())
             state[pull] = await states.StateOfAsync(pull, ct).ConfigureAwait(false);
 
+        // An issue is found through the pull request an edit run opened, even when that run finished before the window.
         var issueOfPull = new Dictionary<PullRequestKey, string>();
-        foreach (var (start, run) in runs.Where(r => TaskClass(r.Run, r.Start) == "edit"))
+        foreach (var (start, run) in known.Where(r => TaskClass(r.Run, r.Start) == "edit"))
             if (IssueOf(start) is { } issue)
                 foreach (var pull in pulls[run.RunId])
                     issueOfPull.TryAdd(pull, issue);
 
-        var rows = runs.Select(r => Label(r.Start, r.Run, pulls[r.Run.RunId], state, issueOfPull)).ToList();
+        var rows = window.Select(run => starts.TryGetValue(run.RunId, out var start) ? Label(start, run, pulls[run.RunId], state, issueOfPull) : NoStart(run)).ToList();
         return Summarise(rows, now, since);
     }
+
+    /// <summary>A finished run whose start record is gone (a rotated or truncated log): its spend counts, its labels are UNKNOWN.</summary>
+    private static LedgerRow NoStart(RunRecord run) =>
+        new(run.RunId, UnknownValue, UnknownValue, UnknownValue, UnknownValue, FreeRoute(run), run.Route?.Pool ?? UnknownValue, run.Route?.Model ?? "unrecorded", run.Result.Usage.Usd ?? 0, false, run.Finished);
 
     private static LedgerRow Label(StartRecord start, RunRecord run, List<PullRequestKey> pulls, Dictionary<PullRequestKey, PullRequestState> state, Dictionary<PullRequestKey, string> issueOfPull)
     {
@@ -111,10 +116,9 @@ public static partial class CostLedgerBuilder
 
     private static string? IssueOf(StartRecord start)
     {
-        foreach (var input in start.Request.Inputs ?? [])
-            if (input.SourceUrl is { } url && IssueUrl().Match(url) is { Success: true } m)
-                return $"{m.Groups["o"].Value}/{m.Groups["r"].Value}#{m.Groups["n"].Value}";
-        return null;
+        var issues = (start.Request.Inputs ?? []).Select(i => i.SourceUrl is { } url ? IssueUrl().Match(url) : null).Where(m => m is { Success: true })
+            .Select(m => $"{m!.Groups["o"].Value}/{m.Groups["r"].Value}#{m.Groups["n"].Value}").Distinct().ToList();
+        return issues.Count == 1 ? issues[0] : null;   // two issues in one run cannot be told apart per pull request
     }
 
     private static string Name(PullRequestKey pull) => $"{pull.Remote.Owner}/{pull.Remote.Name}#{pull.Number.ToString(CultureInfo.InvariantCulture)}";
@@ -134,10 +138,11 @@ public static partial class CostLedgerBuilder
         var mergedIssues = rows.Where(r => r.Outcome == "merged" && r.Issue is not (UnknownValue or NotApplicable)).Select(r => r.Issue).Distinct().ToList();
         var issues = mergedIssues.Select(i => rows.Where(r => r.Issue == i).ToList()).Select(g => new IssueCost(g[0].Issue, g.Sum(r => r.Usd), g.Count)).ToList();
         var reviews = rows.Where(r => r.TaskClass == "review" && r.Outcome == "merged").ToList();
+        var mergedPulls = rows.Where(r => r.TaskClass is "edit" or "review" && r.Outcome == "merged").SelectMany(r => r.Pr.Split(',')).Distinct().Count();
         var nonEdit = rows.Where(r => r.TaskClass != "edit").ToList();
 
         return new CostLedgerReport(Contract, now, since, rows, unknown, notApplicable, issues, issues.Count == 0 ? null : issues.Sum(i => i.Usd) / issues.Count,
-            reviews.Count == 0 ? null : (decimal)reviews.Count / reviews.Select(r => r.Pr).Distinct().Count(),
+            reviews.Count == 0 ? null : (decimal)reviews.Count / mergedPulls,
             [.. rows.GroupBy(r => (r.TaskClass, r.Model)).Select(g => new ClassModelCost(g.Key.TaskClass, g.Key.Model, g.Count(), g.Sum(r => r.Usd))).OrderBy(c => c.TaskClass).ThenBy(c => c.Model)],
             rows.Where(r => r.Driven).Sum(r => r.Usd), rows.GroupBy(r => r.FreeRoute).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count()),
             nonEdit.Count == 0 ? null : (decimal)nonEdit.Count(r => r.FreeRoute == "free") / nonEdit.Count,

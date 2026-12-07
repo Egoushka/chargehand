@@ -10,7 +10,7 @@ public class CostLedgerTests
 {
     private static readonly CallerInput Issue = new("issue", "issue", "text", "https://github.com/o/r/issues/9");
 
-    private static FakeGitHub Hub() => new() { Pulls = { [1] = (true, false), [2] = (false, true) } };
+    private static FakeGitHub Hub() => new() { Pulls = { [1] = (true, false), [2] = (false, true), [4] = (true, false) } };
 
     private static Task<CostLedgerReport> BuildAsync(RunLogData data, DateTimeOffset? since = null) =>
         CostLedgerBuilder.BuildAsync(data, new ForgePullRequestStates(_ => Hub()), Now, since ?? Now.AddDays(-30), ct: default);
@@ -113,5 +113,40 @@ public class CostLedgerTests
         Assert.Equal(1, code);
         Assert.Contains("\"unknown\"", output.ToString());
         Assert.Equal(2, await CostLedgerCli.RunAsync(["--since", "not a time"], log, new ForgePullRequestStates(_ => Hub()), new StringWriter(), new StringWriter(), Now, _ => "", default));
+    }
+
+    [Fact]
+    public async Task Reviews_per_merged_pull_request_counts_the_merged_pull_requests_nobody_reviewed()
+    {
+        var report = await BuildAsync(Log(Edit("a", 4m), Review("r1", 1m), Review("r2", 1m), Edit("d", 1m, pr: 4)), Now.AddDays(-30));
+
+        Assert.Equal(1m, report.ReviewsPerMergedPr);   // two reviews over two merged pull requests, one of them never reviewed
+    }
+
+    [Fact]
+    public async Task A_review_inside_the_window_finds_the_issue_of_an_edit_run_that_finished_before_it()
+    {
+        var report = await BuildAsync(Log(Edit("old", 4m, days: 20), Review("r", 1m)), Now.AddDays(-7));
+
+        Assert.Equal("o/r#9", report.Rows.Single().Issue);
+    }
+
+    [Fact]
+    public async Task A_finished_run_with_no_start_record_counts_with_unknown_labels()
+    {
+        var (_, run) = Review("lost", 2m);
+        var report = await BuildAsync(new RunLogData([], [run], [], []));
+
+        Assert.Equal(1, report.Unknown["issue"]);
+        Assert.Equal(2m, report.UsdByDay.Values.Sum());
+    }
+
+    [Fact]
+    public async Task A_run_that_names_two_issues_has_no_single_issue()
+    {
+        var two = Run("a", "driven", "o/r", 4m, 2, [PullRequest(Pull("o/r", 1))], [Issue, new CallerInput("i2", "issue", "t", "https://github.com/o/r/issues/10")]);
+        var report = await BuildAsync(Log(two));
+
+        Assert.Equal(CostLedgerBuilder.UnknownValue, report.Rows.Single().Issue);
     }
 }
