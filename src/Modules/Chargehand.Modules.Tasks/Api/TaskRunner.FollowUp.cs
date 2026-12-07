@@ -44,7 +44,7 @@ public sealed partial class TaskRunner
                 run.TraceId, progress, sha => run.LastHead = sha, run.Budget, ct);
         }
         var spent = follow.Spent ?? run.Total;
-        var outcome = Outcome(task, run.RunId, result, spent, handed, settings.Priced, partial, startNote, replan);
+        var outcome = Outcome(task, run.RunId, result, spent, handed, settings.Priced, partial, startNote, replan) with { Kept = VerifiedWork(run, handed) };
         if (follow.Detail is { } integration)
             outcome = outcome with { Detail = outcome.Detail is { } before ? $"{before}; {integration}" : integration };
         await LearnAsync(task, outcome, run.Session, spent, run.Continuation, run.Decisions, handed, partial, run.LastHead, run.Budget);
@@ -87,6 +87,10 @@ public sealed partial class TaskRunner
         var handed = await HandOverAsync(task, handoverRun, run.Branch, PullRequestTitle.Of(task.Title, task.Goal), $"Run: {RunNames.Label(run.RunId)}\nTask: {task.Id}", partial: false, run.Stack, session, ct, bare: true);
         return (false, handoverRun, handed);
     }
+
+    /// <summary>The work a verify-only task (a best-of-N attempt) leaves for the task that asked: its bundle, kept as an unfinished task's is. Null for any other handover.</summary>
+    private KeptWork? VerifiedWork(TaskRun run, HandoverOutcome? handed) =>
+        handed?.Status == HandoverStatus.Verified ? new KeptWork(run.Branch, run.Best?.RunId ?? run.RunId, run.Best?.Commits ?? 0, settings.BaseCommit) : null;
 
     /// <summary>The task's own <c>result/v1</c>, built, checked and signed, and its start and run records in the run log.</summary>
     private async Task<ResultContract> ResultAsync(ResolvedTask task, TaskRun run, bool partial, string handoverRun, HandoverOutcome? handed, CancellationToken ct)
@@ -278,7 +282,7 @@ public sealed partial class TaskRunner
             Goal: task.Goal, UpdateReused: !partial && task.From?.Pushed is null, PolicyNote: stack is null && settings.Integration is { } integrator && integrator.Remote(settings.RemoteUrl) is { } repository ? integrator.Describe(repository, partial) : null,
             FallbackBaseBranch: stack?.PullRequestBase is null ? null : settings.BaseBranch,
             Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
-            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped), ct);
+            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly), ct);
 
     /// <summary>ADR 0078: under mise the repository's CI verifies. ADR 0075: so it does for a Gradle repository whose session image has no JDK, where the detected command could only fail.</summary>
     private bool CiVerifies => settings.Mise is not null || settings.Shared is { NoJdk: true };

@@ -26,6 +26,7 @@ namespace Chargehand.Modules.Handover.Api;
 /// <param name="PolicyNote">What the pull request body says chargehand does next (ADR 0046), for a repository that opted in to integration; null: the draft is not merged and chargehand will not merge it.</param>
 /// <param name="UpdateReused">The title and body replace those of a pull request the host already had for the branch (a task continued on it), as a finished task's replace the <c>[partial]</c> ones. Off, a reused pull request is left as it is.</param>
 /// <param name="Goal">The task's goal; with it, a passing branch that changes only tests and build files is flagged unless the goal asks for that work (<see cref="TestIntegrity"/>). Null: not assessed.</param>
+/// <param name="VerifyOnly">A best-of-N attempt: the scans and the repository's tests and gate run, then the handover ends as <see cref="HandoverStatus.Verified"/> with nothing pushed.</param>
 /// <param name="LocalOnly">The repository is local-only (ADR 0069): the hand-over refuses before any git or forge call.</param>
 /// <param name="Provenance">The run that wrote the branch (ADR 0074): its trailers go on every commit past the base that has none, and at the end of the pull request body, so a squash merge keeps them. Null: no trailers.</param>
 /// <param name="Identity">The GitHub App's bot identity (issue 426): the commits the session made are authored and committed as it, dates kept. Null: as the session made them.</param>
@@ -42,7 +43,7 @@ public sealed record HandoverInput(string RunId, string OutDirectory, string Sou
     string Title, string Body, string ScratchRoot, PushCredential? Credential, IReadOnlyList<string>? VerifyCommand = null, IReadOnlyList<string>? Secrets = null,
     bool AllowCiChanges = false, bool AllowNoTests = false, bool AllowLocalRemote = false, TimeSpan? VerifyTimeout = null, Action<HandoverEvent>? Report = null, bool Partial = false, string? PolicyNote = null, string? Goal = null, bool UpdateReused = false, string? FallbackBaseBranch = null, bool LocalOnly = false, Provenance? Provenance = null, bool Bare = false,
     bool CiVerifies = false, IReadOnlyList<string>? PrePushCheck = null, CommitIdentity? Identity = null, double? MutationShare = null,
-    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null);
+    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null, bool VerifyOnly = false);
 
 /// <summary>One step of a handover that has just ended; <paramref name="Detail"/> never carries a credential.</summary>
 public sealed record HandoverEvent(RunEventKind Kind, string Detail, string? PrUrl = null);
@@ -63,7 +64,8 @@ public interface IBranchHandover
     Task<HandoverOutcome> RunAsync(HandoverInput input, CancellationToken ct);
 }
 
-public enum HandoverStatus { Pushed, PrFailed, NotPushed }
+/// <summary><c>Verified</c>: a verify-only input (a best-of-N attempt) passed the scans and the tests; nothing was pushed.</summary>
+public enum HandoverStatus { Pushed, PrFailed, NotPushed, Verified }
 
 /// <param name="Reason">Why it was not pushed, or why the pull request failed; a credential is never in it.</param>
 /// <param name="Changes">The branch against its base, once the bundle is fetched and the branch changes something; null before that.</param>
@@ -120,8 +122,8 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
             return notTests;
         if (await VerifyBranchAsync(run, ct) is { } notVerified)
             return notVerified;
-        if (await MutationCheckAsync(run, ct) is { } weakTests)
-            return weakTests;
+        if (await CheckedAsync(run, ct) is { } ended)
+            return ended;
         if (await CommitBlindAsync(run, ct) is { } notCommitted)
             return notCommitted;
         if (await StampAsync(run, ct) is { } notStamped)
@@ -130,6 +132,15 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
             return notPushed;
         return await OpenAsync(run, ct);
     }
+
+    /// <summary>What follows a passing verification: the mutation check, then the end of a verify-only handover.</summary>
+    private async Task<HandoverOutcome?> CheckedAsync(HandoverRun run, CancellationToken ct) => await MutationCheckAsync(run, ct) ?? VerifiedOnly(run);
+
+    /// <summary>A verify-only input (a best-of-N attempt) ends here, once the tests passed: nothing is committed on top of the branch or pushed. Unfinished work is not a verified attempt.</summary>
+    private static HandoverOutcome? VerifiedOnly(HandoverRun run) =>
+        !run.Input.VerifyOnly ? null
+        : run.Input.Partial ? run.Refuse("unfinished work is not a verified attempt", ErrorCode.VerificationFailed, run.Verification, run.Changed, commit: run.Commit)
+        : new(HandoverStatus.Verified, "verified; nothing pushed (verify-only)", null, run.Input.Branch, run.Commit, null, run.Verification, run.Changed, run.VerificationPaths, [], run.Changes, Mutation: run.Mutation);
 
     private static bool WellFormed(HandoverInput input) =>
         RunIdPattern().IsMatch(input.RunId) && BranchPattern().IsMatch(input.Branch) && !input.Branch.Contains("..", StringComparison.Ordinal) && CommitPattern().IsMatch(input.BaseCommit);

@@ -18,6 +18,8 @@ public class UpwardPortTests
         "Chargehand.Modules.Tasks.Api.ITaskResults",
         // ADR 0086, decision 6: conversations reach an agent through this port; the ACP runtime implements it, the server wires it.
         "Chargehand.Modules.Conversations.Api.IConversationRuntime",
+        // Best-of-N (wiring slice, 2026-12-07): Evaluation decorates the task runner for tasks that opted in; the host wires it.
+        "Chargehand.Modules.Tasks.Api.ITaskRunner",
     ];
 
     [Fact]

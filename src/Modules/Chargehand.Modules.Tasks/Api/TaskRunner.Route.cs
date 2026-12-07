@@ -14,8 +14,9 @@ public sealed partial class TaskRunner
     /// <summary>The router's answer for each session by its run id, until the task's cleanup. A start that runs again (ADR 0061) reads its model from here, so it runs on the route it was given.</summary>
     private readonly ConcurrentDictionary<string, SessionRoute> _routes = new(StringComparer.Ordinal);
 
-    /// <summary>The router's answer for a session about to start; null with no router.</summary>
-    private async Task<SessionRoute?> AskRouterAsync(CancellationToken ct) => router is null ? null : await router.RouteAsync(ct);
+    /// <summary>The router's answer for a session about to start; null with no router. A best-of-N attempt (<see cref="ResolvedTask.AttemptModel"/>) runs on its own model and takes no pool.</summary>
+    private async Task<SessionRoute?> AskRouterAsync(ResolvedTask? task, CancellationToken ct) =>
+        task?.AttemptModel is { } model ? new SessionRoute(model, null) : router is null ? null : await router.RouteAsync(ct);
 
     /// <summary>The model the session <paramref name="runId"/> runs: the route's, else the batch's.</summary>
     private string ModelOf(string runId) => _routes.TryGetValue(runId, out var routed) && routed.Model is { } model ? model : settings.Model;
@@ -75,7 +76,7 @@ public sealed partial class TaskRunner
     /// <summary>A CI fix session's run id, with the route the router gave it; no run id and the reason when no pool can take it, which ends the fix attempt and not the task.</summary>
     private async Task<(string? FixRun, string? Refusal)> PlaceFixAsync(CancellationToken ct)
     {
-        var route = await AskRouterAsync(ct);
+        var route = await AskRouterAsync(null, ct);
         if (route?.WaitUntil is { } until)
             return (null, $"no budget pool can take a session until {until:u}");
         var fixRun = RunIds.New();

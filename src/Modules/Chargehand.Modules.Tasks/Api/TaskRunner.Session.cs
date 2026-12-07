@@ -26,7 +26,7 @@ public sealed partial class TaskRunner
         }
         else
         {
-            var route = await AskRouterAsync(ct);
+            var route = await AskRouterAsync(task, ct);
             if (route?.WaitUntil is { } until)
                 return await NoSessionAsync(task, run, until);
             if (route is not null)
@@ -107,7 +107,7 @@ public sealed partial class TaskRunner
     private async Task<bool> ContinueAsync(ResolvedTask task, TaskRun run, CancellationToken ct)
     {
         var refused = run.Session.Status == SessionStatus.RateLimited;
-        var route = await AskRouterAsync(ct);
+        var route = await AskRouterAsync(task, ct);
         if (route?.WaitUntil is { } until)
         {
             NoFurtherSession(run, until, refused);
