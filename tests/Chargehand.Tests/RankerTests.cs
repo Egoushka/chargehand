@@ -1,6 +1,6 @@
 using Chargehand.Evals;
-using Chargehand.Modules.Evaluation.Api;
 using Chargehand.Kernel;
+using Chargehand.Modules.Evaluation.Api;
 
 namespace Chargehand.Tests;
 
