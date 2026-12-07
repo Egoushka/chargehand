@@ -16,7 +16,7 @@ namespace Chargehand.Modules.Batches.Api;
 /// <param name="tasks">The batch's tasks as the journal folds them (Tasks): a task that ended returns its outcome, one with a session keeps its runner, and a replaced one starts over.</param>
 /// <param name="started">Tasks that have a session container, filled by the task runners' events; shared with them.</param>
 /// <param name="unreachable">Told a runner's name and why when a task could not start on it.</param>
-public sealed class SiteRouter(Func<string, Task<TaskRunner>> runnerOn, string defaultRunner, bool report, TaskJournal? tasks, ConcurrentDictionary<string, byte> started,
+public sealed class SiteRouter(Func<string, Task<ITaskRunner>> runnerOn, string defaultRunner, bool report, TaskJournal? tasks, ConcurrentDictionary<string, byte> started,
     Action<string, string>? unreachable)
 {
     public async Task<TaskOutcome> RunAsync(ResolvedTask task, IProgress<TaskUsage> progress, CancellationToken ct)
@@ -28,7 +28,7 @@ public sealed class SiteRouter(Func<string, Task<TaskRunner>> runnerOn, string d
         var begun = tasks?.Entry(task.Id) is { Phase: TaskPhase.Started or TaskPhase.Finished, RunId: not null };
         if (report && tasks is not null)
             await tasks.PlacedAsync(task.Id, name);
-        TaskRunner runner;
+        ITaskRunner runner;
         try
         {
             runner = await runnerOn(name);

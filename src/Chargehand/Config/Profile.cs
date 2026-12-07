@@ -9,6 +9,7 @@ using Chargehand.Modules.Batches.Api;
 using Chargehand.Modules.Console.Api;
 using Chargehand.Modules.Conversations.Api;
 using Chargehand.Modules.Economics.Api;
+using Chargehand.Modules.Evaluation.Api;
 using Chargehand.Modules.Events.Api;
 using Chargehand.Modules.Forge.Api;
 using Chargehand.Modules.Gateway.Api;
@@ -114,7 +115,7 @@ public sealed record Profile(
     {
         TypeInfoResolver = JsonTypeInfoResolver.Combine(LedgerSettingsJsonContext.Default, AccountsSettingsJsonContext.Default,
             MemorySettingsJsonContext.Default, ForgeSettingsJsonContext.Default, HandoverSettingsJsonContext.Default, IntakeSettingsJsonContext.Default,
-            BatchesSettingsJsonContext.Default, OversightSettingsJsonContext.Default, RunnersSettingsJsonContext.Default, SessionsSettingsJsonContext.Default, TasksSettingsJsonContext.Default,
+            BatchesSettingsJsonContext.Default, OversightSettingsJsonContext.Default, EvaluationSettingsJsonContext.Default, RunnersSettingsJsonContext.Default, SessionsSettingsJsonContext.Default, TasksSettingsJsonContext.Default,
             OpenCodeSettingsJsonContext.Default, ClaudeCodeSettingsJsonContext.Default, AcpSettingsJsonContext.Default, PeerCloneSettingsJsonContext.Default, EconomicsSettingsJsonContext.Default, KernelSettingsJsonContext.Default, GatewaySettingsJsonContext.Default, ResearchSettingsJsonContext.Default, ConsoleSettingsJsonContext.Default, ProfileJsonContext.Default),
     };
 
@@ -145,6 +146,7 @@ public sealed record Profile(
         profile.Driven?.Admission?.Validate();
         profile.Driven?.Planning?.Validate();
         profile.Driven?.Learning?.Validate();
+        profile.Driven?.BestOfN?.Validate();
         profile.Driven?.Integrator?.Validate();
         profile.Driven?.Services?.Validate(profile.Driven.Images);
         profile.Driven?.Forge?.Validate();
@@ -268,6 +270,7 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
 /// <param name="Forge">Which code host the remotes are on and how to reach it; null: GitLab for <c>gitlab.com</c> and hosts named <c>gitlab.*</c>, GitHub for every other host.</param>
 /// <param name="Planning">ADR 0049: size, split and number a batch's tasks with one cheap read-only run before it starts; null: off (a request can still ask with <c>driven.plan</c>).</param>
 /// <param name="Learning">ADR 0045's learning loop: how long and how often pull request outcomes are read back, and the retro after a batch; null: the defaults of <see cref="DrivenLearning"/> (retro off).</param>
+/// <param name="BestOfN">Best-of-N on free models for the tasks that ask for it (<c>best_of_n</c> on the task); null: off, every task runs once as before.</param>
 /// <param name="Runners">ADR 0058: several runner services, each with its own limits, platform and the server's address as its egress reaches it; set instead of <c>Runner</c>, never with it.</param>
 /// <param name="ImageVariants">ADR 0058: for an image of <c>Images</c> (which <c>Services.Images</c> draws from), the image to use on a runner of another platform.</param>
 /// <param name="Environment">ADR 0078: <c>image</c> (the default, also when unset): the toolchains are the session image's. <c>mise</c>: the first of <c>Images</c> is the mise base image; an install helper installs what the repository
@@ -290,6 +293,7 @@ public sealed partial record DrivenSettings(
     DrivenForge? Forge = null,
     DrivenPlanning? Planning = null,
     DrivenLearning? Learning = null,
+    DrivenBestOfN? BestOfN = null,
     IReadOnlyList<DrivenRunnerEntry>? Runners = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? ImageVariants = null,
     string? Environment = null);

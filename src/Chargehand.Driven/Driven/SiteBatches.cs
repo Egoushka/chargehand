@@ -120,12 +120,14 @@ internal sealed class SiteBatches
     private readonly ConcurrentDictionary<string, Lazy<Task<SiteBatch>>> _made = new(StringComparer.Ordinal);
 
     /// <summary>What a task runner takes from the server beside the batch's settings.</summary>
+    /// <param name="RestrictedData">The batch's repository is not one the policy lets a free model read (<see cref="DataClass.Restricted"/>, which includes the router being off): best-of-N never gives it to a free model.</param>
+    /// <param name="Governor">The live load best-of-N derives its attempt count from.</param>
     /// <param name="Approved">The hosts the owner approved for the batch's repository (ADR 0078, decision 4), added to every runner's allowlist.</param>
     internal sealed record SiteParts(IRunLog Log, TaskTokenMinter Mint, TaskJournal? Tasks, ILearningStore? Learning, TaskRecordStore? Records, DrivenJournal? Steps, SessionStops? Stops, Profile Profile,
-        IReadOnlyList<string>? Approved = null);
+        IReadOnlyList<string>? Approved = null, bool RestrictedData = true, ILoadGovernor? Governor = null);
 
     /// <summary>A runner's part of a batch once it exists: its network and the task runner that uses it.</summary>
-    private sealed record SiteBatch(RunnerSite Site, BatchNetworkInfo Network, TaskRunner Runner);
+    private sealed record SiteBatch(RunnerSite Site, BatchNetworkInfo Network, ITaskRunner Runner);
 
     public SiteBatches(BatchSetup setup, IReadOnlyList<SiteRoute> routes, BatchCheckout checkout, BatchRunContext c, SiteParts parts)
     {
@@ -150,7 +152,7 @@ internal sealed class SiteBatches
     public int Count => _routes.Count;
 
     /// <summary>The task runner on runner <paramref name="name"/>, its part of the batch made on first use; one that fails to be made is not kept, so the next task placed there tries again.</summary>
-    public async Task<TaskRunner> RunnerOn(string name)
+    public async Task<ITaskRunner> RunnerOn(string name)
     {
         var route = _routes.FirstOrDefault(r => r.Site.Name == name) ?? throw new ChargehandException(ErrorCode.InvalidRequest,
             $"runner '{name}' is not in the profile any more, but the batch has a task on it", "Add the runner back to driven.runners, or send the task again.");
@@ -221,7 +223,7 @@ internal sealed class SiteBatches
             steps is null ? site.Volumes : new JournaledSessionVolumes(site.Volumes, steps, _c.RunId), HandoverOf(site, net, siteImage), _parts.Log, _parts.Mint, task,
             new DrivenTaskResults(s.Resolver, s.SupportCheckFor?.Invoke(_c.Actor), _c.Sign), s.Poll, publish: Stamp(site.Name), tasks: _parts.Tasks, detaching: _c.Detaching, stacker: s.Stacker,
             learning: _parts.Learning, brancher: s.Brancher, volumesOf: VolumesOf, outageGrace: s.OutageGrace, steps: steps, records: _parts.Records, stops: _parts.Stops, router: _setup.Router);
-        return new SiteBatch(site, net, runner);
+        return new SiteBatch(site, net, BestOfNHost.Wrap(runner, _setup.Settings, _parts.RestrictedData, _parts.Governor));
     }
 
     /// <summary>The runner's batch network with its egress container, and the batch's test services on it; made on a first start, adopted or made again on a resumed one.</summary>
