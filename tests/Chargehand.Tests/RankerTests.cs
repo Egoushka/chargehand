@@ -1,5 +1,6 @@
 using Chargehand.Evals;
 using Chargehand.Kernel;
+using Chargehand.Modules.Evaluation.Api;
 
 namespace Chargehand.Tests;
 
@@ -118,7 +119,7 @@ public class RankerTests
     [Fact]
     public void The_core_names_no_path_repository_or_tenant()
     {
-        var core = File.ReadAllText(Repo.Path("src", "Chargehand", "Evals", "Ranker.cs"));
+        var core = File.ReadAllText(Repo.Path("src", "Modules", "Chargehand.Modules.Evaluation", "Api", "Ranker.cs"));
         foreach (var word in new[] { "System.IO", "Path.", "File.", "Directory", "Repository", "Tenant", "Profile", "work/", "personal/" })
             Assert.DoesNotContain(word, core, StringComparison.Ordinal);
     }
@@ -127,7 +128,7 @@ public class RankerTests
     public async Task Best_of_n_uses_critics_among_passing_attempts()
     {
         var critic = new FakeCritic((a, b) => PairWinner.Second);
-        var options = new BestOfNOptions(3, ["free/a"], new HashSet<string> { "free/a" }, "paid/sonnet");
+        var options = new BestOfNOptions(["free/a", "free/b", "free/c"], new HashSet<string> { "free/a", "free/b", "free/c" }, "paid/sonnet");
         var free = new Passing();
         var record = await new BestOfN(options, free, free, [critic]).RunAsync("t", false, default);
         Assert.Equal(2, record.Winner);

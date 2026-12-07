@@ -5,6 +5,8 @@ using Chargehand.Modules.Ledger.Api;
 
 namespace Chargehand.Evals;
 
+using Chargehand.Modules.Evaluation.Api;
+
 /// <summary>One arm of the comparison. <c>PassRatePerUsd</c> is null when the arm spent no money: free calls cost 0, so the ratio is undefined there, not infinite.</summary>
 public sealed record BestOfNArm(int Tasks, int Passed, double PassRate, decimal Usd, long Tokens, long FreeTokens, long PaidTokens, int Escalated, double? PassRatePerUsd,
     IReadOnlyList<string> UnpricedModels);

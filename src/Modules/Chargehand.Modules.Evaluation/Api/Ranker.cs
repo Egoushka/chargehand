@@ -1,6 +1,6 @@
 using Chargehand.Kernel;
 
-namespace Chargehand.Evals;
+namespace Chargehand.Modules.Evaluation.Api;
 
 /// <summary>What is being ranked for: a task id, the consumer that asked (every judge call carries it) and the text the judges read. No paths, repositories or tenants.</summary>
 public sealed record RankTask(string Id, string Consumer, string Kind, string Prompt);

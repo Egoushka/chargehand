@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Chargehand.Evals;
 using Chargehand.Kernel;
+using Chargehand.Modules.Evaluation.Api;
 using Chargehand.Modules.Ledger.Api;
 
 namespace Chargehand.Tests;
@@ -8,7 +9,7 @@ namespace Chargehand.Tests;
 /// <summary>Best-of-N on free models (docs/specs/2026-11-30-best-of-n.md): fake runners, no model call.</summary>
 public class BestOfNTests
 {
-    private static readonly IReadOnlySet<string> Private = new HashSet<string> { "free/a", "free/b" };
+    private static readonly IReadOnlySet<string> Private = new HashSet<string> { "free/a", "free/b", "free/c" };
 
     private sealed class FakeRunner(Func<int, bool> passes, bool free = true) : IAttemptRunner
     {
@@ -34,7 +35,7 @@ public class BestOfNTests
         }
     }
 
-    private static BestOfNOptions Options(int n = 3) => new(n, ["free/a", "free/b"], Private, "paid/sonnet");
+    private static BestOfNOptions Options() => new(["free/a", "free/b", "free/c"], Private, "paid/sonnet");
 
     [Fact]
     public async Task N_attempts_run_in_parallel_and_the_lowest_passing_one_wins_without_escalating()
@@ -54,8 +55,8 @@ public class BestOfNTests
     public async Task Models_rotate_through_the_free_list()
     {
         var free = new FakeRunner(_ => true);
-        await new BestOfN(Options(3), free, new FakeRunner(_ => true, false)).RunAsync("t", false, default);
-        Assert.Equal(["free/a", "free/b", "free/a"], free.Calls.OrderBy(c => c.Attempt).Select(c => c.Model));
+        await new BestOfN(Options(), free, new FakeRunner(_ => true, false)).RunAsync("t", false, default);
+        Assert.Equal(["free/a", "free/b", "free/c"], free.Calls.OrderBy(c => c.Attempt).Select(c => c.Model));
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public class BestOfNTests
     public async Task A_model_outside_the_private_tier_is_refused_before_any_call()
     {
         var free = new FakeRunner(_ => true);
-        var options = new BestOfNOptions(3, ["free/a", "public/c"], Private, "paid/sonnet");
+        var options = new BestOfNOptions(["free/a", "public/c"], Private, "paid/sonnet");
         await Assert.ThrowsAsync<ArgumentException>(() => new BestOfN(options, free, free).RunAsync("t", false, default));
         Assert.Empty(free.Calls);
     }

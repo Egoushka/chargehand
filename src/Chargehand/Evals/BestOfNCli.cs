@@ -4,6 +4,8 @@ using Chargehand.Modules.Ledger.Api;
 
 namespace Chargehand.Evals;
 
+using Chargehand.Modules.Evaluation.Api;
+
 /// <summary>
 /// <c>chargehand eval best-of-n [runs.jsonl] [--fixture] [--prices profile.json] [--out file]</c>: pass rate per dollar for
 /// best-of-N against single paid runs. Runs come from <c>runs/best-of-n.jsonl</c>; with none, or with <c>--fixture</c>, the
