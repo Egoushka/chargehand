@@ -267,6 +267,21 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
 
     private bool Mentions(string body) => _mention.IsMatch(QuotedLines().Replace(body, ""));
 
+    /// <summary>The issue's comments from allowed authors, oldest first, for a fresh start that carries no comment of its own (issue #915): a relabel, or a lost run started again with no
+    /// earlier goal to reuse. A read that fails never stops the start; it just carries nothing forward.</summary>
+    private async Task<IReadOnlyList<(string Author, string Body)>> HistoryAsync(string name, int issue, CancellationToken ct)
+    {
+        try
+        {
+            return [.. (await host.CommentsAsync(name, issue, ct)).Where(c => Allowed(c.Author)).Select(c => (c.Author, c.Body))];
+        }
+        catch (IntakeException e)
+        {
+            _warn($"intake: {name}#{issue.ToString(CultureInfo.InvariantCulture)}: the issue's earlier comments could not be read: {e.Message}");
+            return [];
+        }
+    }
+
     /// <summary>Gathers a candidate for every labelled issue this poll is not already past, ranked for the queue; <see cref="AttemptAsync"/> tries them, highest-ranked first, once every source
     /// has gathered (issue #576).</summary>
     private async Task GatherLabelCandidatesAsync(string name, AutomationRepository repository, IBatchStarter starter, List<Candidate> candidates, CancellationToken ct)
@@ -437,7 +452,7 @@ public sealed partial class GitHubIntake(AutomationGitHub settings, IIntakeHost 
             return claimed;
         var size = IntakeGoal.SizeOf(issue.Labels) ?? settings.BudgetClass;
         var taskId = TaskId(issue.Number);
-        goal ??= IntakeGoal.Issue(name, issue, comment, commentAuthor);
+        goal ??= IntakeGoal.Issue(name, issue, comment, commentAuthor, comment is null ? await HistoryAsync(name, issue.Number, ct) : null);
         return await LaunchAsync(key, name, issue.Number, source, new DrivenTask(taskId, Goal: goal, Size: size), run => new IntakeTask(name, issue.Number, run, taskId, _time.GetUtcNow(), size, Trigger: key, Scope: scope.Count == 0 ? null : scope,
             Harvested: harvested),
             starter, run => $"chargehand started run `{run}` (task `{taskId}`). It works on its own branch and opens a draft pull request when it is done, or asks here if it needs an answer.", null, null, ct);

@@ -50,6 +50,10 @@ public sealed class GitHubIntakeHost(HttpClient http, IInstallationTokens tokens
     public async Task<IReadOnlyList<string>> CommentBodiesAsync(string repository, int number, CancellationToken ct) =>
         [.. (await PagesAsync(repository, $"{RepoPath(repository)}/issues/{number.ToString(CultureInfo.InvariantCulture)}/comments", "the conversation", ct)).Select(c => Text(c, "body") ?? "")];
 
+    public async Task<IReadOnlyList<IntakeComment>> CommentsAsync(string repository, int number, CancellationToken ct) =>
+        [.. (await PagesAsync(repository, $"{RepoPath(repository)}/issues/{number.ToString(CultureInfo.InvariantCulture)}/comments", "the conversation", ct))
+            .Select(c => Parse(() => new IntakeComment(Long(c, "id"), number, Login(c, "user"), Text(c, "body") ?? "", Time(c, "updated_at"))))];
+
     public async Task<IReadOnlyList<string>> CommentBodiesByAsync(string repository, int number, string login, CancellationToken ct) =>
         [.. (await PagesAsync(repository, $"{RepoPath(repository)}/issues/{number.ToString(CultureInfo.InvariantCulture)}/comments", "the conversation", ct))
             .Where(c => string.Equals(Login(c, "user"), login, StringComparison.OrdinalIgnoreCase)).Select(c => Text(c, "body") ?? "")];

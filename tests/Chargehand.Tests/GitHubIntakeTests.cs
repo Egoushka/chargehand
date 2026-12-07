@@ -391,6 +391,54 @@ public class GitHubIntakeTests
     }
 
     [Fact]
+    public async Task A_relabelled_issue_with_a_question_and_an_allowed_authors_answer_starts_a_goal_that_contains_the_answer()
+    {
+        using var rig = new IntakeRig();
+        rig.Labeled(7, "alice", 41);
+        await rig.Poll();
+        rig.Log.Asked("task-run", "What format should logs use?");
+        rig.Log.End("run-1", new TaskOutcome("issue-7", TaskState.NeedsInput, "task-run", "the session asked"));
+        await rig.Poll();
+        Assert.Contains("needs an answer", rig.GitHub.Posted.Last().Body);
+
+        // The allowed author's answer continues the asked task normally; it is that continuation which is then lost.
+        rig.Comment(7, "alice", "Use JSON for the structured logs.");
+        await rig.Poll();
+        Assert.Equal(2, rig.Starter.Started.Count);
+        rig.Comment(7, "mallory", "I don't think this issue matters.");
+        await rig.Poll();
+        Assert.Equal(2, rig.Starter.Started.Count);
+
+        // A continuation's trigger is cleared (ADR 0051), so a continuation that is lost does not requeue itself: only a relabel starts it again.
+        rig.Log.Forget("run-2");
+        rig.Time.Advance(GitHubIntake.LostAfter + TimeSpan.FromMinutes(1));
+        await rig.Poll();
+        Assert.Single(rig.GitHub.Posted, p => p.Issue == 7 && p.Body.Contains("lost run `run-2`", StringComparison.Ordinal) && p.Body.Contains("to start the task again", StringComparison.Ordinal));
+        Assert.Equal(IntakePhase.Done, rig.State.Tasks.Last().Phase);
+
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        rig.Labeled(7, "alice", 99);
+        await rig.Poll();
+
+        Assert.Equal(3, rig.Starter.Started.Count);
+        var goal = rig.Starter.Started[2].Driven!.Tasks.Single().Goal!;
+        Assert.Contains("Use JSON for the structured logs.", goal);
+        Assert.DoesNotContain("I don't think this issue matters.", goal);
+    }
+
+    [Fact]
+    public async Task A_fresh_start_whose_history_cannot_be_read_still_starts_with_no_history_in_the_goal()
+    {
+        using var rig = new IntakeRig();
+        rig.GitHub.CommentsReadFailFor = true;
+        rig.Labeled(7, "alice", 41);
+        await rig.Poll();
+
+        Assert.Single(rig.Starter.Started);
+        Assert.Contains(rig.Warnings, w => w.Contains("earlier comments could not be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Triggers_over_the_concurrency_cap_wait_with_one_comment_and_start_when_a_slot_frees()
     {
         using var rig = new IntakeRig(Settings(concurrent: 1));
