@@ -174,6 +174,24 @@ planning run's tokens. Kill rule: token ratio above 2 in any goal, or a merge co
 Estimated size: step 1 S (prompt plus applier prototype), step 2 S (runs, notes). Build after a pass: request fields and
 schema, `FanoutApplier` with tests, handover mode `branch`, join goal text, `plan` artifact members (M to L).
 
+## Spike results
+
+### Step 1, 2026-12-07: pass
+
+10 L-sized goals on this repository (export command, per-task timeout, retry policy, metrics endpoint, paged events,
+doctor checks, second runtime adapter, spend by module, notifications, dry-run), each planned read-only with the
+`FanoutPlanPrompt` text, `max_parts` 4, by a Sonnet read-only subagent on the subscription (the free models answered
+"Model is unavailable" on all 10 tries, and a nested `claude -p` was not logged in). The overlap rule was applied by hand
+to the declared `paths`, not by running `FanoutApplier` against the base-commit file list.
+
+- Goals yielding at least 2 non-overlapping parts: 10 of 10 (stop rule: fewer than 5). Parts proposed: 2, 2, 3, 4, 3, 3, 3,
+  3, 4, 3 (30 in all). Path overlaps among proposed parts: 0.
+- Seen in the answers: parts that read a field or signature another part adds (g2, g3, g5, g7, g8, g9, g10). The planner
+  named each in `note`; the path rule cannot see it. Step 2 measures whether the join absorbs it.
+- Not measured: tokens and time (subagent runs, not driven batches).
+
+Step 2 (6 batches, whole versus parts plus join) has not run. The build list under "Spike" waits on its success metric.
+
 ## Not decided here
 
 - Run-time fan-out (level 2) and its tool, depth and journal event.
