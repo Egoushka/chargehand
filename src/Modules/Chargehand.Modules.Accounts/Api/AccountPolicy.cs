@@ -49,6 +49,19 @@ public static class AccountPolicy
             ? new("host_not_allowed", $"account '{account.Name}' may not reach {host}; its allowed_hosts are {string.Join(", ", hosts)}", AccountRefusal.Forbidden)
             : null;
 
+    private static AccountRefusal? RepositoryRefusal(AccountSettings account, RunRequest request)
+    {
+        if (account.Repositories is not { Count: > 0 } roots)
+            return null;
+        if (request.Context.Repository is not { } repository)
+            return new("repository_not_allowed", $"account '{account.Name}' must name a repository in context.repository", AccountRefusal.Forbidden);
+        if (!roots.Any(r => Within(r, repository.Path)))
+            return new("repository_not_allowed", $"account '{account.Name}' may not use the repository {repository.Path}", AccountRefusal.Forbidden);
+        return account.Model is { ThirdParty: true } && AccountSettings.HasWorkSegment(RealPath(repository.Path))
+            ? new("repository_not_allowed", $"account '{account.Name}' uses a third-party model, which never sees a work directory: {repository.Path}", AccountRefusal.Forbidden)
+            : null;
+    }
+
     public static AccountRefusal? Refusal(AccountSettings account, RunRequest request, int unfinished, ActorSpend day, ActorSpend month, DateTimeOffset now,
         decimal reservedUsd = 0, SubscriptionStanding? subscription = null)
     {
@@ -56,15 +69,8 @@ public static class AccountPolicy
             return new("model_credential_missing", noCredential, AccountRefusal.Forbidden);
         if (request.Driven is not null && !account.Driven)
             return new("driven_not_allowed", $"account '{account.Name}' may not start a batch (a driven block)", AccountRefusal.Forbidden);
-        if (account.Repositories is { Count: > 0 } roots)
-        {
-            if (request.Context.Repository is not { } repository)
-                return new("repository_not_allowed", $"account '{account.Name}' must name a repository in context.repository", AccountRefusal.Forbidden);
-            if (!roots.Any(r => Within(r, repository.Path)))
-                return new("repository_not_allowed", $"account '{account.Name}' may not use the repository {repository.Path}", AccountRefusal.Forbidden);
-            if (account.Model is { ThirdParty: true } && AccountSettings.HasWorkSegment(RealPath(repository.Path)))
-                return new("repository_not_allowed", $"account '{account.Name}' uses a third-party model, which never sees a work directory: {repository.Path}", AccountRefusal.Forbidden);
-        }
+        if (RepositoryRefusal(account, request) is { } repositoryRefusal)
+            return repositoryRefusal;
         if (HostRefusal(account, request) is { } hostRefusal)
             return hostRefusal;
         if (account.MaxConcurrentRuns is { } most && unfinished >= most)
