@@ -1,7 +1,8 @@
 # The factory cockpit: the console as the place the owner runs the agent factory from
 
-- Status: proposed 2026-11-10, for the maintainer's review. Nothing here changes code; every increment below is its own
-  pull request. Builds on ADR 0056 (the console), ADR 0085 (every inbox card is a decision), the
+- Status: all nine increments built (checked against origin/main 2026-12-07): 1 quality card #831, 2 cockpit board #823,
+  3 windows and pools #849 #844, 4 merge from the card #845, 5 autonomy #833, 6 conversations #828, 7 open threads #834,
+  8 launch many #829, 9 compare #832. Proposed 2026-11-10; every increment below was its own pull request. Builds on ADR 0056 (the console), ADR 0085 (every inbox card is a decision), the
   [client spec](2026-10-02-a-client-of-your-own-design.md), [threads and resume cards](2026-11-08-threads-and-resume-cards.md)
   and ROADMAP stage 6. Issue #568 asked for the scope before building; this is that scope, re-read against what shipped.
 - Date: 2026-11-10
