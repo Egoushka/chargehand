@@ -38,6 +38,8 @@ internal static class InboxCatalog
         ["runtime_ambiguous"] = new("was refused before it started", "more than one agent CLI is installed and the profile names none", false),
         ["provider_unavailable"] = new("stopped because the model provider was down", "the model provider answered 502, 503 or 504", true),
         ["rate_limited"] = new("stopped on a rate limit", "the model provider limited requests", true),
+        ["host_not_allowed"] = new("was refused", "the request's repository is on a host outside the account's allowed_hosts", false),
+        ["effect_not_allowed"] = new("was refused", "the request declared an effect only a person may cause: money, messages to others, a delete without a backup or a force-push to a default branch", false),
         ["repository_not_allowed"] = new("was refused", "the repository is outside the profile's repository_roots", false),
         ["checkout_invalid"] = new("could not check out its repository", "the path is not a git checkout, the commit is not in it, or the clone failed", true),
         ["checkout_has_secrets"] = new("was refused", "the checkout holds files that look like secrets, so the preset will not read it", false),
@@ -101,6 +103,7 @@ internal static class InboxCatalog
     {
         Lane = HandledLane,
         ResolvedBy = reason,
+        NextAction = "undo",
         Options = [new("undo", "Undo", "Puts it back in the inbox; a rule does not resolve it again.", Call: new InboxCall("POST", "/v1/inbox/restore", new { ids = new[] { item.Id } }))],
     };
 

@@ -28,4 +28,7 @@ public sealed record RunSummary(
 
     /// <summary>How much of the subscription's usage windows the run had used, as the provider last reported it while the run ran (ADR 0098); null when the run did not use a subscription or none was reported.</summary>
     public SubscriptionUsage? SubscriptionUsage { get; init; }
+
+    /// <summary>Who asked for the run, from the request's <c>origin</c>; null when the request named none.</summary>
+    public RequestOrigin? Origin { get; init; }
 }

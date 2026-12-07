@@ -919,7 +919,8 @@
               },
               "allow_server_credential": { "type": "boolean", "default": false, "description": "An account with no model block may spend the server's model credential. Default false: its runs are refused with model_credential_missing. The owner always uses the server's." },
               "pause_on_forecast": { "type": "boolean", "default": false, "description": "Hold the automated starts charged to this account (automation.account) while its month forecast passes max_usd_per_month (ADR 0076). Needs max_usd_per_month. A person's own run is never held by it." },
-              "public_clone": { "type": "boolean", "default": false, "description": "The account may send context.repository.path as gh:owner/name for a public repository outside repositories and repository_roots: the profile's peer_clone resolves it to a shallow, size-checked clone, deleted when the run ends. Needs peer_clone in the profile." }
+              "public_clone": { "type": "boolean", "default": false, "description": "The account may send context.repository.path as gh:owner/name for a public repository outside repositories and repository_roots: the profile's peer_clone resolves it to a shallow, size-checked clone, deleted when the run ends. Needs peer_clone in the profile." },
+              "allowed_hosts": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" }, "description": "Hosts the account's runs may reach through context.repository.path (gh:owner/name is github.com; a URL names its own host). Another host is refused with host_not_allowed. Absent: any." }
             },
             "dependentRequired": { "pause_on_forecast": ["max_usd_per_month"] }
           }

@@ -85,7 +85,7 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
             start.Started, start.ParentRunId, null, run?.Finished, run?.Result.Usage.Usd, ArtifactField(run?.Result, "branch", "branch"), ArtifactField(run?.Result, "pull-request", "url"),
             run?.Result.Error?.Code, start.Actor, start.Request.Driven is null ? "single" : "batch", start.Request.Context.Repository?.Path,
             run is null ? null : run.Result.Usage.Input + run.Result.Usage.Output, start.Request.Context.Repository?.Commit)
-        { Name = RunNames.Of(start.RunId) }, run);
+        { Name = RunNames.Of(start.RunId), Origin = start.Request.Origin }, run);
 
     /// <summary>The row with who paid for the run and how much of the subscription's windows it had used (ADR 0082, 0098): only a finished run's record holds them.</summary>
     private static RunSummary Paid(RunSummary row, RunRecord? run) => row with { Credential = run?.Credential, SubscriptionUsage = run?.SubscriptionUsage };

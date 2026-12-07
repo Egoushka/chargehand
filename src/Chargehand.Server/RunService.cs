@@ -96,6 +96,8 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     /// has left, or refused: a run underway can still overshoot a cap by its own budget.</summary>
     public async Task<(RunRequest Request, AccountRefusal? Refusal)> AdmitAsync(Principal? who, RunRequest request, CancellationToken ct)
     {
+        if (EffectGate.Refusal(request) is { } effectRefusal)
+            return (request, effectRefusal);
         var (routed, poolRefusal, pooled) = await PoolStepAsync(request, ct);
         if (poolRefusal is not null)
             return (request, poolRefusal);

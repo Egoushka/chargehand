@@ -7,7 +7,23 @@ public sealed record RunRequest(
     RequestContext Context,
     IReadOnlyList<CallerInput>? Inputs = null,
     IReadOnlyList<PromptBlock>? CallerBlocks = null,
-    RequestDriven? Driven = null);
+    RequestDriven? Driven = null,
+    RequestOrigin? Origin = null);
+
+/// <summary>Who is asking and what the run would do, for a caller that decides what to run and leaves the doing to chargehand (kiwi). Runs, run summaries and inbox items carry it so a client can say who asked.</summary>
+/// <param name="Caller">The calling system's name, like <c>kiwi</c>.</param>
+/// <param name="ProposalId">The caller's own id of the proposal this run carries out; the outcome ledger and <c>GET /v1/next</c> echo it.</param>
+/// <param name="Effects">What the run would do beyond its repository. The human-only kinds (<see cref="RequestEffects.HumanOnly"/>) are refused at admission.</param>
+/// <param name="Repos">The repositories the run touches, as the caller names them.</param>
+public sealed record RequestOrigin(string Caller, string? ProposalId = null, IReadOnlyList<string>? Effects = null, IReadOnlyList<string>? Repos = null);
+
+/// <summary>The closed list of effects only a person may cause: the server refuses a request that declares one (the check is in admission, not in a prompt).</summary>
+public static class RequestEffects
+{
+    public const string Money = "money", MessageToOthers = "message_to_others", DeleteWithoutBackup = "delete_without_backup", ForcePushDefaultBranch = "force_push_default_branch";
+
+    public static readonly IReadOnlyList<string> HumanOnly = [Money, MessageToOthers, DeleteWithoutBackup, ForcePushDefaultBranch];
+}
 
 /// <param name="Enhance"><c>false</c>: the run skips the prompt enhancer, with no <c>enhance</c> call and no <c>feedback</c> report, so a replay cannot train the enhancer on itself (ADR 0070); null or <c>true</c>: as before.</param>
 /// <param name="ParentRequestId">The enhancer's request id of the prompt whose run wrote this request's text; sent to the enhancer as <c>context.parent_request_id</c> (ADR 0070).</param>
