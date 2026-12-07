@@ -14,7 +14,7 @@ RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
     && dotnet publish src/Chargehand.Cli -c Release -r "$rid" --self-contained -o /out
 
 # npm only fetches the binary for this platform; Node stays in this stage, so a repository's own Node pin is the only node on PATH.
-FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS claude
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS claude
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).
