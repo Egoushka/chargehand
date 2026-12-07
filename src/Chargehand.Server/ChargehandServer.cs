@@ -301,7 +301,7 @@ public static partial class ChargehandServer
                 request = admitted.Request;
             }
             if (runs.Start(request, parent, parent, who?.Name) is not { } run)
-                return Json(new { errors = new[] { $"{RunService.MaxUnfinished} runs are unfinished; retry later" } }, StatusCodes.Status429TooManyRequests);
+                return Json(new { errors = new[] { RunService.NoRoom } }, StatusCodes.Status429TooManyRequests);
             ctx.Response.Headers.Location = $"/v1/runs/{run.Id}";
             await Task.WhenAny(run.Done, Task.Delay(Wait(ctx.Request.Headers["Prefer"]), ctx.RequestAborted));
             return Reply(run);

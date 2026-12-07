@@ -169,11 +169,11 @@ public class McpTests
     }
 
     [Fact]
-    public async Task A_session_call_is_accepted_when_the_unfinished_cap_is_full_of_top_level_runs()
+    public async Task A_session_call_is_accepted_while_many_top_level_runs_are_unfinished()
     {
         var runtime = new ScriptedRuntime(Runs.WorkerReply) { Hold = new() };
         await using var s = await TestServer.StartAsync(runtime);
-        for (var i = 0; i < RunService.MaxUnfinished; i++)
+        for (var i = 0; i < 12; i++)
             Assert.Equal(System.Net.HttpStatusCode.Accepted, (await s.PostAsync(Runs.DraftRequest(), waitSeconds: 0)).StatusCode);
         var repo = Runs.GitRepo(s.WorkerRoot);
         var token = s.Tokens.Issue(new RunTokenClaims("run-parent", repo.Path, repo.Commit, null, null, DateTimeOffset.UtcNow.AddHours(1)), DateTimeOffset.UtcNow);

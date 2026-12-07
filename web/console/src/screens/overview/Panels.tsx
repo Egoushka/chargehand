@@ -286,7 +286,7 @@ export function SystemPanel({ overview, owner }: { overview: OverviewBody; owner
     },
     {
       name: 'Runs',
-      value: `${server.runs_running} running, ${server.runs_queued} queued · limit ${server.max_unfinished}`,
+      value: `${server.runs_running} running, ${server.runs_queued} queued${server.max_unfinished === null ? '' : ` · room for ${server.max_unfinished}`}`,
     },
   ];
   if (owner && runner)

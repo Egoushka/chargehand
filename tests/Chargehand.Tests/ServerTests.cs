@@ -233,16 +233,6 @@ public class ServerTests
         Assert.Equal("running", states["run-now"]);
     }
 
-    [Fact]
-    public async Task More_unfinished_runs_than_the_bound_are_refused()
-    {
-        var runtime = new ScriptedRuntime(Runs.DraftReply) { Hold = new() };
-        await using var s = await TestServer.StartAsync(runtime);
-        for (var i = 0; i < RunService.MaxUnfinished; i++)
-            Assert.Equal(HttpStatusCode.Accepted, (await s.PostAsync(Runs.DraftRequest(), waitSeconds: 0)).StatusCode);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await s.PostAsync(Runs.DraftRequest(), waitSeconds: 0)).StatusCode);
-    }
-
     [Theory]
     [InlineData(null, 10)]
     [InlineData("wait=3", 3)]

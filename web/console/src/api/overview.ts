@@ -10,7 +10,7 @@ export interface OverviewServer {
   runs_held: number;
   runs_queued: number;
   runs_running: number;
-  max_unfinished: number;
+  max_unfinished: number | null;
   max_concurrent_runs?: number | null;
 }
 

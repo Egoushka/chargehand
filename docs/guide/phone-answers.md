@@ -99,6 +99,6 @@ Every answer is JSON `{ "ok": bool, "message": "…" }`. The approvals server sh
 | `409` | Nothing to do: the same `decision` id was acted on already, or the item left the inbox before the answer came (answered on the console). The approvals server reads `409` as already handled. |
 | `400` | Not a decision, an id of another source, or an action that does not fit the kind. |
 | `401` | The signature does not match, or `at` is too far off. |
-| `403`, `429`, `503` | The account's caps refused the run, too many runs are unfinished, the server is halted, or it cannot read its key. Retry from the phone later. |
+| `403`, `429`, `503` | The account's caps refused the run, the server has no memory room for more unfinished runs (`src/Shared/Chargehand.Kernel/RoomBound.cs`), the server is halted, or it cannot read its key. Retry from the phone later. |
 
 The route is open without a key only when `approvals` is set; otherwise it answers like any other route.
