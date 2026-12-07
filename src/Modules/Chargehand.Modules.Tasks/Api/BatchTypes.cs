@@ -15,7 +15,7 @@ public enum TaskState { Completed, Failed, NeedsInput, NotStarted, Cancelled }
 /// <param name="Replan">The task stalled on a reason that would continue it (ADR 0044) but made no commits, so continuing never had a branch to continue from (issue #432): the batch asks the
 /// planner to split it into a chain of smaller tasks instead of ending it failed.</param>
 public sealed record TaskOutcome(string Id, TaskState State, string? RunId = null, string? Detail = null, ErrorCode? Error = null, decimal Usd = 0, long Tokens = 0,
-    string? Branch = null, string? PrUrl = null, DateTimeOffset? RetryAfter = null, string? Runner = null, bool Replace = false, bool Replan = false, bool Budget = false);
+    string? Branch = null, string? PrUrl = null, DateTimeOffset? RetryAfter = null, string? Runner = null, bool Replace = false, bool Replan = false, bool Budget = false, KeptWork? Kept = null);
 
 /// <summary>The most one task may use. Tokens bind in both credential modes; <c>MaxUsd</c> is null where the credential is not priced.</summary>
 public sealed record TaskLimits(long MaxTokens, decimal? MaxUsd);
@@ -38,7 +38,8 @@ public sealed record TaskLimits(long MaxTokens, decimal? MaxUsd);
 /// <param name="BlindFor">Set on the blind sibling: the id of the task it writes tests for. It hands over a bundle of tests only, no pull request.</param>
 public sealed record ResolvedTask(string Id, string? Ref, string Goal, int? MaxTurns = null, int? MaxMinutes = null, string? Size = null, decimal? BudgetUsd = null, ContinuedFrom? From = null,
     IReadOnlyList<string>? DependsOn = null, IReadOnlyList<UpstreamWork>? Upstream = null, string? SplitFrom = null, string? SizeFrom = null, string? Runner = null, string? Title = null,
-    IReadOnlyList<AcceptanceCheck>? Acceptance = null, bool BlindTests = false, string? BlindFor = null, string? ImplementerNote = null, string? Preset = null)
+    IReadOnlyList<AcceptanceCheck>? Acceptance = null, bool BlindTests = false, string? BlindFor = null, string? ImplementerNote = null, string? Preset = null,
+    bool BestOfN = false, string? AttemptModel = null, bool VerifyOnly = false)
 {
     /// <summary>What the session is asked: the goal and, for the implementer only, its note. The pull request, the log and the blind sibling see <see cref="Goal"/> alone.</summary>
     public string WorkGoal => ImplementerNote is { Length: > 0 } note ? $"{Goal}\n\n{note}" : Goal;

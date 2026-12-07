@@ -126,7 +126,7 @@ public static class TaskResultBuilder
     /// <summary>A finished session's result as its handover left it: completed only when the branch is pushed with its pull request.</summary>
     private static ResultContract Handed(ResultContract contract, HandoverOutcome handover) => handover.Status switch
     {
-        HandoverStatus.Pushed => contract,
+        HandoverStatus.Pushed or HandoverStatus.Verified => contract,
         HandoverStatus.PrFailed => Reject(contract, ErrorCode.PrFailed, $"the pull request could not be opened ({handover.Reason}); the branch {handover.Branch} is pushed",
             "The branch is pushed. Open the pull request by hand, or check the token's permission to open pull requests."),
         _ => Reject(contract, handover.Error ?? ErrorCode.SessionFailed, handover.Reason, NotPushedAction(handover.Error)),
