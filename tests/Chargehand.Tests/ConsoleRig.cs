@@ -13,6 +13,8 @@ using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.Pool.Api;
 using Chargehand.Server;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Chargehand.Tests;
 
@@ -92,6 +94,12 @@ internal sealed class ConsoleRig : IAsyncDisposable
                     InboxDismissalsPath = Path.Combine(dir, "inbox", "dismissed.json"),
                 };
             });
+        // The server's own pool governor (ADR 0099) adopts and releases lost workers as soon as it starts, in the
+        // background; a test that seeds the pool itself (SeedPool, below) is the only claimant it should ever see,
+        // so the governor is stopped here, before any test code runs, rather than left racing the test for the
+        // same pool.db.
+        foreach (var poolService in server.Services.GetServices<IHostedService>().OfType<PoolService>())
+            await poolService.StopAsync(CancellationToken.None);
         return new ConsoleRig(server, learning!, batches, intake, driven!, built!, root, records!) { Clock = clock };
     }
 
