@@ -1,5 +1,5 @@
-using Chargehand.Contracts;
 using System.Diagnostics;
+using Chargehand.Contracts;
 
 namespace Chargehand.Kernel;
 
