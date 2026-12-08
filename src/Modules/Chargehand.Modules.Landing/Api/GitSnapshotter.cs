@@ -9,7 +9,12 @@ public sealed record Snapshot(string Commit, string Ref);
 /// temporary index (<c>GIT_INDEX_FILE</c>), <c>git add -A</c> (which honours <c>.gitignore</c>), <c>write-tree</c>, <c>commit-tree</c>,
 /// then a ref <c>refs/snapshots/&lt;run&gt;/&lt;seq&gt;</c> so the work exists somewhere other than the worktree.</summary>
 /// <param name="identity">Extra environment for the commit (author and committer), on top of the caller's; none uses git's own config.</param>
-public sealed class GitSnapshotter(IReadOnlyDictionary<string, string>? identity = null)
+public interface ISnapshotter
+{
+    Task<Snapshot> SnapshotAsync(string worktree, string baseCommit, string run, int seq, CancellationToken ct);
+}
+
+public sealed class GitSnapshotter(IReadOnlyDictionary<string, string>? identity = null) : ISnapshotter
 {
     public async Task<Snapshot> SnapshotAsync(string worktree, string baseCommit, string run, int seq, CancellationToken ct)
     {
