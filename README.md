@@ -21,7 +21,7 @@ checks each citation exists before the claim leaves, and moves what it could not
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/demo-dark.svg">
-  <img alt="Terminal recording: chargehand run, then verify: one real run from docs/demo.md" src=".github/readme/demo-light.svg" width="100%">
+  <img alt="Terminal recording: chargehand run, then verify: one real run from docs/demo.md" src=".github/readme/demo-light.svg">
 </picture>
 
 <sub>One real run, quoted from <a href="docs/demo.md">docs/demo.md</a>: 8 claims kept, 4 moved to open questions, the result signed and checked offline.</sub>
@@ -45,7 +45,7 @@ Questions run an agent, so this part needs [Claude Code](https://docs.anthropic.
 [newest version on NuGet](https://www.nuget.org/packages/Chargehand) (it changes before 1.0):
 
 ```text
-claude mcp add chargehand -- dnx Chargehand@0.19.41 --yes -- mcp
+claude mcp add chargehand -e CHARGEHAND_RUNTIME=claude_code -- dnx Chargehand@0.19.41 --yes -- mcp
 ```
 
 Then, in a Claude Code session inside the repository you want to ask about, say: *use chargehand to find where

@@ -1,0 +1,70 @@
+name: Bug
+description: chargehand did something different from the docs, or broke
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying it. Scrub hostnames, keys, paths and session ids from anything you paste: this repository is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command or the prompt you gave your agent, and what came back.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: chargehand version
+      description: "The `Chargehand@<version>` in your MCP config, or `git describe --tags` in a clone."
+      placeholder: "0.19.41"
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where you ran it
+      options:
+        - Claude Code (MCP)
+        - Claude Code plugin (/chargehand:change)
+        - Codex
+        - Cursor
+        - VS Code
+        - Gemini CLI
+        - Another MCP client
+        - CLI (chargehand run)
+        - HTTP server (chargehand serve)
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      description: "Which agent did the work (`CHARGEHAND_RUNTIME`, or the profile's `runtime`)."
+      options:
+        - claude_code
+        - opencode
+        - not sure
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and .NET SDK
+      description: "`dotnet --version` and your OS."
+      placeholder: "macOS 15, 10.0.100"
+  - type: textarea
+    id: run
+    attributes:
+      label: The run record
+      description: |
+        If a run started, its id is the result's `task_id` (`run-<date>-<time>-<hex>`). Paste the output of
+        `dnx Chargehand@<version> --yes -- show <run-id>` (scrubbed).
+      render: text

@@ -3,6 +3,16 @@ name = "chargehand"
 promise = "Ask a question about your code from your coding agent and get back claims that each cite a file and lines at a pinned commit, checked before you see them."
 kind = "tool"
 tags = ["C# / .NET 10", "MCP server", "CLI", "HTTP API"]
+# Lines of the same real run (docs/demo.md), cut to the outcome; the demo card below quotes it in full.
+specimen = [
+  "$ chargehand run < request.json > result.json",
+  "claims kept: 8",
+  "moved to open_questions: 4",
+  "",
+  "$ chargehand verify result.json --public-key key.pub.pem",
+  "valid: signed with key 5f6e94ebbb090fc0",
+  "exit 0",
+]
 
 [demo]
 title = "chargehand run, then verify: one real run from docs/demo.md"
