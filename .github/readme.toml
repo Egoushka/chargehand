@@ -1,0 +1,14 @@
+# README system (Egoushka/ci readme-kit): the banner, the promise line and the demo are drawn from this file.
+name = "chargehand"
+promise = "Ask a question about your code from your coding agent and get back claims that each cite a file and lines at a pinned commit, checked before you see them."
+kind = "tool"
+tags = ["C# / .NET 10", "MCP server", "CLI", "HTTP API"]
+
+[demo]
+title = "chargehand run, then verify: one real run from docs/demo.md"
+transcript = "docs/demo.md"
+show = "46-58"
+cols = 84
+
+[quickstart]
+image = "mcr.microsoft.com/dotnet/sdk:10.0"
