@@ -1,7 +1,7 @@
 ---
 title: "Driven writing sessions"
 description: "A list of tasks becomes parallel headless Claude Code sessions in containers, each ending in a draft pull request: isolation, results and what is not wired yet."
-order: 10
+order: 14
 section: "Guides"
 ---
 

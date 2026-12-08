@@ -1,7 +1,7 @@
 ---
 title: "Benchmark on real repositories"
-description: "chargehand bench runs a fixed set of tasks on pinned public repositories through driven batches and reports pass rate, honest stops, spend and the governor's false stops."
-order: 15
+description: "chargehand bench runs fixed tasks on pinned public repositories through driven batches and reports pass rate, honest stops, spend and false stops."
+order: 22
 section: "Guides"
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "The change command"
 description: "/chargehand:change takes one goal to a reviewed change on a local branch: installing the plugin, the steps it runs, and what --budget bounds."
-order: 5
+order: 7
 section: "Guides"
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Several runners"
-description: "Run driven sessions on more than one machine: the runners list, how the server picks one for a task, how a remote runner gets the repository, images by platform, and a Mac as a runner."
-order: 11
+description: "Run driven sessions on more than one machine: the runners list, how the server picks one, how a remote runner gets the repository, and a Mac runner."
+order: 16
 section: "Guides"
 ---
 

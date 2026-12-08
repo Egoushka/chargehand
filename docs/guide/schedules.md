@@ -1,7 +1,7 @@
 ---
 title: "Scheduled work"
-description: "Recurring work on a clock within a monthly cap: dependency upgrades, doc drift, flaky tests from CI history, security alerts as tasks and a morning report, with results posted to a notification URL."
-order: 15
+description: "Recurring work on a clock within a monthly cap: dependency upgrades, doc drift, flaky tests, security alerts and a morning report, posted to a notification URL."
+order: 23
 section: "Guides"
 ---
 

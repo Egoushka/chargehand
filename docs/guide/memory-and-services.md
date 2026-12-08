@@ -1,7 +1,7 @@
 ---
 title: "Memory and services"
 description: "Recall from any MCP memory server and give a preset's workers read-only MCP tools: mcp_servers, the memory mapping, retain, services and the check command."
-order: 6
+order: 9
 section: "Guides"
 ---
 

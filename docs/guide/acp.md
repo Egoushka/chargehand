@@ -1,7 +1,7 @@
 ---
 title: "ACP agents as research workers"
-description: "Run Codex, Gemini CLI and other agent client protocol agents as read-only research workers or as conversations a person steers: the pinned list, the key, the read-only guards, approvals and the usage rule."
-order: 17
+description: "Run Codex, Gemini CLI and other ACP agents as read-only research workers or as conversations you steer: the pinned list, the key, guards and approvals."
+order: 25
 section: "Guides"
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Connect your editor or agent"
-description: "Per-client MCP configuration for chargehand: Claude Code, Claude Desktop, Cursor, VS Code, Visual Studio, JetBrains AI Assistant, Junie, Codex, Gemini CLI, Warp, Zed and Android Studio, why ChatGPT cannot connect yet, and which snippets were run."
-order: 4
+description: "MCP setup for chargehand in Claude Code, Claude Desktop, Cursor, VS Code, JetBrains, Codex, Gemini CLI, Zed and more; why ChatGPT cannot connect yet."
+order: 5
 section: "Guides"
 ---
 

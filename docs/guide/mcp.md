@@ -1,7 +1,7 @@
 ---
 title: "Use it from an MCP client"
-description: "The orchestrate, result and repositories tools over stdio or Streamable HTTP: setup from a checkout, tasks, intake's questions, and the run id before a client timeout."
-order: 3
+description: "The orchestrate, result and repositories tools over stdio or Streamable HTTP: setup from a checkout, tasks, intake's questions, and the run id."
+order: 4
 section: "Guides"
 ---
 
