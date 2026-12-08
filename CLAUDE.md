@@ -49,7 +49,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Schemas: `schemas/<name>/v<major>/`; `$id` carries the major.
 - One version source: `Directory.Build.props`. Contract package versions by schema major.
 - Commits: Conventional Commits.
-- Faster local builds: `CHARGEHAND_FAST_BUILD=1` skips the analyzers and code-style enforcement (about 58% less CPU on a cold build, measured 2026-12-08, issue #1200). It is ignored when `CI=true` or `GITHUB_ACTIONS=true`, and `scripts/check.sh` unsets it; `FastBuildSwitchTests` fails if a workflow turns it on.
+- Faster local builds: a gitignored `Directory.Build.local.props` next to `Directory.Build.props` is imported for local builds only (never when `CI=true`, `GITHUB_ACTIONS=true`, or under `scripts/check.sh`). Turning the analyzers off there cut a cold build to 18.5 s of CPU from 44 s (2026-12-08, issue #1200). `FastBuildSwitchTests` guards the import.
 
 ## Working rules
 

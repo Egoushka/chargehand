@@ -13,11 +13,9 @@
     <!-- FSL-1.1-ALv2 has no SPDX expression accepted by NuGet: ship the text. Releases up to v0.19.19 are Apache-2.0. -->
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
   </PropertyGroup>
-  <!-- Local edit-build-test loops only: CHARGEHAND_FAST_BUILD=1 skips the analyzers (about 58% less build CPU on a cold build, 2026-12-08). CI, scripts/check.sh and any CI=true run ignore it and keep the full set. -->
-  <PropertyGroup Condition="'$(CHARGEHAND_FAST_BUILD)' == '1' And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true'">
-    <RunAnalyzers>false</RunAnalyzers>
-    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
-  </PropertyGroup>
+  <!-- A personal, gitignored override for local edit-build-test loops (see CLAUDE.md). Never read in CI or by scripts/check.sh, which sets CHARGEHAND_FULL_CHECK. -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.local.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.local.props') And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'"/>
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false"/>
   </ItemGroup>

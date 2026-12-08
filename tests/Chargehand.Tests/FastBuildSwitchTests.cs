@@ -1,21 +1,21 @@
 namespace Chargehand.Tests;
 
-/// <summary>CHARGEHAND_FAST_BUILD=1 skips the analyzers for local edit-build-test loops. The checks that gate a merge must keep
-/// the full set: CI, the final check script and any CI=true run.</summary>
+/// <summary>A developer may keep a gitignored Directory.Build.local.props to speed up local builds. The checks that gate a merge must
+/// never read it: CI, the final check script and any CI=true run.</summary>
 public sealed class FastBuildSwitchTests
 {
     [Fact]
-    public void The_switch_is_ignored_when_CI_or_GitHub_Actions_is_set()
+    public void The_local_override_is_not_imported_in_CI_or_by_the_final_check()
     {
         var props = File.ReadAllText(Repo.Path("Directory.Build.props"));
-        Assert.Contains("'$(CHARGEHAND_FAST_BUILD)' == '1' And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true'", props);
+        Assert.Contains("Directory.Build.local.props", props);
+        Assert.Contains("'$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'", props);
+        Assert.Contains("export CHARGEHAND_FULL_CHECK=1", File.ReadAllText(Repo.Path("scripts", "check.sh")));
     }
 
     [Fact]
-    public void CI_and_the_final_check_never_turn_the_switch_on()
+    public void The_local_override_is_never_committed()
     {
-        foreach (var workflow in Directory.GetFiles(Repo.Path(".github", "workflows"), "*.yml"))
-            Assert.DoesNotContain("CHARGEHAND_FAST_BUILD", File.ReadAllText(workflow));
-        Assert.Contains("unset CHARGEHAND_FAST_BUILD", File.ReadAllText(Repo.Path("scripts", "check.sh")));
+        Assert.Contains("Directory.Build.local.props", File.ReadAllText(Repo.Path(".gitignore")));
     }
 }
