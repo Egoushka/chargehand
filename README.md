@@ -67,6 +67,9 @@ supports the claim is planned, not built ([roadmap](ROADMAP.md)).
 
 Ask Claude Code a question about your own repository, with no clone of chargehand.
 
+> **New here?** [Get started in 10 minutes](docs/guide/get-started.md) installs a `chargehand` command, checks your setup and asks a first question.
+> **Something broke?** Run `chargehand report` and [open an issue](https://github.com/Egoushka/chargehand/issues/new/choose) with what it writes: keys, home paths, host names and your request text are left out. [Troubleshooting](docs/guide/troubleshooting.md) lists the usual errors.
+
 Install the .NET 10 SDK, which provides `dnx`:
 
 ```bash
@@ -134,6 +137,7 @@ before a pull request opens. [ARCHITECTURE.md](ARCHITECTURE.md) maps the code.
 
 - [Overview](docs/guide/index.md): what it is, how a run works, what it leaves out, status
 - [What it does, and how we know](docs/guide/capabilities.md): each capability with its status and evidence
+- [Get started in 10 minutes](docs/guide/get-started.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [Getting help](SUPPORT.md)
 - [Quickstart](docs/guide/quickstart.md) · [Install with Docker Compose](docs/guide/install.md): from a clone, or from the release images
 - [Use it from an MCP client](docs/guide/mcp.md) · [Run the HTTP server](docs/guide/server.md) · [Web UI](docs/guide/web-ui.md)
 - [Writing a branch](docs/guide/writing.md) · [Driven writing sessions](docs/guide/driven.md) · [Several runners](docs/guide/runners.md)

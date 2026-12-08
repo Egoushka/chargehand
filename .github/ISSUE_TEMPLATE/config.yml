@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/Egoushka/chargehand/discussions/new?category=q-a
+    about: How do I..., is this expected, which setup fits. Answers there help the next person too.
+  - name: Show what you built
+    url: https://github.com/Egoushka/chargehand/discussions/new?category=show-and-tell
+    about: A repository you ran it on, a profile that works, a result you liked or did not.
+  - name: Security problem
+    url: https://github.com/Egoushka/chargehand/security/advisories/new
+    about: Report a vulnerability in private. Do not open an issue for it.
+  - name: Read the guide
+    url: https://github.com/Egoushka/chargehand/blob/main/docs/guide/get-started.md
+    about: Get started in 10 minutes, then troubleshooting.

@@ -112,6 +112,9 @@ const string Usage = """
       adopt <owner/repo> [--path <checkout>] [--image <ref>] [--write] [--canary] [--canary-preset <name>] [--url <server>] [--timeout <seconds>]
                                    runs the detected setup, build, test and lint commands in the session image on a copy of the checkout, proposes
                                    driven.services.verify (--write sets it), starts one read-only canary run with --canary, and lists what is missing
+      report [--out <file>] [--stdout] [--redact <term>]...
+                                   writes a redacted support bundle (versions, doctor, profile, last run's shape) to paste into a bug report; no secrets, home paths or request text
+      version                      prints the chargehand version (also --version)
       doctor [--profile <path>]    checks a setup, one ok/warn/fail line per check with the fix; exit 1 when a check fails
       incident <repo path> [--commit <ref>]
                                    reads an alert on stdin (Alertmanager or Grafana webhook JSON, or text) and prints a request/v1 for the incident preset; pipe it to run
@@ -273,6 +276,29 @@ if (argv is ["adopt", .. var adoptArgs])
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
     return await Chargehand.Onboarding.AdoptCli.RunAsync(adoptArgs, profilePath, new Chargehand.Onboarding.SystemAdoptHost(),
         connectArgs => Chargehand.Modules.Watch.Api.WatchCli.Connect(connectArgs, Environment.GetEnvironmentVariable, ProfileServer), Console.Out, Console.Error, stop.Token);
+}
+if (argv is ["version" or "--version" or "-v"])
+{
+    Console.WriteLine(new Chargehand.Onboarding.SystemReportHost().ToolVersion);
+    return 0;
+}
+if (argv is ["report", .. var reportArgs])
+{
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    string? reportProfileLog = null;
+    try
+    {
+        reportProfileLog = Profile.Load(profilePath).RunLog;
+    }
+    catch (ChargehandException)
+    {
+        // A profile that does not load is what the bundle reports; the run log falls back to the default place.
+    }
+    var (_, reportRunLog) = InstallPaths.Resolve(reportProfileLog, Directory.GetCurrentDirectory(), AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify));
+    return await Chargehand.Onboarding.ReportCli.RunAsync(reportArgs, profilePath, reportRunLog, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(),
+        new Chargehand.Onboarding.SystemReportHost(), Directory.GetCurrentDirectory(), TimeProvider.System.GetUtcNow(), Console.Out, Console.Error, stop.Token);
 }
 if (argv is ["doctor", .. var doctorArgs])
 {
@@ -458,6 +484,7 @@ async Task<int> Run()
     if (errors.Count > 0)
     {
         Console.Error.WriteLine($"invalid request/v1: {string.Join("; ", errors)}");
+        Console.Error.WriteLine("""the smallest valid request: {"contract_version":"request/v1","text":"your question","context":{"preset":"default","repository":{"path":"/path/to/checkout","commit":"<git rev-parse HEAD>"}}}""");
         return 2;
     }
     var request = doc.RootElement.Deserialize<RunRequest>(ContractJson.Options)!;

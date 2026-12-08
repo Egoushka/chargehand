@@ -1,0 +1,25 @@
+name: Idea or feature request
+description: Something chargehand cannot do yet, or does in a way that gets in your way
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The task, not the solution. What did you try, and where did it stop.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: Your idea, if you have one. Rough is fine.
+  - type: dropdown
+    id: use
+    attributes:
+      label: How are you using chargehand
+      options:
+        - A question about my code (CLI or MCP)
+        - Writing changes and pull requests
+        - From GitHub issues
+        - Evaluating it, not using it yet

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. The project is pre-alpha; open an issue before a large change.
+Thanks for looking. The project is pre-alpha; open an issue before a large change. Not contributing, only stuck or curious: see [SUPPORT.md](SUPPORT.md).
 
 ## Ground rules
 
