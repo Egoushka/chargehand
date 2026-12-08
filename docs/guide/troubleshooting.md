@@ -162,8 +162,8 @@ The checkout is not owned by uid 1654, the image's user. Clone it as in [install
 
 ## The report bundle
 
-<!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
 `chargehand report` writes a markdown file you paste into an issue. `--stdout` prints it instead, `--out <file>` names it, and `--redact <word>` (repeatable, or `CHARGEHAND_REPORT_REDACT=word,word`) hides a project or company name as well.
+<!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
 
 | in the bundle | left out of it |
 |---|---|
@@ -173,8 +173,8 @@ The checkout is not owned by uid 1654, the image's user. Clone it as in [install
 | the last run: run id, node kinds, models, tokens, latency, status and error code | the request text, prompts, claims and file contents |
 | paths under system directories such as `/usr` | your home directory, other absolute paths, your user name, host name, IP addresses, e-mail addresses, and the host and query of every URL |
 
-<!-- cites: tests/Chargehand.Tests/SupportBundleTests.cs -->
 A test plants a key of each shape, a home path, a private host and a private name in a profile and a run log, and fails when any of them is in the bundle. It cannot know your own names, so read the file before you post it, and add `--redact` for a name it should hide.
+<!-- cites: tests/Chargehand.Tests/SupportBundleTests.cs -->
 
 ## Report a problem
 

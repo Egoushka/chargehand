@@ -11,6 +11,7 @@ You label an issue `chargehand`; chargehand works on it in a container and opens
 
 <!-- cites: src/Chargehand.Automation/GitHubIntakeHost.cs -->
 Intake runs inside a chargehand server that can start containers, so three things come first, and none of them is the homelab, a gateway, a tracing service or a secret store of any kind.
+<!-- cites: src/Chargehand/Onboarding/DoctorCli.cs -->
 
 | you need | where |
 |---|---|
@@ -20,6 +21,7 @@ Intake runs inside a chargehand server that can start containers, so three thing
 
 <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
 When something does not happen, run `docker compose exec chargehand dotnet /app/bin/Chargehand.Cli.dll doctor` first: it names the missing secret, the runner it cannot reach and the image that is not pinned. To report it, run the same command with `report --stdout` instead of `doctor` and paste the output into a [setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml). The [troubleshooting page](troubleshooting.md#docker-compose-and-github-intake) lists the usual causes.
+<!-- cites: src/Chargehand/Onboarding/DoctorCli.cs -->
 
 ## 1. Create the GitHub App
 
