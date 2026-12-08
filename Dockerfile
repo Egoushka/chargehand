@@ -26,7 +26,7 @@ RUN dotnet publish src/Chargehand.Cli -c Release -p:SkipNativeBuild=true -o /out
 # there. Version of the engine it talks to (the VPS runs 29.6.2); copied from the official image, by digest.
 FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).
