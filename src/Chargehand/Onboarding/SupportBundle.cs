@@ -72,7 +72,14 @@ public static class SupportBundle
         text.AppendLine("```json");
         text.AppendLine(LastRun(runLogPath is null ? null : host.ReadFile(runLogPath)));
         text.AppendLine("```");
-        return BundleRedactor.Text(text.ToString(), context with { Terms = [.. hidden.OrderByDescending(h => h.Length), .. context.Terms] });
+        var body = text.ToString();
+        foreach (var value in hidden.Where(h => h.Length >= 3).OrderByDescending(h => h.Length))
+        {
+            // A secret item name also shows as the environment variable doctor suggests (acme-key -> ACME_KEY): hide both forms before any other rule runs.
+            foreach (var form in new[] { value, value.Replace('-', '_').ToUpperInvariant() })
+                body = body.Replace(form, "<hidden>", StringComparison.OrdinalIgnoreCase);
+        }
+        return BundleRedactor.Text(body, context with { Terms = [.. hidden.OrderByDescending(h => h.Length), .. context.Terms] });
     }
 
     /// <summary>The profile as JSON with every secret item name, name and namespace replaced; the field names stay so a reader sees what is configured.</summary>
