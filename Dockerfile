@@ -24,7 +24,7 @@ RUN dotnet publish src/Chargehand.Cli -c Release -p:SkipNativeBuild=true -o /out
 
 # The runner (`chargehand runner`, ADR 0039) starts containers through the docker CLI. The server never has the engine's socket, so the CLI is inert
 # there. Version of the engine it talks to (the VPS runs 29.6.2); copied from the official image, by digest.
-FROM docker:29.6.2-cli@sha256:be132a9f282288de4afaf63379dff75711fda0147c6b72a9df44e51841402144 AS dockercli
+FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
