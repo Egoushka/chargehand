@@ -231,7 +231,8 @@ public class LearningTests
     {
         using var stores = new Stores();
         var host = new FakeIntegrationHost { BehindBy = 1 };
-        host.Script = h => h.Calls.Any(c => c.StartsWith("auto-merge", StringComparison.Ordinal)) ? h.Current with { Merged = true } : h.Current;
+        // The pull request must end merged once the branch is updated: otherwise the integrator keeps polling on its real 30 s delay until its 20 minute wait runs out (CI "build" job spent 20 of its 24 minutes here).
+        host.Script = h => h.Calls.Any(c => c.StartsWith("update-branch", StringComparison.Ordinal)) ? h.Current with { Merged = true } : h.Current;
         using var rig = new DrivenRunTests.Rig(learning: stores.Store, integrator: MergeRepository(), integration: host, outcomes: (_, _) => Done(1m));
 
         await rig.Run.RunAsync(One(), BatchId, Token, default);
