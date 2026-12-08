@@ -18,7 +18,7 @@ public static partial class SessionDriver
         private int? _exitCode;
         private bool _checksFailed;
         private readonly SessionTask _task = options.Task;
-        private readonly Tally _tally = new(options.Task.Prices);
+        private readonly Tally _tally = new(options.Task.Prices, options.Task.Model);
         private readonly SessionTrace _trace = new();
         private readonly SessionActions _actions = new(options.Task.RunId, options.Secrets);
         private readonly StopCause _stoppedBy = new();
@@ -97,7 +97,7 @@ public static partial class SessionDriver
         {
             var now = DateTimeOffset.UtcNow;
             var allowed = _task.QuotaWaitMinutes is { } minutes ? TimeSpan.FromMinutes(minutes) : QuotaWait.Longest;
-            return QuotaWait.Delay(_tally.HasResult && _tally.ResultIsError, _tally.ResultText, _tally.ResultApiStatus, now, _waited, TimeSpan.FromTicks(Math.Min(allowed.Ticks, detector.Remaining(now).Ticks)));
+            return QuotaWait.Delay(_tally.HasResult && _tally.ResultIsError, _tally.ResultText, _tally.ResultApiStatus, now, _waited, TimeSpan.FromTicks(Math.Min(allowed.Ticks, detector.Remaining(now).Ticks)), options.Command.Agent);
         }
 
         /// <summary>The check gate: while the session finished on its own, run the repository's checks and the task's criteria, and look for a CI-configuration edit
@@ -205,7 +205,7 @@ public static partial class SessionDriver
                 catch (JsonException) { continue; }
                 var now = DateTimeOffset.UtcNow;
                 detector.OnEvent(e, now);
-                _tally.Add(e);
+                options.Command.Agent.Fold(e, _tally);
                 _trace.OnEvent(e);
                 Record(_actions.OnEvent(e, now));
                 _stage = Adherence.StageOf(e) ?? _stage;
@@ -278,12 +278,12 @@ public static partial class SessionDriver
             var (report, questions) = _task.Bare ? ((string?)null, new List<string>()) : Extract(_tally);
             if (report is not null)
                 await File.WriteAllTextAsync(Path.Combine(options.OutDirectory, "driven-report.json"), Redact(report, options.Secrets), ct);
-            var (status, reason) = Conclude(_stoppedBy, _tally, questions, _checksFailed);
+            var (status, reason) = Conclude(options.Command.Agent, _stoppedBy, _tally, questions, _checksFailed);
             await stream.DisposeAsync();
             var streamHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(options.OutDirectory, "stream.jsonl"), ct)));
             var outcome = new SessionOutcome(status, reason, detector.Turns, _tally.Input, _tally.Output, _tally.CacheRead, _tally.CostUsd, _exitCode,
                 [.. questions.Select(q => Redact(q, options.Secrets))], bundle, streamHash, _tally.CacheWrite, _tally.SessionId, _tally.Model, _tally.ModelUsage.Count == 0 ? null : _tally.ModelUsage,
-                _tally.UsdEstimate, status == SessionStatus.RateLimited ? GatewayRefusal.ResetsAt(_tally.ResultText, DateTimeOffset.UtcNow) : null, _tally.UsdEstimatePartial, commits, snapshotNote,
+                _tally.UsdEstimate, status == SessionStatus.RateLimited ? options.Command.Agent.ResetsAt(_tally.ResultText, DateTimeOffset.UtcNow) : null, _tally.UsdEstimatePartial, commits, snapshotNote,
                 governor is null ? null : _decisions, governorHash, checks, reminder?.Gate.Sent ?? 0, _task.Bare, ChecksSeconds(checks));
             await File.WriteAllTextAsync(Path.Combine(options.OutDirectory, "session-outcome.json"), Redact(JsonSerializer.Serialize(outcome, OutcomeJson.SessionOutcome), options.Secrets), ct);
             return outcome;

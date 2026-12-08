@@ -17,12 +17,14 @@ public static class QuotaWait
 
     /// <summary>How long to wait before resuming, or null when the run should end as it did before: the result is not an error, is not a rate limit, is a spend budget's refusal (its
     /// reset is a day away and the scheduler halts starts for it), the run has waited <see cref="MostWaits"/> times, or the wait would exceed <paramref name="room"/> or <see cref="Longest"/>.</summary>
+    /// <param name="agent">The agent whose limit text is read; null: Claude Code.</param>
     /// <param name="room">The longest this run may wait now (the caller's own bound, such as the time left on its wall clock).</param>
-    public static TimeSpan? Delay(bool isError, string? text, int? apiStatus, DateTimeOffset now, int waited, TimeSpan room)
+    public static TimeSpan? Delay(bool isError, string? text, int? apiStatus, DateTimeOffset now, int waited, TimeSpan room, ISessionAgent? agent = null)
     {
-        if (!isError || waited >= MostWaits || GatewayRefusal.IsBudget(text) || !(apiStatus == 429 || UsageLimit.Matches(text)))
+        agent ??= ClaudeCodeAgent.Instance;
+        if (!isError || waited >= MostWaits || GatewayRefusal.IsBudget(text) || !agent.IsUsageLimit(text, apiStatus))
             return null;
-        var until = GatewayRefusal.ResetsAt(text, now) is { } at && at > now ? at - now : UsageLimit.DefaultBackoff;
+        var until = agent.ResetsAt(text, now) is { } at && at > now ? at - now : UsageLimit.DefaultBackoff;
         var delay = until + Margin;
         return delay <= room && delay <= Longest ? delay : null;
     }

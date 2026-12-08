@@ -35,10 +35,18 @@ public sealed record SessionTask(string RunId, string Goal, string Branch, int M
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Check = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? QuotaWaitMinutes = null);
 
-/// <summary>How to start Claude Code: the program and arguments that go before its own (a test runs a script as <c>sh script</c>).</summary>
-public sealed record SessionCommand(string File, IReadOnlyList<string> LeadingArgs)
+/// <summary>How to start the agent: the program and arguments that go before its own (a test runs a script as <c>sh script</c>), and the agent whose arguments and stream they carry.</summary>
+public sealed record SessionCommand(string File, IReadOnlyList<string> LeadingArgs, ISessionAgent Agent)
 {
+    public SessionCommand(string file, IReadOnlyList<string> leadingArgs)
+        : this(file, leadingArgs, ClaudeCodeAgent.Instance)
+    {
+    }
+
     public static SessionCommand Claude { get; } = new("claude", []);
+
+    /// <summary>The agent's own program, started with no leading arguments.</summary>
+    public static SessionCommand For(ISessionAgent agent) => new(agent.Binary, [], agent);
 }
 
 /// <param name="Secrets">Values replaced by <c>[redacted]</c> in everything the driver stores.</param>

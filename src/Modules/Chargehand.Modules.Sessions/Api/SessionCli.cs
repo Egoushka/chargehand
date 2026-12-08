@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Chargehand.Kernel;
 
 namespace Chargehand.Modules.Sessions.Api;
 
@@ -43,8 +44,6 @@ public static class SessionCli
           Each claim names the code lines it rests on. Say what you did not verify instead of guessing.
         """;
 
-    private static readonly string[] SecretVariables = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CHARGEHAND_RUN_TOKEN"];
-
     public static SessionTask ReadTask(string path)
     {
         try
@@ -62,6 +61,24 @@ public static class SessionCli
         {
             throw new InvalidDataException($"{path}: {e.Message}", e);
         }
+    }
+
+    /// <summary>The agent the container's environment names, or why the session may not start: an unknown agent, or a Codex binary that is not the version the profile pinned (<see cref="AgentVersion"/>).</summary>
+    /// <param name="env">Reads an environment variable.</param>
+    /// <param name="version">The version probe; null: the agent's own <c>--version</c>.</param>
+    public static async Task<(ISessionAgent? Agent, string? Refusal)> PickAgentAsync(Func<string, string?> env, AgentVersion? version, CancellationToken ct)
+    {
+        ISessionAgent agent;
+        try
+        {
+            agent = SessionAgents.ByName(env(SessionAgents.Variable));
+        }
+        catch (ChargehandException e)
+        {
+            return (null, e.Message);
+        }
+        var refusal = await (version ?? AgentVersion.Running(agent.Binary)).RefusalAsync(agent, env(AgentVersion.CodexVariable), ct);
+        return refusal is null ? (agent, null) : (null, refusal);
     }
 
     public static async Task<int> RunAsync(IReadOnlyList<string> args, TextWriter error, CancellationToken ct)
@@ -94,13 +111,22 @@ public static class SessionCli
             error.WriteLine(e.Message);
             return 2;
         }
-        var secrets = SecretVariables
+        var (picked, refusal) = await PickAgentAsync(Environment.GetEnvironmentVariable, null, ct);
+        if (picked is null)
+        {
+            error.WriteLine(refusal);
+            return 2;
+        }
+        var agent = picked;
+        var command = SessionCommand.For(agent);
+        var secrets = agent.SecretVariables
             .Select(Environment.GetEnvironmentVariable).Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
+        secrets.AddRange(agent.FileSecrets(Environment.GetEnvironmentVariable));
         // The note is the manifest the image build wrote, else one probe by the driver: the model never has to look. It sits after the static text, which stays as Prompt CI saw it.
         // The bare arm (ADR 0080) gets no driver prompt, no environment note and no way to call the server.
         var options = task.Bare
-            ? new SessionOptions(work, output, task, SessionCommand.Claude, secrets, "", null, null)
-            : new SessionOptions(work, output, task, SessionCommand.Claude, secrets, $"{DefaultPrompt}\n\n{EnvironmentNote.Render(ToolchainManifest.Load(manifestPath) ?? await ToolchainManifest.ProbeAsync(ct), task.Environment)}",
+            ? new SessionOptions(work, output, task, command, secrets, "", null, null)
+            : new SessionOptions(work, output, task, command, secrets, $"{DefaultPrompt}\n\n{EnvironmentNote.Render(ToolchainManifest.Load(manifestPath) ?? await ToolchainManifest.ProbeAsync(ct), task.Environment)}",
                 Environment.GetEnvironmentVariable("CHARGEHAND_MCP_URL"), Environment.GetEnvironmentVariable("CHARGEHAND_RUN_TOKEN"));
         var outcome = await SessionDriver.RunAsync(options, ct);
         error.WriteLine($"session {outcome.Status} {outcome.Reason}");

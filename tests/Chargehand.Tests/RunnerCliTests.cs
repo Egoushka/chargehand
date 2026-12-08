@@ -144,6 +144,21 @@ public class RunnerCliTests
     }
 
     [Fact]
+    public void Codex_homes_are_plain_absolute_directories_and_none_by_default()
+    {
+        string[] basic = ["--listen", "127.0.0.1:4310", "--images", Image, "--egress-image", Egress];
+
+        Assert.Empty(RunnerCli.Parse(basic, key: "k", TextWriter.Null)!.Policy.CodexHomes!);
+        Assert.Equal(["/srv/codex/a", "/srv/codex/b"], RunnerCli.Parse([.. basic, "--codex-homes", "/srv/codex/a, /srv/codex/b"], key: "k", TextWriter.Null)!.Policy.CodexHomes!);
+        foreach (var bad in new[] { "relative/dir", "/srv/../etc", "/srv/a:ro", "/srv/a b" })
+        {
+            var error = new StringWriter();
+            Assert.Null(RunnerCli.Parse([.. basic, "--codex-homes", bad], key: "k", error));
+            Assert.Contains("--codex-homes", error.ToString());
+        }
+    }
+
+    [Fact]
     public async Task An_engine_that_does_not_answer_at_start_is_a_note_and_not_a_reason_to_stay_down()
     {
         using var dir = new TempDir();

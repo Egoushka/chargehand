@@ -64,7 +64,8 @@ in the [quickstart guide](docs/guide/quickstart.md).
   subtasks.
 - **Signed results.** With a signing key, a result is signed and `chargehand verify` checks it offline.
 - **Writes, when you ask.** A `code` preset and driven batches write a tested branch or a draft pull request in a
-  sandbox ([Writing a branch](docs/guide/writing.md), [Driven sessions](docs/guide/driven.md)), and
+  sandbox ([Writing a branch](docs/guide/writing.md); [Driven sessions](docs/guide/driven.md), on Claude Code or on
+  Codex with a ChatGPT sign-in), and
   `/chargehand:change` takes one prompt to a reviewed local branch in Claude Code ([the change command](docs/guide/change.md)).
 - **Shows its work.** A browser console ([Web UI](docs/guide/web-ui.md)), a run log with tokens, cache hits, cost and
   the prompt chain of every call, and Prompt CI, which gates prompt changes on paired evals ([Prompt CI](docs/guide/prompt-ci.md)).
@@ -72,7 +73,8 @@ in the [quickstart guide](docs/guide/quickstart.md).
 ## What it does not do
 
 - It has no agent loop of its own and never calls a model provider: the workers are ordinary Claude Code or OpenCode
-  sessions on your own sign-in.
+  sessions on your own sign-in. Driven sessions can also run Codex on a ChatGPT or Codex sign-in; answer sessions
+  cannot.
 - It is not a model gateway, a memory store (it uses yours over MCP) or a hosted service: you run it.
 - A citation that resolves points at something that exists. Whether the cited text fully supports the claim is a
   separate support check, and the demo above shows it marking 2 claims as only partly supported.

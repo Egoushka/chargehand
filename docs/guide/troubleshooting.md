@@ -17,8 +17,14 @@ In a Docker install the command is `docker compose exec chargehand dotnet /app/b
 
 ### I have a ChatGPT or Codex subscription and no API key
 
-On this version a ChatGPT or Codex subscription cannot run chargehand's workers. The worker runtimes are OpenCode, Claude Code and agents over the agent client protocol (ACP). The pinned Codex ACP agent starts only with an API key: `doctor` fails with `acp:codex has no acp.agents.codex.api_key_secret: ACP agents run on an API key or a gateway's key, never a login`, and chargehand never picks Codex's `chat-gpt` sign-in ([ACP agents](acp.md)). Options that exist today: <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
-<!-- cites: src/Runtimes/Chargehand.Runtimes.Acp/Api/AcpLaunchEnvironment.cs -->
+A ChatGPT or Codex subscription runs chargehand's driven sessions (issue to branch to pull request), not its research workers. Set `driven.agent` to `codex` and `codex.home` to the directory a `codex login` wrote its `auth.json` in ([Running sessions with Codex](driven.md#running-sessions-with-codex)). No Anthropic credential is needed for that. <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/CodexSettings.cs -->
+
+What a login does not do, and what stays as before: <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/CodexSettings.cs -->
+- The research workers are OpenCode, Claude Code and agents over the agent client protocol (ACP). The pinned Codex ACP agent still starts only with an API key: `doctor` fails with `acp:codex has no acp.agents.codex.api_key_secret: ACP agents run on an API key or a gateway's key, never a login`, and chargehand never picks Codex's `chat-gpt` sign-in ([ACP agents](acp.md)). <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+- A Codex session that reaches its plan's limit waits and resumes. It does not fall back to an API key, because that fallback is Claude-only. <!-- cites: tests/Chargehand.Modules.Sessions.Tests/CodexDriverTests.cs -->
+- The login is readable by the session's code, and the dollar and percentage caps do not count it. `doctor` says so as a warning. <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+
+Options for a research worker today: <!-- cites: src/Runtimes/Chargehand.Runtimes.Acp/Api/AcpLaunchEnvironment.cs -->
 
 - Give the Codex ACP agent an `OPENAI_API_KEY` through `acp.agents.codex.api_key_secret` ([setup](acp.md)). <!-- cites: src/Runtimes/Chargehand.Runtimes.Acp/Api/AcpLaunchEnvironment.cs -->
 - Use a Claude Code subscription instead: run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` ([quickstart](quickstart.md#claude-code)). <!-- cites: src/Runtimes/Chargehand.Runtimes.ClaudeCode/Api/ClaudeCodeSettings.cs -->
@@ -27,6 +33,22 @@ On this version a ChatGPT or Codex subscription cannot run chargehand's workers.
 ChatGPT itself cannot connect to chargehand's MCP server: it needs OAuth 2.1 sign-in and chargehand accepts only its own bearer keys ([ChatGPT](clients.md#chatgpt)). <!-- cites: src/Chargehand.Server/ChargehandServer.cs -->
 
 Not verified: whether OpenCode can use a ChatGPT login through its own `opencode auth login`. chargehand does not manage that sign-in. <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+
+### `driven.agent is codex but the profile has no codex block`
+
+The profile names Codex as the session agent without saying how it logs in. Add a `codex` block with `version` and exactly one of `home` or `api_key_secret`; the other messages (`codex.version is required`, `codex sets both home and api_key_secret: use one credential`, `codex needs a credential: home or api_key_secret`) name the missing or doubled key the same way. <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/CodexSettings.cs -->
+
+### `codex is version A but the profile pins B; rebuild the session image with the pinned version`
+
+The session refuses to start when the Codex binary in the image is not the version `codex.version` names. Build the session image with `CODEX_VERSION` set to that exact string, or change `codex.version`. <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/AgentVersion.cs -->
+
+### `a Codex home may only be one the runner is configured for (--codex-homes)`
+
+The runner mounts only the login directories it was started with. Start it with `--codex-homes` naming the same path as `codex.home`, written exactly the same. <!-- cites: src/Modules/Chargehand.Modules.Runners/Api/RunnerPolicy.cs -->
+
+### `codex.home <dir> holds no auth.json on this machine`
+
+`doctor` found no login in that directory. Run `codex login` with `CODEX_HOME` set to it, on the machine that runs the sessions. <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
 
 ### `no agent CLI found on PATH (claude, opencode)`
 

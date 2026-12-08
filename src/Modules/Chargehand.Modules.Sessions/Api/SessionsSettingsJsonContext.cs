@@ -7,4 +7,5 @@ namespace Chargehand.Modules.Sessions.Api;
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, ReadCommentHandling = JsonCommentHandling.Skip,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip)]
 [JsonSerializable(typeof(DrivenSharedServices))]
+[JsonSerializable(typeof(CodexSettings))]
 public sealed partial class SessionsSettingsJsonContext : JsonSerializerContext;

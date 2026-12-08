@@ -70,7 +70,8 @@ public sealed record Profile(
     PoolsSettings? Pools = null,
     IReadOnlyList<string>? NugetTrustedSigners = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? PublicFiles = null,
-    FreeFirstSettings? FreeFirst = null)
+    FreeFirstSettings? FreeFirst = null,
+    CodexSettings? Codex = null)
 {
     /// <summary>A fixed directory outside $HOME (ADR 0003 forbids worker checkouts under it), created on first use.</summary>
     public const string DefaultWorkerRoot = "/var/tmp/chargehand/work";
@@ -153,6 +154,8 @@ public sealed record Profile(
         profile.Driven?.Forge?.Validate();
         profile.Driven?.ValidateRunners();
         profile.Driven?.ValidateEnvironment();
+        CodexSettings.Check(profile.Codex, profile.Driven?.Agent);
+        CodexHomeCheck.Validate(profile.Codex);
         profile.Automation?.Validate(profile.Driven?.Enabled == true, profile.Driven?.Integrator);
         if (profile.Automation?.Account is { } charged && profile.Http?.Accounts?.FirstOrDefault(a => a.Name == charged) is not { Driven: true })
             throw new ChargehandException(ErrorCode.InvalidRequest, $"automation.account: '{charged}' must be an account of http.accounts with driven: true",
@@ -274,6 +277,7 @@ public sealed record HttpSettings(string ApiKeySecret, int Port = 4300, string L
 /// <param name="BestOfN">Best-of-N on free models for the tasks that ask for it (<c>best_of_n</c> on the task); null: off, every task runs once as before.</param>
 /// <param name="Runners">ADR 0058: several runner services, each with its own limits, platform and the server's address as its egress reaches it; set instead of <c>Runner</c>, never with it.</param>
 /// <param name="ImageVariants">ADR 0058: for an image of <c>Images</c> (which <c>Services.Images</c> draws from), the image to use on a runner of another platform.</param>
+/// <param name="Agent">ADR 0109: the agent the sessions run, <c>claude_code</c> (the default, also when unset) or <c>codex</c>, which needs the profile's <c>codex</c> block.</param>
 /// <param name="Environment">ADR 0078: <c>image</c> (the default, also when unset): the toolchains are the session image's. <c>mise</c>: the first of <c>Images</c> is the mise base image; an install helper installs what the repository
 /// pins into a per-repository home volume before each session, <c>Services.Caches</c> and <c>Services.Images</c> are ignored, and the repository's CI verifies (the driver runs the declared check before the push).</param>
 public sealed partial record DrivenSettings(
@@ -297,6 +301,7 @@ public sealed partial record DrivenSettings(
     DrivenBestOfN? BestOfN = null,
     IReadOnlyList<DrivenRunnerEntry>? Runners = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? ImageVariants = null,
-    string? Environment = null);
+    string? Environment = null,
+    string? Agent = null);
 
 

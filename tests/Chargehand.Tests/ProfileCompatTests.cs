@@ -11,6 +11,7 @@ using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.Modules.Sessions.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 using Chargehand.Runtimes.OpenCode.Api;
 
@@ -57,6 +58,7 @@ public class ProfileCompatTests
     [InlineData(typeof(IReadOnlyList<DrivenRunnerEntry>), typeof(RunnersSettingsJsonContext))]
     [InlineData(typeof(OpenCodeSettings), typeof(OpenCodeSettingsJsonContext))]
     [InlineData(typeof(ClaudeCodeSettings), typeof(ClaudeCodeSettingsJsonContext))]
+    [InlineData(typeof(CodexSettings), typeof(SessionsSettingsJsonContext))]
     [InlineData(typeof(Profile), typeof(ProfileJsonContext))]
     [InlineData(typeof(DrivenSettings), typeof(ProfileJsonContext))]
     [InlineData(typeof(McpServerSettings), typeof(MemorySettingsJsonContext))]

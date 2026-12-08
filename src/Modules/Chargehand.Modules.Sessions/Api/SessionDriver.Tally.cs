@@ -87,7 +87,7 @@ public static partial class SessionDriver
 
     /// <summary>Running totals from the stream: per-message tokens while it runs (so a cap can bite), the <c>result</c> event's totals at the end. Each assistant message's usage
     /// carries its model and cache counts, so the cache totals and the dollar estimate are live too.</summary>
-    private sealed class Tally(IReadOnlyDictionary<string, ModelPrice>? prices = null)
+    private sealed class Tally(IReadOnlyDictionary<string, ModelPrice>? prices = null, string? model = null) : ISessionTally
     {
         private readonly Dictionary<string, (string? Model, TokenCounts Tokens)> _perMessage = [];
         // The messages since the last result: a result's totals replace them, and each resumed process (the check gate) ends in a result of its own.
@@ -107,7 +107,7 @@ public static partial class SessionDriver
         public long CacheRead => _resultCache + Open(t => t.CacheRead);
         public long CacheWrite => _resultCacheWrite + Open(t => t.CacheWrite);
         public string? SessionId { get; private set; }
-        public string? Model { get; private set; }
+        public string? Model { get; private set; } = model;
         public Dictionary<string, TokenCounts> ModelUsage { get; } = [];
 
         /// <summary>The per-message tokens priced with the task's table, model by model; null without a table or when no message could be priced (unknown, never 0).</summary>
@@ -124,6 +124,7 @@ public static partial class SessionDriver
             HasResult = false;
             ResultIsError = false;
             ResultApiStatus = null;
+            LastText = null;
         }
 
         private (decimal? Usd, bool Partial) Estimate()
@@ -148,81 +149,49 @@ public static partial class SessionDriver
             return any ? (total, partial) : (null, false);
         }
 
-        public void Add(JsonElement e)
+        public string? LastText { get; private set; }
+
+        public void SetSessionId(string id) => SessionId = id;
+
+        public void SetModel(string model) => Model = model;
+
+        public void AddMessageUsage(string id, string? model, TokenCounts tokens)
         {
-            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("type", out var type))
-                return;
-            if (e.TryGetProperty("session_id", out var sid) && sid.ValueKind == JsonValueKind.String)
-                SessionId = sid.GetString();
-            switch (type.GetString())
-            {
-                case "system" when e.TryGetProperty("subtype", out var sub) && sub.GetString() == "init" && e.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String:
-                    Model = model.GetString();
-                    break;
-                case "assistant" when e.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.Object:
-                    OnAssistant(m);
-                    break;
-                case "result":
-                    OnResult(e);
-                    break;
-            }
+            _perMessage[id] = (model, tokens);
+            _open.Add(id);
         }
 
-        private void OnAssistant(JsonElement m)
+        public void AddText(string text)
         {
-            if (m.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && m.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
-            {
-                var counts = new TokenCounts(Long(u, "input_tokens"), Long(u, "output_tokens"), 0, Long(u, "cache_read_input_tokens"), Long(u, "cache_creation_input_tokens"));
-                // A message with no usage (Claude Code's synthetic error messages) has no price and nothing to count.
-                if (counts.Input + counts.Output + counts.CacheRead + counts.CacheWrite > 0)
-                {
-                    _perMessage[id.GetString()!] = (m.TryGetProperty("model", out var mm) && mm.ValueKind == JsonValueKind.String ? mm.GetString() : null, counts);
-                    _open.Add(id.GetString()!);
-                }
-            }
-            AddTexts(m);
+            Texts.Add(text);
+            LastText = text;
         }
 
-        private void AddTexts(JsonElement m)
-        {
-            if (m.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
-                foreach (var block in content.EnumerateArray())
-                    if (block.ValueKind == JsonValueKind.Object && block.TryGetProperty("type", out var t) && t.GetString() == "text" && block.TryGetProperty("text", out var text) && text.GetString() is { } s)
-                        Texts.Add(s);
-        }
-
-        private void OnResult(JsonElement e)
+        public void SetResult(AgentResult result)
         {
             HasResult = true;
-            ResultIsError = e.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
-            ResultApiStatus = Int(e, "api_error_status");
-            if (e.TryGetProperty("total_cost_usd", out var cost) && cost.ValueKind == JsonValueKind.Number)
-                CostUsd = (CostUsd ?? 0) + cost.GetDecimal();
-            if (e.TryGetProperty("usage", out var ru) && ru.ValueKind == JsonValueKind.Object)
+            ResultIsError = result.IsError;
+            ResultApiStatus = result.ApiStatus;
+            if (result.CostUsd is { } cost)
+                CostUsd = (CostUsd ?? 0) + cost;
+            if (result.Totals is { } totals)
             {
-                _resultIn += Long(ru, "input_tokens");
-                _resultOut += Long(ru, "output_tokens");
-                _resultCache += Long(ru, "cache_read_input_tokens");
-                _resultCacheWrite += Long(ru, "cache_creation_input_tokens");
+                _resultIn += totals.Input;
+                _resultOut += totals.Output;
+                _resultCache += totals.CacheRead;
+                _resultCacheWrite += totals.CacheWrite;
                 _open.Clear();
             }
-            if (e.TryGetProperty("modelUsage", out var mu) && mu.ValueKind == JsonValueKind.Object)
-                foreach (var p in mu.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Object))
-                {
-                    var counts = new TokenCounts(Long(p.Value, "inputTokens"), Long(p.Value, "outputTokens"), 0, Long(p.Value, "cacheReadInputTokens"), Long(p.Value, "cacheCreationInputTokens"));
-                    ModelUsage[p.Name] = ModelUsage.TryGetValue(p.Name, out var before)
+            if (result.ModelUsage is { } perModel)
+                foreach (var (name, counts) in perModel)
+                    ModelUsage[name] = ModelUsage.TryGetValue(name, out var before)
                         ? new TokenCounts(before.Input + counts.Input, before.Output + counts.Output, 0, before.CacheRead + counts.CacheRead, before.CacheWrite + counts.CacheWrite)
                         : counts;
-                }
-            if (e.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.String && result.GetString() is { } r)
+            if (result.Text is { } text)
             {
-                ResultText = r;
-                Texts.Add(r);
+                ResultText = text;
+                Texts.Add(text);
             }
         }
-
-        private static int? Int(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
-
-        private static long Long(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : 0;
     }
 }

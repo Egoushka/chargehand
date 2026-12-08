@@ -1,4 +1,4 @@
-# The image a driven writing session runs in (ADR 0039): the .NET 10 SDK, Node, Python, git, Claude Code at the profile's pinned version, the
+# The image a driven writing session runs in (ADR 0039): the .NET 10 SDK, Node, Python, git, Claude Code and Codex at the profile's pinned versions, the
 # chargehand plugin and the `chargehand session` driver. No Docker client, no cloud CLI, no credential. Build from the repository root:
 #   docker build -f images/session/Dockerfile -t chargehand-session .
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -11,6 +11,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).
 ARG CLAUDE_CODE_VERSION=2.1.283
+# codex.version in the profile must be this exact string when driven.agent is codex (ADR 0109). The session's CODEX_HOME is a mount the runner adds.
+ARG CODEX_VERSION=0.174.0
 # Node from nodejs.org, checked against its SHASUMS256.txt: the distribution's nodejs (18) cannot run repositories that need 26 (type stripping).
 ARG NODE_VERSION=26.10.0
 ARG NODE_SHA256_X64=ca70e9e349de048b9522abb3adc05b3bd6f43c5ffd3ec57916c7da292f59f022
@@ -27,7 +29,8 @@ RUN apt-get update \
     && echo "${sha}  /tmp/node.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
     && rm /tmp/node.tar.xz \
-    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
+    && codex --version \
     && npm cache clean --force \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home --home-dir /home/session --shell /bin/bash session

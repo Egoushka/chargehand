@@ -107,6 +107,32 @@
         }
       }
     },
+    "codex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "description": "ADR 0109: the Codex CLI as the driven sessions' agent (used when driven.agent is codex). Exactly one credential: home (the owner's ChatGPT subscription) or api_key_secret (per-token billing).",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The Codex CLI version the session image carries."
+        },
+        "home": {
+          "type": "string",
+          "description": "A directory on the runner's host holding the auth.json of a `codex login` (for example /srv/codex-home); mounted into the session. The path must be absolute, with plain segments (no .., colon, comma or whitespace), and is checked when the profile loads; that the directory exists and holds auth.json is checked by doctor only."
+        },
+        "api_key_secret": {
+          "type": "string",
+          "description": "Secret item holding the API key, given to Codex as CODEX_API_KEY: per-token billing."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model Codex runs. Default: the CLI's own."
+        }
+      }
+    },
     "claude_code": {
       "type": "object",
       "additionalProperties": false,
@@ -383,6 +409,10 @@
             "default_request_mb": { "type": "integer", "minimum": 512, "description": "The memory request of a task while fewer than 10 session peaks are recorded for its repository and for all repositories. Clamped to the container's memory limit. Default 1536." },
             "max_memory_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "New starts wait while the host's memory pressure (Linux PSI, some avg10 of /proc/pressure/memory, in percent) is above this. A host without PSI skips the rule; 100 turns it off. Default 10." }
           }
+        },
+        "agent": {
+          "enum": ["claude_code", "codex"],
+          "description": "ADR 0109: the agent the sessions run. claude_code (the default, also when unset), or codex, which needs the top-level codex block."
         },
         "environment": {
           "enum": ["image", "mise"],

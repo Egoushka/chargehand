@@ -103,6 +103,7 @@ CHARGEHAND_RUNNER_KEY=... chargehand runner --listen <private-address>:4310 --al
 ```
 
 (`--outside-networks bridge` for the default network.) `--fallback-host <host>` names the one host an egress container's API-key fallback may be sent to ([ADR 0088](../adr/0088-driven-batches-fall-back-to-the-api-key-inside-the-egress-gateway.md)): the host of the profile's `api_fallback_base_url`. Without it the runner starts no egress container with a fallback, and a batch on that runner stops on a subscription limit as before. The runner does not need the server's checkouts, and the server does not need the runner's engine.
+`--codex-homes <dir,...>` lists the host directories of `codex login`s a session may mount as its Codex home ([ADR 0109](../adr/0109-codex-as-a-second-driven-agent-on-a-subscription-login.md)): each is matched exactly as written, and a start naming any other is refused. <!-- cites: src/Chargehand.Server/Runner/RunnerCli.cs -->
 
 ## A Mac as a runner
 

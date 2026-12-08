@@ -21,7 +21,7 @@ public sealed class RunnerClient(HttpClient http, long maxDownloadBytes = Docker
     {
         var body = new RunnerStart(spec.RunId, spec.ImageDigest, spec.WorkVolume, spec.OutVolume, spec.Network, new Dictionary<string, string>(spec.Env),
             spec.MemoryMb, spec.Cpus, spec.Pids, [.. spec.Command], spec.Caches is { Count: > 0 } caches ? [.. caches] : null,
-            spec.Home, spec.Install ? true : null);
+            spec.Home, spec.Install ? true : null, spec.CodexHome);
         return (await Send(HttpMethod.Post, "/start", Json(body, RunnerJsonContext.Default.RunnerStart), RunnerJsonContext.Default.IdReply, ct)).Id;
     }
 

@@ -22,6 +22,8 @@ public static partial class ContainerTemplate
         "CHARGEHAND_MCP_URL", "CHARGEHAND_RUN_TOKEN", "CHARGEHAND_RUN_ID", "CHARGEHAND_BRANCH", "CHARGEHAND_DRIVEN",
         "CHARGEHAND_REPOSITORY_PATH", "CHARGEHAND_BASE_COMMIT",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY",
+        // A Codex session (ADR 0109): the state directory (pinned, see EnvFileLines), the API key, which agent the image's driver starts and the pinned CLI version it checks (a version string, it loads nothing).
+        "CODEX_HOME", "CODEX_API_KEY", "CHARGEHAND_AGENT", "CHARGEHAND_CODEX_VERSION",
         // The subagents' model of a routed session (TaskRunner.Route): a model id, it names no file or library the process loads.
         "CLAUDE_CODE_SUBAGENT_MODEL",
         // ADR 0042: Claude Code's own OTLP export (DrivenOtlpRoute.Environment). Switches, a protocol name, a URL and attributes: none names a file or library the process loads.
@@ -79,6 +81,7 @@ public static partial class ContainerTemplate
             "-v", $"{spec.OutVolume}:/out",
             .. caches.SelectMany(c => new[] { "-v", $"{c}:{CacheVolumes.MountRoot}/{CacheVolumes.EcosystemOf(c)}" }),
             .. spec.Home is null ? (string[])[] : HomeMounts(spec.Home),
+            .. CodexMounts(spec),
             "--workdir", "/work",
             "--env-file", envFile,
             .. spec.Install ? (string[])["--entrypoint", InstallEntrypoint] : [],
@@ -284,6 +287,8 @@ public static partial class ContainerTemplate
                 throw new ArgumentException($"environment value of '{name}' has a line break or NUL", nameof(env));
             if (CacheVolumes.IsCacheVariable(name, out var fixedValue) && value != fixedValue)
                 throw new ArgumentException($"environment value of '{name}' must be {fixedValue}", nameof(env));
+            if (name == CodexHomeVariable && value != CodexMountPoint)
+                throw new ArgumentException($"environment value of '{name}' must be {CodexMountPoint}", nameof(env));
             if (name == ServicesVariable && !ServicesValuePattern().IsMatch(value))
                 throw new ArgumentException($"environment value of '{name}' must be name=name:port pairs", nameof(env));
         }

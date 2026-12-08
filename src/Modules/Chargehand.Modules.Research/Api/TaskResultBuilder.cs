@@ -210,7 +210,7 @@ public static class TaskResultBuilder
         public Draft(DrivenTaskInput input)
         {
             Input = input;
-            _chain = new PromptChain([], new AsSent($"claude-code/{input.ClaudeVersion}", "session", input.Model, DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            _chain = new PromptChain([], new AsSent($"{DrivenTaskInput.LabelOf(input.Agent)}/{input.ClaudeVersion}", "session", input.Model, DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
             var s = input.Session;
             _usage = new Usage(s.InputTokens, s.OutputTokens, s.CacheReadTokens, 0, input.Priced ? s.CostUsd : null);
             if (input.Children.Count > 0)

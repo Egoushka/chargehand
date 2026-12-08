@@ -30,56 +30,14 @@ public static partial class SessionDriver
 
     private static readonly SessionsJsonContext OutcomeJson = new(new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, WriteIndented = true });
 
-    /// <summary>No shell tool is withheld: the container is the boundary (ADR 0039), and the model needs one to run the repository's tests. <c>result</c> reads a
-    /// research or review run that outlasted its orchestrate call; without it the session can only ask for the permission and stop.</summary>
-    private const string AllowedTools = "Bash,Read,Edit,Write,Glob,Grep,mcp__chargehand__orchestrate,mcp__chargehand__result";
-
-    private const string BareTools = "Bash,Read,Edit,Write,Glob,Grep";
-
+    /// <summary>Claude Code's argument list; the session's own turns go through <see cref="ISessionAgent"/>.</summary>
     /// <param name="settingsFile">Claude Code settings with the goal reminder's hook; null: none.</param>
     /// <param name="resume">The session to resume and its next turn (the check gate's feedback); null: a new session on the goal.</param>
     public static IReadOnlyList<string> ClaudeArgs(SessionTask task, string pluginDirectory, string mcpConfigFile, string promptFile, string? settingsFile = null,
         (string SessionId, string Prompt)? resume = null)
     {
-        if (task.Bare)
-            return BareArgs(task, mcpConfigFile);
-        List<string> args =
-        [
-            "-p", resume is { } next ? next.Prompt : $"/chargehand:change {task.Goal}",
-            "--plugin-dir", pluginDirectory,
-            "--permission-mode", "dontAsk",
-            "--allowedTools", AllowedTools,
-            "--strict-mcp-config", "--mcp-config", mcpConfigFile,
-            "--append-system-prompt-file", promptFile,
-            "--output-format", "stream-json", "--verbose",
-        ];
-        if (task.Model is { Length: > 0 })
-            args.AddRange(["--model", task.Model]);
-        if (task.MaxUsd is { } usd)
-            args.AddRange(["--max-budget-usd", usd.ToString(CultureInfo.InvariantCulture)]);
-        if (settingsFile is not null)
-            args.AddRange(["--settings", settingsFile]);
-        if (resume is { } r)
-            args.AddRange(["--resume", r.SessionId]);
-        return args;
-    }
-
-    /// <summary>The bare arm's session (ADR 0080): the goal as the prompt, the same tools minus chargehand's own, the same model and cap, and nothing else: no plugin, no skill, no appended system prompt, no hook.</summary>
-    private static List<string> BareArgs(SessionTask task, string mcpConfigFile)
-    {
-        List<string> args =
-        [
-            "-p", task.Goal,
-            "--permission-mode", "dontAsk",
-            "--allowedTools", BareTools,
-            "--strict-mcp-config", "--mcp-config", mcpConfigFile,
-            "--output-format", "stream-json", "--verbose",
-        ];
-        if (task.Model is { Length: > 0 })
-            args.AddRange(["--model", task.Model]);
-        if (task.MaxUsd is { } usd)
-            args.AddRange(["--max-budget-usd", usd.ToString(CultureInfo.InvariantCulture)]);
-        return args;
+        var turn = new AgentTurn(task, pluginDirectory, mcpConfigFile, promptFile, settingsFile, "", null);
+        return resume is { } r ? ClaudeCodeAgent.Instance.ResumedTurn(turn, r.SessionId, r.Prompt) : ClaudeCodeAgent.Instance.FirstTurn(turn);
     }
 
     public static string McpConfig(string url, string token) =>
@@ -104,7 +62,7 @@ public static partial class SessionDriver
 
             var started = DateTimeOffset.UtcNow;
             IReadOnlyList<string> rules = task.Bare ? [] : await SessionChecks.RulesAsync(options.WorkDirectory, start, ct);
-            var reminder = task.Bare ? null : GoalReminder.For(task, started);
+            var reminder = task.Bare || !options.Command.Agent.SupportsGoalReminder ? null : GoalReminder.For(task, started);
             var files = new Files(mcpFile, promptFile, reminder is null ? null : Path.Combine(scratch.FullName, "settings.json"), Path.Combine(scratch.FullName, "reminder.json"));
             if (files.Settings is not null)
                 await File.WriteAllTextAsync(files.Settings, GoalReminder.Settings(), ct);
@@ -128,7 +86,7 @@ public static partial class SessionDriver
         }
     }
 
-    /// <summary>The scratch files a Claude Code process is started with; <c>Settings</c> is null when no reminder is set.</summary>
+    /// <summary>The scratch files an agent process is started with; <c>Settings</c> is null when no reminder is set.</summary>
     private sealed record Files(string Mcp, string Prompt, string? Settings, string Reminder);
 
     private static ProcessStartInfo StartInfo(SessionOptions options, Files files, (string SessionId, string Prompt)? resume)
@@ -140,7 +98,9 @@ public static partial class SessionDriver
             RedirectStandardError = true,
             RedirectStandardInput = true,
         };
-        foreach (var a in options.Command.LeadingArgs.Concat(ClaudeArgs(options.Task, options.PluginDirectory, files.Mcp, files.Prompt, files.Settings, resume)))
+        var agent = options.Command.Agent;
+        var turn = new AgentTurn(options.Task, options.PluginDirectory, files.Mcp, files.Prompt, files.Settings, options.PromptText, options.Task.Bare ? null : options.McpUrl);
+        foreach (var a in options.Command.LeadingArgs.Concat(resume is { } r ? agent.ResumedTurn(turn, r.SessionId, r.Prompt) : agent.FirstTurn(turn)))
             psi.ArgumentList.Add(a);
         if (!options.Task.Bare)
         {
@@ -152,18 +112,18 @@ public static partial class SessionDriver
         return psi;
     }
 
-    private static (bool RateLimited, bool Budget) Refused(Tally tally)
+    private static (bool RateLimited, bool Budget) Refused(ISessionAgent agent, Tally tally)
     {
         var budget = tally.ResultIsError && GatewayRefusal.IsBudget(tally.ResultText);
-        return (budget || (tally.ResultIsError && (tally.ResultApiStatus == 429 || UsageLimit.Matches(tally.ResultText))), budget);
+        return (budget || (tally.ResultIsError && agent.IsUsageLimit(tally.ResultText, tally.ResultApiStatus)), budget);
     }
 
     /// <summary>The session's status and reason: the cause it was stopped for, else a branch that failed the check gate, else what the stream's result and the questions say.</summary>
-    private static (SessionStatus Status, string Reason) Conclude(StopCause stoppedBy, Tally tally, IReadOnlyList<string> questions, bool checksFailed = false)
+    private static (SessionStatus Status, string Reason) Conclude(ISessionAgent agent, StopCause stoppedBy, Tally tally, IReadOnlyList<string> questions, bool checksFailed = false)
     {
         if (stoppedBy.Cause is null && checksFailed)
             return (SessionStatus.Failed, ChecksFailed);
-        var (rateLimited, budget) = Refused(tally);
+        var (rateLimited, budget) = Refused(agent, tally);
         var status = stoppedBy.Cause?.Status
             ?? (rateLimited ? SessionStatus.RateLimited : questions.Count > 0 ? SessionStatus.NeedsInput : tally.HasResult && !tally.ResultIsError ? SessionStatus.Completed : SessionStatus.Failed);
         var reason = stoppedBy.Cause?.Reason ?? (status == SessionStatus.RateLimited ? (budget ? GatewayRefusal.BudgetReason : "rate_limited") : status == SessionStatus.Failed ? (tally.HasResult ? "session_error" : "no_result") : "");

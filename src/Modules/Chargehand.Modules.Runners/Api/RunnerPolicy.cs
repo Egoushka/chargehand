@@ -12,9 +12,11 @@ namespace Chargehand.Modules.Runners.Api;
 /// <param name="MaxBundleBytes">The most a repository bundle the server sends may be (ADR 0058): the size of <c>source.bundle</c>, which is streamed into the output volume and never held in memory.</param>
 /// <param name="FallbackHost">The one host a model endpoint's fallback key may be sent to (ADR 0088), the profile's <c>api_fallback_base_url</c> host. None: the runner starts no model endpoint with a fallback, so a server cannot point a key at a host of its choosing.</param>
 /// <param name="Forwards">The forwards (<c>listen-port=host:port</c>) an egress container may carry: how a session calls the chargehand server back. The server names them in its request and the runner starts only these, so a server cannot point an egress container at any other host. None: an egress container carries no forward.</param>
+/// <param name="CodexHomes">Host directories holding a <c>codex login</c> (ADR 0109) a start may mount as its Codex home, matched exactly. None: the runner starts no session with a Codex home.</param>
 public sealed record RunnerPolicy(IReadOnlyList<string> Images, string EgressImage, int MaxContainers = 8, int MaxMemoryMb = 16_384, double MaxCpus = 4, int MaxPids = 1024,
     IReadOnlyList<string>? SourceRoots = null, IReadOnlyList<string>? OutsideNetworks = null, IReadOnlyList<string>? Forwards = null,
-    IReadOnlyList<string>? ServiceImages = null, long MaxBundleBytes = RunnerPolicy.DefaultMaxBundleBytes, string? FallbackHost = null)
+    IReadOnlyList<string>? ServiceImages = null, long MaxBundleBytes = RunnerPolicy.DefaultMaxBundleBytes, string? FallbackHost = null,
+    IReadOnlyList<string>? CodexHomes = null)
 {
     public const long DefaultMaxBundleBytes = 512L * 1024 * 1024;
 
@@ -47,8 +49,16 @@ public sealed record RunnerPolicy(IReadOnlyList<string> Images, string EgressIma
     }
 
     /// <summary>The home volume of ADR 0078 and the install helper: exactly the home shape, never with caches, and the helper only with the template's own command.</summary>
-    private static string? RefuseHome(RunnerStart start, bool install)
+    /// <summary>A Codex home is a host path, so a remote caller may name only one the runner itself is configured with, exactly as written: no root to be under, no path the caller builds.</summary>
+    private string? RefuseCodexHome(RunnerStart start) =>
+        start.CodexHome is not { } home || CodexHomes?.Contains(home, StringComparer.Ordinal) == true
+            ? null
+            : "a Codex home may only be one the runner is configured for (--codex-homes)";
+
+    private string? RefuseHome(RunnerStart start, bool install)
     {
+        if (RefuseCodexHome(start) is { } codexRefusal)
+            return codexRefusal;
         if (start.Home is { } home && !HomeVolumes.IsHomeVolume(home))
             return $"'{home}' is not a home volume ({CacheVolumes.Prefix}<12 hex>)";
         if (start.Home is not null && start.Caches is { Count: > 0 })
