@@ -160,11 +160,29 @@ The checkout is not owned by uid 1654, the image's user. Clone it as in [install
 `container_unavailable`: the runner cannot reach the engine; read `docker compose logs docker-proxy` and check `DOCKER_SOCKET`. `credential_unavailable`: set `driven.push_secret`, or install a GitHub App on the repository and set `driven.integrator` (`app_id`, `private_key_secret`). `session_failed` and `session_stalled`: read the session log artifact, then send the task again with a narrower goal. `push_rejected`: check the push credential and that the branch `chargehand/<run>` is free. [The driven guide](driven.md) covers each stage. <!-- cites: src/Chargehand.Server/Console/InboxCatalog.cs -->
 <!-- cites: deploy/compose/compose.yaml -->
 
+## The report bundle
+
+`chargehand report` writes a markdown file you paste into an issue. `--stdout` prints it instead, `--out <file>` names it, and `--redact <word>` (repeatable, or `CHARGEHAND_REPORT_REDACT=word,word`) hides a project or company name as well.
+<!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
+
+| in the bundle | left out of it |
+|---|---|
+| `chargehand`, OS, .NET, `claude`, `opencode`, `codex`, `git`, `docker` and `node` versions | the values of every environment variable: it says only whether `ANTHROPIC_API_KEY` and the like are set |
+| the doctor's lines | keys of any shape (`sk-`, GitHub, Slack, AWS, JWT, private key blocks, long random strings) |
+| your profile, with field names and numbers kept | secret item names, account names, memory namespaces and the names of MCP servers (renamed `server-1`, ...) |
+| the last run: run id, node kinds, models, tokens, latency, status and error code | the request text, prompts, claims and file contents |
+| paths under system directories such as `/usr` | your home directory, other absolute paths, your user name, host name, IP addresses, e-mail addresses, and the host and query of every URL |
+
+A test plants a key of each shape, a home path, a private host and a private name in a profile and a run log, and fails when any of them is in the bundle. It cannot know your own names, so read the file before you post it, and add `--redact` for a name it should hide.
+<!-- cites: tests/Chargehand.Tests/SupportBundleTests.cs -->
+
 ## Report a problem
 
-If a fix above does not work, or the message is not listed, open an issue: https://github.com/Egoushka/chargehand/issues/new/choose. Two templates exist in [.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE/): <!-- cites: .github/ISSUE_TEMPLATE/bug.md -->
+If a fix above does not work, or the message is not listed, run `chargehand report` and open an issue: https://github.com/Egoushka/chargehand/issues/new/choose. Three forms exist ([.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE/)): <!-- cites: .github/ISSUE_TEMPLATE/config.yml -->
+<!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
 
-- [Bug](../../.github/ISSUE_TEMPLATE/bug.md): something behaves differently from the docs or an ADR. <!-- cites: .github/ISSUE_TEMPLATE/bug.md -->
-- [Proposal](../../.github/ISSUE_TEMPLATE/feature.md): a change in behaviour, schema or architecture. <!-- cites: .github/ISSUE_TEMPLATE/feature.md -->
+- [Setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml): install, `doctor` or a first run that fails. Paste the report. <!-- cites: .github/ISSUE_TEMPLATE/setup.yml -->
+- [Bug](https://github.com/Egoushka/chargehand/issues/new?template=bug.yml): something behaves differently from the docs or an ADR. <!-- cites: .github/ISSUE_TEMPLATE/bug.yml -->
+- [Idea](https://github.com/Egoushka/chargehand/issues/new?template=idea.yml): a change in behaviour, schema or architecture. <!-- cites: .github/ISSUE_TEMPLATE/idea.yml -->
 
-For a bug, include what happened with the command and its output, what you expected, and the versions: the chargehand release or commit, the runtime version (`claude --version` or `opencode --version`), and your OS and .NET SDK. Scrub host names, keys and session ids first: the repository is public. A break of a documented surface goes in an issue labelled `compat` ([stability](stability.md#how-to-report-a-break)). For a security problem, read [SECURITY.md](../../SECURITY.md) before posting. <!-- cites: SECURITY.md -->
+For a bug, include what happened with the command and its output, what you expected, and the versions: the chargehand release or commit, the runtime version (`claude --version` or `opencode --version`), and your OS and .NET SDK. Scrub host names, keys and session ids first: the repository is public. A break of a documented surface goes in an issue labelled `compat` ([stability](stability.md#how-to-report-a-break)). For a security problem, read [SECURITY.md](../../SECURITY.md) before posting. You can also ask in [Discussions](https://github.com/Egoushka/chargehand/discussions/new?category=q-a). <!-- cites: SECURITY.md -->

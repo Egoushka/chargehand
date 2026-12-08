@@ -1,16 +1,16 @@
-name: Bug
-description: chargehand did something different from the docs, or broke
-labels: [bug]
+name: Bug report
+description: chargehand ran and did something wrong, or crashed
+labels: [bug, triage]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for trying it. Scrub hostnames, keys, paths and session ids from anything you paste: this repository is public.
+        Thank you for taking the time. A report with the bundle below can usually be fixed without a round of questions.
   - type: textarea
-    id: what
+    id: happened
     attributes:
       label: What happened
-      description: The command or the prompt you gave your agent, and what came back.
+      description: The command you ran and what you saw. Cut out anything private before you paste it.
     validations:
       required: true
   - type: textarea
@@ -19,52 +19,17 @@ body:
       label: What you expected
     validations:
       required: true
-  - type: input
-    id: version
-    attributes:
-      label: chargehand version
-      description: "The `Chargehand@<version>` in your MCP config, or `git describe --tags` in a clone."
-      placeholder: "0.19.41"
-    validations:
-      required: true
-  - type: dropdown
-    id: client
-    attributes:
-      label: Where you ran it
-      options:
-        - Claude Code (MCP)
-        - Claude Code plugin (/chargehand:change)
-        - Codex
-        - Cursor
-        - VS Code
-        - Gemini CLI
-        - Another MCP client
-        - CLI (chargehand run)
-        - HTTP server (chargehand serve)
-    validations:
-      required: true
-  - type: dropdown
-    id: runtime
-    attributes:
-      label: Runtime
-      description: "Which agent did the work (`CHARGEHAND_RUNTIME`, or the profile's `runtime`)."
-      options:
-        - claude_code
-        - opencode
-        - not sure
-    validations:
-      required: true
-  - type: input
-    id: os
-    attributes:
-      label: OS and .NET SDK
-      description: "`dotnet --version` and your OS."
-      placeholder: "macOS 15, 10.0.100"
   - type: textarea
-    id: run
+    id: steps
     attributes:
-      label: The run record
+      label: How to make it happen again
+      description: The smallest set of steps you know. "It happened once" is fine to say.
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `chargehand report`
       description: |
-        If a run started, its id is the result's `task_id` (`run-<date>-<time>-<hex>`). Paste the output of
-        `dnx Chargehand@<version> --yes -- show <run-id>` (scrubbed).
-      render: text
+        Run `chargehand report` and paste the file it writes (or `chargehand report --stdout`). It holds versions, the doctor's checks, your profile and the shape of your last run, with keys, home paths, hosts and request text taken out. Read it before you post it; add `--redact <name>` for a project or company name it should also hide. [What is in it](https://github.com/Egoushka/chargehand/blob/main/docs/guide/troubleshooting.md#the-report-bundle).
+      render: markdown
+    validations:
+      required: true

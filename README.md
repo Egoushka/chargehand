@@ -103,6 +103,7 @@ in the [quickstart guide](docs/guide/quickstart.md).
 - [Overview](docs/guide/index.md) · [What it does, and how we know](docs/guide/capabilities.md) · [Reference](docs/guide/reference.md)
 - [Quickstart guide](docs/guide/quickstart.md) · [Install with Docker Compose](docs/guide/install.md) · [Use it from an MCP client](docs/guide/mcp.md) · [Run the HTTP server](docs/guide/server.md)
 - [Memory and services](docs/guide/memory-and-services.md) · [Benchmark](docs/guide/benchmark.md) · [Several runners](docs/guide/runners.md)
+- [Get started in 10 minutes](docs/guide/get-started.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [Getting help](SUPPORT.md)
 - [Architecture](ARCHITECTURE.md) · [Decisions](docs/guide/decisions.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ## Help and feedback

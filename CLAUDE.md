@@ -49,6 +49,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Schemas: `schemas/<name>/v<major>/`; `$id` carries the major.
 - One version source: `Directory.Build.props`. Contract package versions by schema major.
 - Commits: Conventional Commits.
+- Faster local builds: a gitignored `Directory.Build.local.props` next to `Directory.Build.props` is imported for local builds only (never when `CI=true`, `GITHUB_ACTIONS=true`, or under `scripts/check.sh`). Turning the analyzers off there cut a cold build to 18.5 s of CPU from 44 s (2026-12-08, issue #1200). `FastBuildSwitchTests` guards the import.
 
 ## Working rules
 
@@ -74,3 +75,4 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - `.claude/worktrees/agent-*` in a checkout come from Claude Code subagents, not from chargehand, and pile up (about 4 GB/day on nickel). `scripts/sweep-worktrees.sh [--apply] [repo]` removes the clean ones already in origin/main (ancestor or patch-id match); squash-merged ones it keeps, remove those by hand.
 - `prompt-ci` `gate` runs on the self-hosted `chargehand-eval` runner; a runner that is off used to leave the required status pending for up to a day. `gate-watchdog` in `prompt-ci.yml` now fails the status after 30 minutes unqueued and cancels the run: push or relabel to retry once the runner is back.
 - `DiffScan` has two backends (ADR 0108): `native/diffscan` (Rust, loaded by `DiffScanNative`) and the C# code behind it. Change a pattern in both; `DiffScanContract` runs every test against both. `scripts/bench-diffscan.sh` prints ns per Scan. `cargo` builds the library with the Kernel project; `-p:SkipNativeBuild=true` skips it.
+- `chargehand report` (`src/Chargehand/Onboarding/SupportBundle.cs`) is pasted into public issues: anything new in it goes through `BundleRedactor`, the run log enters only as shapes (never request text, prompts or claims), and `SupportBundleTests` plants one of each secret shape to prove it. `scripts/quickstart-check.sh` runs the `<!-- check -->` blocks of `docs/guide/get-started.md` in a clean SDK container (CI: `first-run.yml`); change a command on that page and the marker's expected exit and text with it.
