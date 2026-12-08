@@ -23,6 +23,7 @@ public sealed partial class TaskRunner
         {
             run.Container = run.Resumed!.Container ?? $"chargehand-{run.RunId}";
             run.SessionStarted = run.Resumed.SessionStarted ?? run.Resumed.Started ?? DateTimeOffset.UtcNow;
+            await HoldAttachedHomeAsync(run.RunId, ct);
         }
         else
         {
@@ -31,11 +32,14 @@ public sealed partial class TaskRunner
                 return await NoSessionAsync(task, run, until);
             if (route is not null)
                 _routes[run.RunId] = route;
-            run.SessionStarted = DateTimeOffset.UtcNow;
-            await RecordAsync(task.Id, new TaskSessionStarting(run.SessionStarted));
-            run.Open = (run.RunId, run.SessionStarted, run.Continuation == 0 ? "first" : "continuation");
-            run.Container = await StartSessionAsync(task, run.RunId, run.Branch, run.Goal, run.MaxTurns, run.MaxMinutes, Remaining(run.Prior), run.Prior?.UsdEstimate ?? 0, run.Seed, run.SessionStarted,
-                run.StartDetail, run.Span, run.TraceId, run.Budget, ct);
+            run.Container = await HoldingHomeAsync(run.RunId, async () =>
+            {
+                run.SessionStarted = DateTimeOffset.UtcNow;
+                await RecordAsync(task.Id, new TaskSessionStarting(run.SessionStarted));
+                run.Open = (run.RunId, run.SessionStarted, run.Continuation == 0 ? "first" : "continuation");
+                return await StartSessionAsync(task, run.RunId, run.Branch, run.Goal, run.MaxTurns, run.MaxMinutes, Remaining(run.Prior), run.Prior?.UsdEstimate ?? 0, run.Seed, run.SessionStarted,
+                    run.StartDetail, run.Span, run.TraceId, run.Budget, ct);
+            }, ct);
         }
         run.Open ??= (run.RunId, run.SessionStarted, run.Continuation == 0 ? "first" : "continuation");
         run.Containers[run.RunId] = run.Container;
@@ -54,6 +58,7 @@ public sealed partial class TaskRunner
         try
         {
             exited = await WaitAsync(run.Container, runId, task.Id, run.MaxMinutes, progress, run.SessionStarted, run.Prior, ct);
+            ReleaseHome(runId);
         }
         finally
         {
@@ -131,10 +136,13 @@ public sealed partial class TaskRunner
             run.Goal, run.StartDetail));
         try
         {
-            run.SessionStarted = DateTimeOffset.UtcNow;
-            run.Open = (run.RunId, run.SessionStarted, "continuation");
-            run.Container = await StartSessionAsync(task, run.RunId, run.Branch, run.Goal, run.MaxTurns, run.MaxMinutes, Remaining(run.Prior), run.Prior?.UsdEstimate ?? 0, run.Seed, run.SessionStarted,
-                run.StartDetail, run.Span, run.TraceId, run.Budget, ct);
+            run.Container = await HoldingHomeAsync(run.RunId, () =>
+            {
+                run.SessionStarted = DateTimeOffset.UtcNow;
+                run.Open = (run.RunId, run.SessionStarted, "continuation");
+                return StartSessionAsync(task, run.RunId, run.Branch, run.Goal, run.MaxTurns, run.MaxMinutes, Remaining(run.Prior), run.Prior?.UsdEstimate ?? 0, run.Seed, run.SessionStarted,
+                    run.StartDetail, run.Span, run.TraceId, run.Budget, ct);
+            }, ct);
         }
         catch (Exception e) when (IsStartFailure(e, ct))
         {
@@ -196,7 +204,7 @@ public sealed partial class TaskRunner
                 return name;
             case SessionAction.ResetPrepAndRemove:
                 await steps!.ResetAsync(StepKey.Prep(settings.BatchId, runId), ct);
-                await RemoveSessionAsync(runId, name, ct);
+                await RemoveSessionAsync(runId, name, ct, releaseHome: false);
                 return null;
             case SessionAction.Remove:
                 await engine.RemoveAsync(name, ct);
@@ -229,11 +237,10 @@ public sealed partial class TaskRunner
                 Check: PrePushCheck), ct);
 
         var env = ModelEnvironment(runId, maxMinutes, left, sessionStarted);
-        if (SubagentModel(runId) is { } subagentModel)
-            env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagentModel;
+        AddSubagentModel(env, runId);
         AddServiceEnvironment(env, task, runId, maxMinutes, left, sessionStarted, span, traceId);
         var container = await engine.StartAsync(new ContainerSpec(runId, settings.Image, RunnerNames.Work(runId), RunnerNames.Out(runId), settings.Network.Network, env,
-            preset.MemoryMb, preset.Cpus, preset.Pids, ["session"], Caches: settings.Shared?.Caches is { Count: > 0 } caches ? caches : null, Home: settings.Shared?.Home), ct);
+            preset.MemoryMb, preset.Cpus, preset.Pids, ["session"], Caches: settings.Shared?.Caches is { Count: > 0 } caches ? caches : null, Home: settings.Shared?.Home, CodexHome: SessionCodexHome), ct);
         // An ended task takes no more events (TaskMachine.Refusal): a follow-up's container is tracked by the follow-up.
         if (!followUp)
             await RecordAsync(task.Id, new TaskContainerStarted(container));
@@ -265,6 +272,8 @@ public sealed partial class TaskRunner
     /// <summary>The proxy, the run id and the model credential or run token.</summary>
     private Dictionary<string, string> ModelEnvironment(string runId, int maxMinutes, (long Tokens, decimal? Usd) left, DateTimeOffset sessionStarted)
     {
+        if (IsCodex)
+            return CodexEnvironment(runId);
         var gateway = settings.GatewayKey is not null && settings.Network.ModelUrl is not null;
         Dictionary<string, string> env = new(gateway ? new Dictionary<string, string>() : settings.ModelEnvironment, StringComparer.Ordinal)
         {
@@ -381,9 +390,10 @@ public sealed partial class TaskRunner
         return models;
     }
 
-    private async Task RemoveSessionAsync(string runId, string? container, CancellationToken ct)
+    private async Task RemoveSessionAsync(string runId, string? container, CancellationToken ct, bool releaseHome = true)
     {
-        await engine.RemoveAsync(container ?? $"chargehand-{runId}", ct);
+        try { await engine.RemoveAsync(container ?? $"chargehand-{runId}", ct); }
+        finally { if (releaseHome) ReleaseHome(runId); }
         await engine.RemoveVolumeAsync(RunnerNames.Work(runId), ct);
     }
 }

@@ -73,7 +73,8 @@
     "best_of_n": null,
     "runners": null,
     "image_variants": null,
-    "environment": null
+    "environment": null,
+    "agent": null
   },
   "prompt_enhancer": null,
   "max_parallel_nodes": 2,
@@ -89,6 +90,7 @@
   "nuget_trusted_signers": null,
   "public_files": null,
   "free_first": null,
+  "codex": null,
   "roots": [
     "/var/tmp/chargehand/work"
   ],

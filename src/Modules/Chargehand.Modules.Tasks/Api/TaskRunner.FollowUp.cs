@@ -103,7 +103,7 @@ public sealed partial class TaskRunner
         var (route, routes) = RoutesOf(run);
         var result = await results.BuildAsync(new DrivenTaskInput(task.Id, run.RunId, run.TraceId, ModelOf(run.RunId), settings.ClaudeVersion, run.Total, run.ReportJson, handed, children,
             Directory.Exists(scratchClone) ? scratchClone : settings.SourcePath, settings.BaseCommit, settings.Priced,
-            partial ? new KeptWork(run.Branch, run.Best!.RunId, run.Best.Commits, settings.BaseCommit) : null, Bare), record);
+            partial ? new KeptWork(run.Branch, run.Best!.RunId, run.Best.Commits, settings.BaseCommit) : null, Bare, settings.Agent), record);
         result = result with { Actor = settings.Actor, Name = RunNames.Of(run.RunId) };
         result = results.Sign(result);
         await log.AppendAsync(new StartRecord(run.RunId, run.Started, run.TraceId, settings.Request with { Text = task.Goal, Driven = null }, Environment.ProcessId, settings.BatchId, ProcessBoot.Id, settings.Actor), CancellationToken.None);
@@ -228,16 +228,22 @@ public sealed partial class TaskRunner
         SessionOutcome session;
         try
         {
-            var container = await StartSessionAsync(task, fixRun, f.Branch, request.Goal, integrator.CiFix.Turns, integrator.CiFix.Minutes, left, running.UsdEstimate ?? 0, f.Seed, sessionStarted,
-                $"session container started (CI fix attempt {request.Attempt} of {request.MaxAttempts})", f.Span, f.TraceId, f.Budget, token, followUp: true);
+            var container = await HoldingHomeAsync(fixRun, () =>
+            {
+                sessionStarted = DateTimeOffset.UtcNow;
+                return StartSessionAsync(task, fixRun, f.Branch, request.Goal, integrator.CiFix.Turns, integrator.CiFix.Minutes, left, running.UsdEstimate ?? 0, f.Seed, sessionStarted,
+                    $"session container started (CI fix attempt {request.Attempt} of {request.MaxAttempts})", f.Span, f.TraceId, f.Budget, token, followUp: true);
+            }, token);
             f.Containers[fixRun] = container;
             await WaitAsync(container, fixRun, task.Id, integrator.CiFix.Minutes, f.Progress, sessionStarted, running, token);
+            ReleaseHome(fixRun);
             await Tolerant(task.Id, () => volumes.FetchOutputAsync(fixRun, outDirectory, token), token);
             session = SessionDriver.ReadOutcome(outDirectory) ?? new SessionOutcome(SessionStatus.Failed, "no_outcome", 0, 0, 0, 0, null, null, [], false);
         }
         catch (Exception e)
         {
             RecordCutShort(task, (fixRun, sessionStarted, "ci_fix"), e);
+            await EndHomeAsync(fixRun, f.Containers.GetValueOrDefault(fixRun));
             throw;
         }
         RecordSession(task, "ci_fix", fixRun, sessionStarted, DateTimeOffset.UtcNow, session);
@@ -249,7 +255,7 @@ public sealed partial class TaskRunner
         handover.RunAsync(new HandoverInput(fixRun, outDirectory, settings.SourcePath, settings.BaseCommit, f.Branch, settings.RemoteUrl, settings.BaseBranch, PullRequestTitle.Of(task.Title, task.Goal),
             $"CI fix attempt {request.Attempt}", settings.ScratchRoot, settings.Push, settings.Request.Context.Verify, [.. settings.ModelEnvironment.Values], AllowLocalRemote: settings.AllowLocalRemote, LocalOnly: settings.LocalOnly,
             Report: e => { if (e.Kind != RunEventKind.PrOpened) Publish(task.Id, e.Kind, e.Detail, s => s with { Branch = e.Kind == RunEventKind.Pushed ? f.Branch : null }); },
-            Provenance: TaskProvenance.Of(task, fixRun, spent, ModelOf(fixRun), settings.ClaudeVersion), CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity), token);
+            Provenance: TaskProvenance.Of(task, fixRun, spent, ModelOf(fixRun), settings.ClaudeVersion, settings.Agent), CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity), token);
 
     /// <summary>The pull request's checks and the CI fix attempts, kept for the console (CHARGEHAND-214).</summary>
     private IntegrationWatch WatchOf(ResolvedTask task, PullRequestRef pr)
@@ -281,7 +287,7 @@ public sealed partial class TaskRunner
             Report: e => Publish(task.Id, e.Kind, e.Detail, s => s with { PrUrl = e.PrUrl, Branch = e.Kind == RunEventKind.Pushed ? branch : null }), Partial: partial,
             Goal: task.Goal, UpdateReused: !partial && task.From?.Pushed is null, PolicyNote: stack is null && settings.Integration is { } integrator && integrator.Remote(settings.RemoteUrl) is { } repository ? integrator.Describe(repository, partial) : null,
             FallbackBaseBranch: stack?.PullRequestBase is null ? null : settings.BaseBranch,
-            Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
+            Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion, settings.Agent), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
             MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly), ct);
 
     /// <summary>ADR 0078: under mise the repository's CI verifies. ADR 0075: so it does for a Gradle repository whose session image has no JDK, where the detected command could only fail.</summary>

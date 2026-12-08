@@ -27,9 +27,18 @@ namespace Chargehand.Driven;
 /// <param name="Push">The credential <c>driven.push_secret</c> names; null: the GitHub App pushes (<see cref="BatchCheckout.Push"/>).</param>
 /// <param name="ModelEnvironment">The model credential a session gets, under <see cref="DrivenRun.ModelCredentialKey"/>; it may carry other entries.</param>
 /// <param name="Router">What each session of a task asks for its pool (ADR 0095, D-113); null: the budget router is off.</param>
-internal sealed record BatchSetup(DrivenServices Services, DrivenSettings Settings, ClaudeCodeSettings Claude, string Image, DrivenPreset Preset, string Model, AccountModel? Own, bool Priced,
+/// <param name="Codex">ADR 0109: the <c>codex</c> block when the batch's sessions run Codex, in which case <paramref name="Claude"/> may be null; null: Claude Code.</param>
+/// <param name="AgentVersion">The version Codex's block names; null with Claude Code.</param>
+internal sealed record BatchSetup(DrivenServices Services, DrivenSettings Settings, ClaudeCodeSettings? Claude, string Image, DrivenPreset Preset, string Model, AccountModel? Own, bool Priced,
     BatchLimits Limits, PushCredential? Push, IReadOnlyDictionary<string, string> ModelEnvironment, IReadOnlyList<RunnerSite> Sites,
-    FallbackSetup? Fallback = null, ISessionRouter? Router = null);
+    FallbackSetup? Fallback = null, ISessionRouter? Router = null, CodexSettings? Codex = null, string? AgentVersion = null)
+{
+    /// <summary>The agent's CLI version: Codex's from its block (ADR 0109), else Claude Code's.</summary>
+    public string Version => AgentVersion ?? Claude?.Version ?? "";
+
+    /// <summary>The session agent's name, as <see cref="SessionAgents.ByName"/> knows it.</summary>
+    public string AgentName => Codex is null ? ClaudeCodeAgent.Instance.Name : CodexAgent.Instance.Name;
+}
 
 /// <summary>The batch's checkout, and what acts on its remote: a forge other than GitHub (one token both opens the pull request and integrates it), and the integrator (ADR 0046).</summary>
 /// <param name="Push">What pushes the branches: <c>driven.push_secret</c>, or the GitHub App's token for the remote.</param>
@@ -45,28 +54,31 @@ internal sealed record SiteRoute(RunnerSite Site, string? Forward, int Port, Dri
 
     /// <summary>One route per runner of <paramref name="setup"/>; <paramref name="tokenKey"/> is the batch's run-token key, null with a priced credential.</summary>
     public static IReadOnlyList<SiteRoute> Of(BatchSetup setup, string? tokenKey) =>
-        [.. setup.Sites.Select(site => Of(site, setup.Settings, setup.Own, setup.Priced, tokenKey, setup.Preset, CredentialOf(setup)))];
+        [.. setup.Sites.Select(site => Of(site, setup.Settings, setup.Own, setup.Priced, tokenKey, setup.Preset, CredentialOf(setup), setup.Codex))];
 
     /// <summary>The model credential, by the variable <see cref="DrivenRun.ModelEnvironment"/> stores it under: the environment may carry other entries.</summary>
     private static string CredentialOf(BatchSetup setup)
     {
+        if (setup.Codex is not null)
+            return "";
         var key = DrivenRun.ModelCredentialKey(setup.Priced);
         return setup.ModelEnvironment.TryGetValue(key, out var credential) ? credential : throw new ChargehandException(ErrorCode.CredentialUnavailable,
             $"the batch's model environment has no {key}", "Report this: the batch setup puts the claude_code credential there.");
     }
 
-    private static SiteRoute Of(RunnerSite site, DrivenSettings settings, AccountModel? own, bool priced, string? tokenKey, DrivenPreset drivenPreset, string credential)
+    private static SiteRoute Of(RunnerSite site, DrivenSettings settings, AccountModel? own, bool priced, string? tokenKey, DrivenPreset drivenPreset, string credential, CodexSettings? codex)
     {
         var network = settings.Network;
         var over = site.Config.Forwards;
         var forward = over?.Mcp ?? network?.McpForward;
         var port = PortOf(forward);
-        var model = ModelOf(site, network, over, own, priced, forward is null ? null : port);
+        // Codex talks to its provider directly: no model gateway of the operator's, and no token exchange (ADR 0109).
+        var model = codex is null ? ModelOf(site, network, over, own, priced, forward is null ? null : port) : null;
         // A subscription token without a gateway of the operator's goes only to the batch's egress container, which exchanges a per-task token for it (ADR 0039,
         // decision 9). An API key, or a key a gateway issued, stays in the session's environment: the exchange is measured on the subscription only.
-        var exchange = !priced && model is null ? new ModelGatewaySpec(credential, tokenKey!) : null;
+        var exchange = codex is null && !priced && model is null ? new ModelGatewaySpec(credential, tokenKey!) : null;
         var otlp = OtlpOf(over, network, forward is null ? null : port, model);
-        return new SiteRoute(site, forward, port, model, otlp, ForwardsOf(forward, port, model, otlp), AllowOf(drivenPreset, network, model), over?.Outside ?? network?.Outside ?? BatchNetwork.DefaultOutside,
+        return new SiteRoute(site, forward, port, model, otlp, ForwardsOf(forward, port, model, otlp), AllowOf(drivenPreset, network, model, codex), over?.Outside ?? network?.Outside ?? BatchNetwork.DefaultOutside,
             exchange);
     }
 
@@ -76,9 +88,9 @@ internal sealed record SiteRoute(RunnerSite Site, string? Forward, int Port, Dri
 
     private static int PortOf(string? forward) => forward is null ? 0 : int.Parse(forward[(forward.LastIndexOf(':') + 1)..], CultureInfo.InvariantCulture);
 
-    /// <summary>The hosts the egress container lets sessions reach: the preset's, the profile's and the model gateway's.</summary>
-    private static IReadOnlyList<string> AllowOf(DrivenPreset drivenPreset, DrivenNetwork? network, DrivenModelRoute? model) =>
-        [.. (drivenPreset.Allow ?? []).Concat(network?.Allow ?? []).Concat(model?.AllowHost is { } host ? new[] { host } : []).Distinct()];
+    /// <summary>The hosts the egress container lets sessions reach: the preset's, the profile's, the model gateway's and the agent's own (Codex's).</summary>
+    private static IReadOnlyList<string> AllowOf(DrivenPreset drivenPreset, DrivenNetwork? network, DrivenModelRoute? model, CodexSettings? codex) =>
+        [.. (drivenPreset.Allow ?? []).Concat(network?.Allow ?? []).Concat(model?.AllowHost is { } host ? new[] { host } : []).Concat(CodexBatch.Hosts(codex)).Distinct()];
 
     /// <summary>What the egress container forwards: the server's MCP port, the model gateway and the collector, those that are set.</summary>
     private static List<string> ForwardsOf(string? forward, int port, DrivenModelRoute? model, DrivenOtlpRoute? otlp)
@@ -223,7 +235,7 @@ internal sealed class SiteBatches
             steps is null ? site.Volumes : new JournaledSessionVolumes(site.Volumes, steps, _c.RunId), HandoverOf(site, net, siteImage), _parts.Log, _parts.Mint, task,
             new DrivenTaskResults(s.Resolver, s.SupportCheckFor?.Invoke(_c.Actor), _c.Sign), s.Poll, publish: Stamp(site.Name), tasks: _parts.Tasks, detaching: _c.Detaching, stacker: s.Stacker,
             learning: _parts.Learning, brancher: s.Brancher, volumesOf: VolumesOf, outageGrace: s.OutageGrace, steps: steps, records: _parts.Records, stops: _parts.Stops, router: _setup.Router);
-        return new SiteBatch(site, net, BestOfNHost.Wrap(runner, _setup.Settings, _parts.RestrictedData, _parts.Governor));
+        return new SiteBatch(site, net, CodexBatch.WrapsBestOfN(_setup.Codex) ? BestOfNHost.Wrap(runner, _setup.Settings, _parts.RestrictedData, _parts.Governor) : runner);
     }
 
     /// <summary>The runner's batch network with its egress container, and the batch's test services on it; made on a first start, adopted or made again on a resumed one.</summary>
@@ -269,12 +281,13 @@ internal sealed class SiteBatches
         var (settings, checkout, profile) = (_setup.Settings, _checkout.Checkout, _parts.Profile);
         return new TaskRunnerSettings(_c.RunId, _c.Request, siteImage, checkout.Directory, checkout.Commit, checkout.RemoteUrl, checkout.BaseBranch, net,
             route.Forward is null ? null : $"{BatchNetworkInfo.ServiceUrl(route.Port)}/v1/mcp", _setup.Preset, _setup.Limits.PerTask, _setup.Priced, _setup.ModelEnvironment, _checkout.Push,
-            Path.Combine(profile.WorkerRoot, ".driven"), _setup.Model, _setup.Claude.Version,
+            Path.Combine(profile.WorkerRoot, ".driven"), _setup.Model, _setup.Version,
             Environment.GetEnvironmentVariable("CHARGEHAND_E2E_LOCAL_REMOTE") == "1", route.Model?.BaseUrl, route.Forward is not null || route.Model?.Forwarded == true || route.Otlp is not null, route.Otlp,
             profile.Prices, profile.Telemetry?.UsageOnSpans == true, route.Exchange?.TokenKey, settings.Governor ?? new DrivenGovernor(), _checkout.Integrator, _shared, _c.Actor,
             RemoteRepository.Parse(checkout.RemoteUrl, settings.Forge), profile.DeliveryPolicy.Forced(_c.Request.Context.Repository!.Path),
             settings.UsesMise ? new MiseSetup(_setup.Settings.ImageFor(_setup.Image, route.Site.Config.Platform), route.Outside) : null,
-            settings.Forge is not { Kind: "gitlab" } ? settings.Integrator?.BotIdentity() : null);
+            settings.Forge is not { Kind: "gitlab" } ? settings.Integrator?.BotIdentity() : null,
+            Agent: _setup.Codex is null ? null : _setup.AgentName, CodexHome: _setup.Codex?.Home, AgentVersion: _setup.AgentVersion);
     }
 
     /// <summary>A runner's events: a started session is noted for the router, and when the profile names its runners each event says which one.</summary>

@@ -7,13 +7,13 @@ using Chargehand.Modules.Runners.Api;
 namespace Chargehand.Server;
 
 /// <summary><c>chargehand runner --listen &lt;ip:port&gt; --images &lt;digest,...&gt; --egress-image &lt;digest&gt; [--max-containers N] [--allowed-hosts a,b]</c>:
-/// the runner service in front of the container engine (ADR 0039). <c>--fallback-host</c> is the one host a model endpoint's fallback key may go to (ADR 0088; none: no fallback). <c>--max-bundle-mb</c> is the most a repository bundle the server sends may be (ADR 0058; default 512). Profile-free; the bearer key is the environment variable
+/// the runner service in front of the container engine (ADR 0039). <c>--fallback-host</c> is the one host a model endpoint's fallback key may go to (ADR 0088; none: no fallback). <c>--max-bundle-mb</c> is the most a repository bundle the server sends may be (ADR 0058; default 512). <c>--codex-homes</c> lists the host directories holding a <c>codex login</c> a start may mount as its Codex home (ADR 0109; none: no start may). Profile-free; the bearer key is the environment variable
 /// <c>CHARGEHAND_RUNNER_KEY</c>, never an argument, so it does not show in a process listing.</summary>
 public static class RunnerCli
 {
     public const string KeyVariable = "CHARGEHAND_RUNNER_KEY";
 
-    public const string Usage = "usage: chargehand runner --listen <ip:port> --images <name@sha256:...,...> --egress-image <name@sha256:...> [--max-containers N] [--allowed-hosts a,b] [--source-roots /dir,...] [--outside-networks name,...] [--forwards listen=host:port,...] [--service-images name@sha256:...,...] [--max-bundle-mb N] [--fallback-host host] [--keep-awake on|off] [--drain-on battery,lid] [--drain-file /path] [--host-source auto|proc|engine]  (key: CHARGEHAND_RUNNER_KEY)";
+    public const string Usage = "usage: chargehand runner --listen <ip:port> --images <name@sha256:...,...> --egress-image <name@sha256:...> [--max-containers N] [--allowed-hosts a,b] [--source-roots /dir,...] [--outside-networks name,...] [--forwards listen=host:port,...] [--service-images name@sha256:...,...] [--max-bundle-mb N] [--fallback-host host] [--keep-awake on|off] [--drain-on battery,lid] [--drain-file /path] [--host-source auto|proc|engine] [--codex-homes /dir,...]  (key: CHARGEHAND_RUNNER_KEY)";
 
     public static RunnerSettings? Parse(IReadOnlyList<string> args, string? key, TextWriter error)
     {
@@ -36,6 +36,7 @@ public static class RunnerCli
         var drainOn = "";
         string? drainFile = null;
         var hostSource = "auto";
+        List<string> codexHomes = [];
         for (var i = 0; i < args.Count; i += 2)
         {
             if (i + 1 >= args.Count)
@@ -78,6 +79,9 @@ public static class RunnerCli
                 case "--host-source" when args[i + 1] is "auto" or "proc" or "engine":
                     hostSource = args[i + 1];
                     break;
+                case "--codex-homes":
+                    codexHomes = [.. args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+                    break;
                 case "--service-images":
                     serviceImages = [.. args[i + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
                     break;
@@ -103,6 +107,8 @@ public static class RunnerCli
             return Fail(error, $"--egress-image: '{egress}' is not name@sha256:<64 hex> (a tag is not accepted)");
         if (roots.FirstOrDefault(r => !r.StartsWith('/') || r.TrimEnd('/').Length == 0 || r.Contains("..", StringComparison.Ordinal)) is { } badRoot)
             return Fail(error, $"--source-roots: '{badRoot}' must be an absolute path without '..'");
+        if (codexHomes.FirstOrDefault(h => !ContainerTemplate.IsCodexHomePath(h)) is { } badHome)
+            return Fail(error, $"--codex-homes: '{badHome}' must be a plain absolute directory (no '..', colon, comma or whitespace)");
         if (serviceImages.FirstOrDefault(i => !ContainerTemplate.IsImageReference(i)) is { } badService)
             return Fail(error, $"--service-images: '{badService}' is not name@sha256:<64 hex> (a tag is not accepted)");
         if (forwards.FirstOrDefault(f => Chargehand.Modules.Gateway.Api.PortForward.Parse(f) is null) is { } badForward)
@@ -119,7 +125,7 @@ public static class RunnerCli
             error.WriteLine("note: --keep-awake does nothing here: it holds a Mac awake with caffeinate");
         if ((drain.OnBattery || drain.OnLidClosed) && !OperatingSystem.IsMacOS())
             error.WriteLine("note: --drain-on battery and lid read macOS's pmset and ioreg, so they never drain here; --drain-file works everywhere");
-        return new RunnerSettings(listen.Port, key, new RunnerPolicy(images, egress, max, SourceRoots: roots, OutsideNetworks: outside, Forwards: forwards, ServiceImages: serviceImages, MaxBundleBytes: maxBundleMb * 1024L * 1024, FallbackHost: fallbackHost), listen.Address.ToString(), hosts,
+        return new RunnerSettings(listen.Port, key, new RunnerPolicy(images, egress, max, SourceRoots: roots, OutsideNetworks: outside, Forwards: forwards, ServiceImages: serviceImages, MaxBundleBytes: maxBundleMb * 1024L * 1024, FallbackHost: fallbackHost, CodexHomes: codexHomes), listen.Address.ToString(), hosts,
             new RunnerOptions(keepAwake, drain.Any ? drain : null, hostSource));
     }
 
@@ -165,7 +171,7 @@ public static class RunnerCli
         }
     }
 
-    private static readonly HashSet<string> KnownOptions = ["--listen", "--images", "--egress-image", "--max-containers", "--outside-networks", "--forwards", "--source-roots", "--allowed-hosts", "--service-images", "--max-bundle-mb", "--fallback-host", "--keep-awake", "--drain-on", "--drain-file", "--host-source"];
+    private static readonly HashSet<string> KnownOptions = ["--listen", "--images", "--egress-image", "--max-containers", "--outside-networks", "--forwards", "--source-roots", "--allowed-hosts", "--service-images", "--max-bundle-mb", "--fallback-host", "--keep-awake", "--drain-on", "--drain-file", "--host-source", "--codex-homes"];
 
     /// <summary>The reason first, on its own line, then the usage: the usage names every flag, so alone it does not say which argument was wrong.</summary>
     private static RunnerSettings? Fail(TextWriter error, string reason)

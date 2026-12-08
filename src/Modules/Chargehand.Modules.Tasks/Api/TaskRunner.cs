@@ -40,11 +40,15 @@ public delegate string TaskTokenMinter(TaskGrant grant);
 /// <param name="LocalOnly">The repository is local-only (ADR 0069): the hand-over, the integrator and the CI fixer each refuse to push or call the forge.</param>
 /// <param name="Mise">ADR 0078: set when the profile says <c>driven.environment: "mise"</c>; an install helper runs before each session; null: none, as before.</param>
 /// <param name="Identity">The integrator App's bot identity the pushed commits are by (issue 426); null: the session's own.</param>
+/// <param name="Agent">ADR 0109: <c>codex</c> runs the session on Codex; null or <c>claude_code</c>: Claude Code, as before. A Codex session gets <paramref name="ModelEnvironment"/> as it is (the caller names the variable, <c>CODEX_API_KEY</c> for an API key) and none of the Claude variables.</param>
+/// <param name="CodexHome">A host directory holding a <c>codex login</c> the runner allows (<c>--codex-homes</c>); mounted into a Codex session; null: no login, the API key serves.</param>
+/// <param name="AgentVersion">The Codex version the profile pinned; the session refuses another (<c>CHARGEHAND_CODEX_VERSION</c>); null: no check.</param>
 /// <param name="Remote">The remote as the forge names it, for the learning record's pull request (ADR 0045); null: the remote is not one a forge can be asked about.</param>
 public sealed record TaskRunnerSettings(string BatchId, RunRequest Request, string Image, string SourcePath, string BaseCommit, string RemoteUrl, string BaseBranch,
     BatchNetworkInfo Network, string? McpUrl, DrivenPreset Preset, TaskLimits Limits, bool Priced, IReadOnlyDictionary<string, string> ModelEnvironment, PushCredential Push,
     string ScratchRoot, string Model, string ClaudeVersion, bool AllowLocalRemote = false, string? ModelBaseUrl = null, bool CallbackForwards = false, DrivenOtlpRoute? Otlp = null,
-    IReadOnlyDictionary<string, ModelPrice>? Prices = null, bool UsageOnSpans = false, string? GatewayKey = null, DrivenGovernor? Governor = null, Integrator? Integration = null, SharedServicesPlan? Shared = null, string? Actor = null, RemoteRepository? Remote = null, bool LocalOnly = false, MiseSetup? Mise = null, CommitIdentity? Identity = null);
+    IReadOnlyDictionary<string, ModelPrice>? Prices = null, bool UsageOnSpans = false, string? GatewayKey = null, DrivenGovernor? Governor = null, Integrator? Integration = null, SharedServicesPlan? Shared = null, string? Actor = null, RemoteRepository? Remote = null, bool LocalOnly = false, MiseSetup? Mise = null, CommitIdentity? Identity = null,
+    string? Agent = null, string? CodexHome = null, string? AgentVersion = null);
 
 /// <summary>What the install helper of ADR 0078 needs besides the batch's: the egress proxy's image, which its own network is given, and the network that egress joins to reach the toolchain hosts.</summary>
 public sealed record MiseSetup(string EgressImage, string Outside = BatchNetwork.DefaultOutside);

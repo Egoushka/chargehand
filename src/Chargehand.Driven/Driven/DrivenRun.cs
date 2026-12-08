@@ -52,7 +52,7 @@ public sealed record DrivenServices(IContainerEngine Engine, IWorkspaceEngine Wo
 /// (<c>environment</c>).</summary>
 /// <param name="learning">Where each finished task's record is written and pull request outcomes are read back (ADR 0045); null: nothing is recorded.</param>
 /// <param name="records">Where a batch's events and its tasks' sessions, governor decisions, checks and CI fix attempts are kept for the console (CHARGEHAND-214); null: they are not.</param>
-public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null, ILoadGovernor? tasks = null) : IDisposable
+public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null, ILoadGovernor? tasks = null) : IDisposable
 {
     private readonly PoolRouting _routing = routing ?? new PoolRouting(profile.Pools, log, warn: message => Console.Error.WriteLine($"chargehand: {message}"));
 
@@ -187,7 +187,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     /// <param name="actor">The account that started the batch (ADR 0050); a resumed batch keeps the one its state saved.</param>
     public Task<ResultContract> RunAsync(RunRequest request, string runId, TaskTokenMinter mint, CancellationToken ct, Action<RunStatus>? progress = null,
         Func<bool>? cancelledByCaller = null, OpenBatch? resume = null, string? actor = null) =>
-        _lifecycle.RunAsync(new BatchRunStart(request, runId, progress, cancelledByCaller, resume, actor, profile.ClaudeCode?.Version ?? "",
+        _lifecycle.RunAsync(new BatchRunStart(request, runId, progress, cancelledByCaller, resume, actor, CodexBatch.Runs(profile) ? profile.Codex?.Version ?? "" : profile.ClaudeCode?.Version ?? "",
             () => ResultSigner.Load(profile.Signing, Environment.GetEnvironmentVariable)), c => RunBatchAsync(c, mint), ct);
 
     private readonly object _literalsGate = new();
@@ -242,6 +242,9 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         foreach (var item in CredentialItems(actor))
             if (SecretOrNull(item) is { Length: > 0 } value)
                 values.Add(value);
+        // A subscription login's tokens sit in auth.json, not in a secret item; read from here when the home is on this machine (the session itself redacts them from inside its container).
+        if (profile.Codex?.Home is { Length: > 0 } codexHome)
+            values.AddRange(CodexAgent.Instance.FileSecrets(name => name == "CODEX_HOME" ? codexHome : null));
         lock (_literalsGate)
             _literals[key] = (DateTimeOffset.UtcNow, values);
         return values;
@@ -252,7 +255,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     {
         List<string?> items =
         [
-            profile.ClaudeCode?.ApiKeySecret, profile.ClaudeCode?.OauthTokenSecret, profile.ClaudeCode?.ApiFallbackKeySecret, profile.Driven?.PushSecret, profile.Driven?.Forge?.TokenSecret, profile.Http?.ApiKeySecret,
+            profile.ClaudeCode?.ApiKeySecret, profile.Codex?.ApiKeySecret, profile.ClaudeCode?.OauthTokenSecret, profile.ClaudeCode?.ApiFallbackKeySecret, profile.Driven?.PushSecret, profile.Driven?.Forge?.TokenSecret, profile.Http?.ApiKeySecret,
             .. profile.Driven?.ResolvedRunners().Select(r => r.ApiKeySecret) ?? [],
             .. profile.Http?.Accounts?.Where(a => a.Name == actor).Select(a => a.Model?.ApiKeySecret) ?? [],
         ];
@@ -400,7 +403,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         var (replanned, ran, fallback) = await RunOnRunnersAsync(c, mint, setup, routes, ready, tasks, checkout, steps);
         var retro = await BatchLifecycle.RetroAsync(c, settings.Learning is { Retro: true }, learning, setup.Services.Retro, setup.Services.RetroSink);
         await AutopsiesAsync(c, settings, setup.Services);
-        return BatchLifecycle.Result(c, unresolved, replanned, ran, routes[0].Delivery, setup.Priced, setup.Claude.Version, plan, retro, fallback);
+        return BatchLifecycle.Result(c, unresolved, replanned, ran, routes[0].Delivery, setup.Priced, setup.Version, plan, retro, fallback);
     }
 
     /// <summary>Whether best-of-N must keep the batch's repository from free models: anything the data classifier does not vouch for. Nothing is looked up when best-of-N is off.</summary>
@@ -417,7 +420,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     /// moves that task's next session to the next pool, and the pool each session ran on is written on the task's run record, not the batch's.</summary>
     private async Task<BatchRoute> RouteAsync(BatchRunContext c, DrivenSettings settings, IReadOnlyList<ResolvedTask> tasks)
     {
-        if (!_routing.On)
+        if (!_routing.On || CodexBatch.Runs(profile))
             return BatchRoute.None;
         var (_, kind) = PresetOf(c.Request, settings);
         var size = tasks.Select(t => t.Size ?? "M").OrderBy(z => z switch { "S" => 0, "M" => 1, _ => 2 }).LastOrDefault();
@@ -449,9 +452,11 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     {
         CheckArm(c.Request.Driven!);
         var s = services ?? throw new ChargehandException(ErrorCode.ContainerUnavailable, "driven sessions are on, but no container engine is set up for them", "Check driven.runner in the profile, or install Docker.");
+        if (CodexBatch.Runs(profile))
+            return CodexSetupOf(c, s, settings, options, gate, sessions);
         var claude = profile.ClaudeCode ?? throw new ChargehandException(ErrorCode.InvalidRequest, "driven sessions need a claude_code block in the profile", "Add claude_code with an api_key_secret or an oauth_token_secret.");
         claude.CheckApiFallback();
-        var image = settings.Images is { Count: > 0 } images ? images[0] : throw new ChargehandException(ErrorCode.InvalidRequest, "driven.images is empty", "List the session image by digest in driven.images.");
+        var image = ImageOf(settings);
         var (drivenPreset, kind) = PresetOf(c.Request, settings);
         // An account runs on its own key, or on the server's only where the profile lets it (ADR 0053); an API key has a dollar price, so its cap binds.
         var own = new AccountCredentials(profile.Http?.Accounts).For(c.Actor);
@@ -459,9 +464,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         var perTaskUsd = Math.Min(kind.Budget.MaxUsd, c.Request.Driven!.MaxUsdTotal ?? decimal.MaxValue);
         var limits = DrivenBatch.Limits(c.Request, options, drivenPreset, perTaskUsd, priced, _tasks, gate);
         // No push_secret: the GitHub App pushes, once the checkout says the remote is on GitHub (PushOf).
-        var push = settings.PushSecret is { } pushSecret ? new PushCredential(Resolve(s, pushSecret)) : s.AppToken is not null ? null : throw new ChargehandException(ErrorCode.CredentialUnavailable,
-            "driven.push_secret is not set and there is no GitHub App (driven.integrator), so nothing could be pushed",
-            "Set driven.integrator's app_id and private_key_secret to push as the App, or name the secret item that holds a push credential in driven.push_secret.");
+        var push = PushOf(s, settings);
         var credential = own?.ApiKeySecret ?? (priced ? claude.ApiKeySecret : claude.OauthTokenSecret)
             ?? throw new ChargehandException(ErrorCode.CredentialUnavailable, "claude_code names no credential", "Set api_key_secret or oauth_token_secret.");
         var modelEnvironment = ModelEnvironment(priced, Resolve(s, credential));
@@ -469,6 +472,13 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
         // The session names its model (ADR 0095): an unresolved placeholder would leave the CLI to pick one, and the batch would price a model that did not run.
         return new BatchSetup(s, settings, claude, image, drivenPreset, routed ?? profile.ResolveModel(kind.Model) ?? kind.Model, own, priced, limits, push, modelEnvironment, SitesOf(s), fallbackSetup, sessions);
     }
+
+    private static string ImageOf(DrivenSettings settings) => settings.Images is { Count: > 0 } images ? images[0] : throw new ChargehandException(ErrorCode.InvalidRequest, "driven.images is empty", "List the session image by digest in driven.images.");
+
+    /// <summary>The push credential: <c>driven.push_secret</c>; null when the GitHub App pushes, once the checkout says the remote is on GitHub (PushOf).</summary>
+    private static PushCredential? PushOf(DrivenServices s, DrivenSettings settings) => settings.PushSecret is { } pushSecret ? new PushCredential(Resolve(s, pushSecret)) : s.AppToken is not null ? null : throw new ChargehandException(ErrorCode.CredentialUnavailable,
+        "driven.push_secret is not set and there is no GitHub App (driven.integrator), so nothing could be pushed",
+        "Set driven.integrator's app_id and private_key_secret to push as the App, or name the secret item that holds a push credential in driven.push_secret.");
 
     /// <summary>The session's model credential, the one variable the batch's sessions share. The model a session runs, and its subagents' (<c>CLAUDE_CODE_SUBAGENT_MODEL</c>), come from the route it is given
     /// (D-113), so they are not here: this is also what the handover's secret scan is told, and a model's name is no secret.</summary>
@@ -725,7 +735,7 @@ public sealed class DrivenRun(Profile profile, IRunLog log, string rootDirectory
     }
 
     /// <summary>Whether a batch of <paramref name="actor"/> runs on an API key, which has a dollar price, rather than a subscription (ADR 0082).</summary>
-    public bool Priced(string? actor) => new AccountCredentials(profile.Http?.Accounts).For(actor) is not null || profile.ClaudeCode?.ApiKeySecret is not null;
+    public bool Priced(string? actor) => CodexBatch.Runs(profile) ? profile.Codex?.ApiKeySecret is not null : new AccountCredentials(profile.Http?.Accounts).For(actor) is not null || profile.ClaudeCode?.ApiKeySecret is not null;
 
     /// <summary>What a task about to start is expected to cost (CHARGEHAND-438), from the learning records <paramref name="sees"/> admits; without records, the flat budget.</summary>
     public async Task<TaskForecast> ForecastAsync(ForecastQuery query, Func<string?, bool> sees, CancellationToken ct)

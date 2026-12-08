@@ -15,6 +15,7 @@ public sealed class RunnerJsonContextTests
     {
         Same(new RunnerStart("r1", Text, "w", "o", "n", new() { ["A"] = Text }, 1024, 1.5, 64, ["session", Text], ["cache-npm-0123456789ab"]), RunnerJsonContext.Default.RunnerStart);
         Same(new RunnerStart("r1", "i", "w", "o", "n", [], 1024, 1, 64, ["session"]), RunnerJsonContext.Default.RunnerStart);
+        Same(new RunnerStart("r1", "i", "w", "o", "n", [], 1024, 1, 64, ["session"], CodexHome: "/srv/codex-home"), RunnerJsonContext.Default.RunnerStart);
         Same(new RunnerService("b1", "db", "i", "n", 5432, new() { ["P"] = Text }, ["/var/lib"], 512), RunnerJsonContext.Default.RunnerService);
         Same(new RunnerSignal("c1", "TERM"), RunnerJsonContext.Default.RunnerSignal);
         Same(new RunnerVolume("v1", "r1"), RunnerJsonContext.Default.RunnerVolume);

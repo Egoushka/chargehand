@@ -5,6 +5,7 @@ using Chargehand.Modules.Gateway.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.Modules.Sessions.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 
 namespace Chargehand.Onboarding;
@@ -79,7 +80,10 @@ public static partial class Doctor
         if (env.FileExists(profilePath))
             results.Add(new(CheckStatus.Ok, "profile", $"{profilePath} loads and validates"));
 
-        CheckModelCredential(profile, env, results);
+        if (profile.Driven?.Agent == DrivenAgents.Codex)
+            CheckCodex(profile, env, results);
+        else
+            CheckModelCredential(profile, env, results);
         if (profile.Http is { } http)
             results.Add(await CheckServerAsync(profile, http, env, ct));
         var runners = profile.Driven?.ResolvedRunners() ?? [];
@@ -101,6 +105,36 @@ public static partial class Doctor
 
     /// <summary>The address <c>serve</c> answers on, as the CLI's client commands compute it.</summary>
     public static Uri ServerUrl(HttpSettings http) => new($"http://{(http.Listen is "0.0.0.0" or "::" ? "127.0.0.1" : http.Listen)}:{http.Port}");
+
+    /// <summary>ADR 0109: the credential of a <c>driven.agent: codex</c> profile. A <c>home</c> login is mounted writable into the session, so its code can read it, and no cap counts it: both are warnings, not failures.</summary>
+    /// <summary>True when every runner is reached over loopback, so a path in the profile is a path on the machine doctor runs on.</summary>
+    private static bool OnRunnerHostOnly(Profile profile) =>
+        (profile.Driven?.ResolvedRunners() ?? []).All(r => Uri.TryCreate(r.Url, UriKind.Absolute, out var uri) && uri.IsLoopback);
+
+    private static void CheckCodex(Profile profile, IDoctorEnvironment env, List<CheckResult> results)
+    {
+        var codex = profile.Codex!;
+        if (codex.Home is { } home)
+        {
+            results.Add(env.FileExists(Path.Combine(home, "auth.json"))
+                ? new(CheckStatus.Warn, "model credential",
+                    $"codex runtime; ChatGPT login from {home}; the login is readable by the session's code (the directory is mounted writable into the session container), and the dollar and percentage caps do not count it",
+                    "run sessions on a login you own on a machine you control; use codex.api_key_secret to keep a per-token key under the caps")
+                : new(OnRunnerHostOnly(profile) ? CheckStatus.Fail : CheckStatus.Warn, "model credential",
+                    OnRunnerHostOnly(profile)
+                        ? $"codex.home {home} holds no auth.json on this machine"
+                        : $"codex.home {home} holds no auth.json on this machine; the runner is another machine, so it is the one that has to hold it",
+                    "run `codex login` with CODEX_HOME set to that directory (on the runner's host when the runner is another machine)"));
+            if (profile.Driven?.BestOfN is not null)
+                results.Add(new(CheckStatus.Warn, "best of n", "driven.best_of_n is set, and a Codex home login runs one session at a time, so each task runs once",
+                    "remove driven.best_of_n, or use codex.api_key_secret to run attempts side by side"));
+            return;
+        }
+        var item = codex.ApiKeySecret!;
+        results.Add(env.SecretResolves(profile, item)
+            ? new(CheckStatus.Ok, "model credential", $"codex runtime; API key from item {item} (per-token billing)")
+            : Missing("model credential", item, "codex.api_key_secret", CheckStatus.Fail));
+    }
 
     private static void CheckModelCredential(Profile profile, IDoctorEnvironment env, List<CheckResult> results)
     {
@@ -243,6 +277,8 @@ public static partial class Doctor
                 if (account.Model?.ApiKeySecret is { } accountKey)
                     uses.Add((accountKey, $"http.accounts.{account.Name}.model.api_key_secret", true));
         }
+        if (profile.Codex?.ApiKeySecret is { } codexKey)
+            uses.Add((codexKey, "codex.api_key_secret", string.Equals(profile.Driven?.Agent, DrivenAgents.Codex, StringComparison.Ordinal)));
         if (profile.Telemetry is { } t)
         {
             uses.Add((t.PublicKeySecret, "telemetry.public_key_secret", true));

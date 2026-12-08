@@ -423,6 +423,31 @@ An `http` URL is reached through a second forward on the batch's egress containe
 
 **Measured (2026-10-10).** `scripts/driven-e2e.sh` with `CHARGEHAND_E2E_MODEL_URL` set to a Bifrost gateway (a virtual key limited to Anthropic models, 20 USD a month, sent as `x-api-key`; session image 0.8.4, Claude Code 2.1.283, local OrbStack): one task on the Python repository ended `completed` in a draft pull request on the local remote, `credential_delivery: gateway_key`, 2,837 input plus output tokens, 0.17 USD, every case ok including the cancel case and the credential scan. The first attempt failed on an address-literal forward target and the second ended `needs_input` because the server's research worker had no `claude_code.base_url`; both are the notes above. One task, one synthetic repository, a local remote.
 
+## Running sessions with Codex
+
+Sessions run Claude Code unless the profile says `driven.agent: codex`. Codex sessions run `codex exec --json` in the same container, on the same network, with the same `change` skill text sent as the prompt, and end in the same bundle, checks and pull request ([ADR 0109](../adr/0109-codex-as-a-second-driven-agent-on-a-subscription-login.md)). <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/CodexAgent.cs -->
+
+```json
+{
+  "driven": { "agent": "codex" },
+  "codex": { "version": "0.174.0", "home": "/var/lib/chargehand/codex-home" }
+}
+```
+
+1. On the runner's host, use a directory that holds only this login, and sign in with `CODEX_HOME=/var/lib/chargehand/codex-home codex login`. The directory then holds an `auth.json`. <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+2. Let the session's user write to it: sessions run as user and group `10001`, so `chown -R 10001:10001 /var/lib/chargehand/codex-home`. <!-- cites: src/Modules/Chargehand.Modules.Runners/Api/ContainerSpec.cs -->
+3. Start the runner with `--codex-homes /var/lib/chargehand/codex-home`, the same path written the same way. <!-- cites: src/Modules/Chargehand.Modules.Runners/Api/RunnerPolicy.cs -->
+4. Set `codex.version` to the `CODEX_VERSION` the session image was built with (`images/session`); a session whose `codex --version` differs refuses to start. <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/AgentVersion.cs -->
+5. The hosts a login needs (`chatgpt.com`, `auth.openai.com`; `api.openai.com` with `codex.api_key_secret`) are added to the batch's egress allowlist for you. <!-- cites: src/Chargehand.Driven/Driven/CodexBatch.cs -->
+6. Run `chargehand doctor`: it warns on a login and fails when a local directory holds no `auth.json`. <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+
+**The login is not as private as Claude's.** With a Claude subscription the token never enters the session container. A Codex login is mounted writable at `/codex-home`, because Codex refreshes its tokens by writing a new file and renaming it over `auth.json`, so the session's code can read it. The whole directory is mounted, not only `auth.json`, so the session's code can also change files Codex reads from it next time (`config.toml`, `AGENTS.md`) and leave its own transcripts there. Keep one directory per login that only chargehand uses, and use a login you own, on a machine you control. <!-- cites: src/Modules/Chargehand.Modules.Runners/Api/ContainerTemplate.Codex.cs -->
+
+### What differs from Claude sessions
+- Sessions on one login run one at a time: two sessions refreshing the same `auth.json` can invalidate each other's refresh token. The limit is the number of distinct homes configured. <!-- cites: src/Chargehand.Driven/Driven/CodexBatch.cs -->
+- The dollar caps do not count a login, and Codex reports no share of the plan's window, so the percentage caps cannot hold on it. With `api_key_secret`, a run is priced from its token counts and the profile's price table, and a model with no price is refused with `runtime_uncapped`, because every priced run has a dollar cap. Codex reports its tokens only when a `codex exec` process ends, so a priced run's token and dollar caps are checked when a turn ends, not during one: a single long turn can pass the cap, and the session's wall clock is what stops it. <!-- cites: src/Modules/Chargehand.Modules.Sessions/Api/CodexAgent.cs -->
+- A session that reaches its plan's limit waits and resumes. There is no API-key fallback and no goal-reminder hook; the check gate still re-prompts. <!-- cites: tests/Chargehand.Modules.Sessions.Tests/CodexDriverTests.cs -->
+
 ## Not done yet
 
 - **First deployment, measured (2026-10-05).** On a VPS (a runner and a socket proxy in front of the engine, the release images by digest, a private target repository): the first batch, one test-only task, ended `completed` on the fourth attempt, with a draft pull request on the private repository (one file, +27 lines, base the pinned commit), chargehand's own run of the repository's check in a fresh container exiting 0 in 42 s, 9,560 tokens. Each earlier attempt found one defect that no run on a Mac or with fakes could show: (1) the workspace helper was refused the checkout (`dubious ownership`; a Mac's bind mounts hide the owner) and a 404 on cleanup hid that error; (2) the runner's egress request carried no forward, so a session's call back to the server was refused; (3) the host's policy rejected a raw socket mount, so a socket proxy now sits in front (it cannot see request bodies, so the runner's own API stays the gate); (4) `repository_roots` did not cover the checkouts a session names. All four are fixed and in the [server guide](server.md#runner-driven-sessions). Still open: the credential gateway; the per-task output volume is kept (the stream is read from it) and nothing removes it, about 36 to 304 KB per task; and the server could accept its own checkouts for a run token's calls without the roots entry.

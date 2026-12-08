@@ -66,15 +66,16 @@ public class DrivenRunTests
             IBatchPlanner? planner = null, IStackSeeder? stacker = null, DrivenPlanning? planning = null, ILearningStore? learning = null, DrivenLearning? learningSettings = null,
             IBatchRetro? retro = null, IRetroSink? retroSink = null, DrivenGovernor? governor = null, IBranchSeeder? brancher = null, IReadOnlyList<AccountSettings>? accounts = null,
             IHostSource? host = null, DrivenAdmission? admission = null, int maxParallel = 2, bool records = false, string? pushSecret = PushSecret,
-            Func<RemoteRepository, CancellationToken, Task<string>>? appToken = null, ClaudeCodeSettings? claude = null, ApiFallback? fallback = null, IReadOnlyDictionary<string, ModelPrice>? prices = null,
+            Func<RemoteRepository, CancellationToken, Task<string>>? appToken = null, ClaudeCodeSettings? claude = null, CodexSettings? codex = null, string? agent = null, ApiFallback? fallback = null, IReadOnlyDictionary<string, ModelPrice>? prices = null,
             PoolsSettings? pools = null, IFailureAutopsy? autopsy = null, IFailureClusterSink? clusterSink = null)
         {
             Log = log ?? new JsonlRunLog(Path.Combine(Dir.Path, "log.jsonl"));
             Profile = Runs.Profile(dir ?? Dir.Path) with
             {
-                ClaudeCode = claude ?? (apiKey ? new ClaudeCodeSettings("2.1.283", ApiKeySecret: "gateway-key") : new ClaudeCodeSettings("2.1.283", OauthTokenSecret: "claude-code-oauth-token")),
+                Codex = codex,
+                ClaudeCode = codex is not null ? claude : claude ?? (apiKey ? new ClaudeCodeSettings("2.1.283", ApiKeySecret: "gateway-key") : new ClaudeCodeSettings("2.1.283", OauthTokenSecret: "claude-code-oauth-token")),
                 Driven = new DrivenSettings(enabled, MaxParallel: maxParallel, Admission: admission, Images: [Image], PushSecret: pushSecret,
-                    Network: new DrivenNetwork(McpForward: mcpForward, ModelUrl: modelUrl, OtlpUrl: otlpUrl), Limits: limits, Integrator: integrator, Forge: forge, Planning: planning, Learning: learningSettings, Governor: governor),
+                    Network: new DrivenNetwork(McpForward: mcpForward, ModelUrl: modelUrl, OtlpUrl: otlpUrl), Limits: limits, Integrator: integrator, Forge: forge, Planning: planning, Learning: learningSettings, Governor: governor, Agent: agent ?? (codex is null ? null : DrivenAgents.Codex)),
                 Telemetry = telemetry,
                 Http = accounts is null ? null : new HttpSettings("api-key", Accounts: accounts),
                 Prices = prices ?? new Dictionary<string, ModelPrice> { ["p/small"] = new(0.1m, 0.5m, 0.01m, 0.125m), ["provider/claude-sonnet-5-5"] = new(3m, 15m, 0.3m, 3.75m) },
@@ -114,11 +115,11 @@ public class DrivenRunTests
         }
     }
 
-    private static RunRequest Request(params string[] goals) =>
+    internal static RunRequest Request(params string[] goals) =>
         new("request/v1", "Run the tasks.", new RequestContext(false, "driven", Repository: new RepositoryRef("/srv/repo", Commit)),
             Driven: new RequestDriven([.. goals.Select((g, i) => new DrivenTask($"t{i + 1}", Goal: g))], MaxTokensTotal: 10_000_000, MaxUsdTotal: 5m));
 
-    private static string Token(TaskGrant g) => $"tok-{g.RunId}";
+    internal static string Token(TaskGrant g) => $"tok-{g.RunId}";
 
     private static JsonElement BatchTasks(ResultContract result) =>
         JsonDocument.Parse(result.Artifacts.Single(a => a.Kind == "driven-batch").Content!).RootElement.GetProperty("tasks");

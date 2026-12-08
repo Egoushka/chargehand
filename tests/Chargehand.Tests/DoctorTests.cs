@@ -91,6 +91,70 @@ public class DoctorTests
     }
 
     [Fact]
+    public async Task A_codex_home_login_warns_that_the_sessions_code_can_read_it_and_that_caps_do_not_count_it()
+    {
+        using var dir = new TempDir();
+        var env = Healthy(dir);
+        env.Files.Add("/codex/auth.json");
+        var json = Full.Replace("\"claude_code\":{\"version\":\"2.1.283\",\"api_key_secret\":\"anthropic-key\"},", "\"codex\":{\"version\":\"0.1.0\",\"home\":\"/codex\"},")
+            .Replace("\"driven\":{\"enabled\":true,", "\"driven\":{\"enabled\":true,\"agent\":\"codex\",");
+        var line = Line(await RunAsync(env, json), "model credential");
+
+        Assert.Equal(CheckStatus.Warn, line.Status);
+        Assert.Contains("readable by the session's code", line.Message);
+        Assert.Contains("caps do not count it", line.Message);
+    }
+
+    [Fact]
+    public async Task A_codex_home_without_an_auth_file_fails_on_this_machine_warns_for_another_runner_and_an_api_key_item_is_checked_like_a_secret()
+    {
+        using var dir = new TempDir();
+        var env = Healthy(dir);
+        var home = Full.Replace("\"claude_code\":{\"version\":\"2.1.283\",\"api_key_secret\":\"anthropic-key\"},", "\"codex\":{\"version\":\"0.1.0\",\"home\":\"/codex\"},")
+            .Replace("\"driven\":{\"enabled\":true,", "\"driven\":{\"enabled\":true,\"agent\":\"codex\",");
+        var remote = Line(await RunAsync(env, home), "model credential");
+        Assert.Equal(CheckStatus.Warn, remote.Status);
+        Assert.Contains("the runner is another machine", remote.Message, StringComparison.Ordinal);
+        Assert.Equal(CheckStatus.Fail, Line(await RunAsync(env, home.Replace("http://runner.example:4310", "http://127.0.0.1:4310")), "model credential").Status);
+
+        var key = home.Replace("\"home\":\"/codex\"", "\"api_key_secret\":\"openai-key\"");
+        Assert.Equal(CheckStatus.Fail, Line(await RunAsync(env, key), "model credential").Status);
+        env.Secrets.Add("openai-key");
+        Assert.Equal(CheckStatus.Ok, Line(await RunAsync(env, key), "model credential").Status);
+    }
+
+    [Fact]
+    public async Task A_codex_home_login_with_best_of_n_set_warns_that_each_task_runs_once()
+    {
+        using var dir = new TempDir();
+        var env = Healthy(dir);
+        env.Files.Add("/codex/auth.json");
+        var json = Full.Replace("\"claude_code\":{\"version\":\"2.1.283\",\"api_key_secret\":\"anthropic-key\"},", "\"codex\":{\"version\":\"0.1.0\",\"home\":\"/codex\"},")
+            .Replace("\"driven\":{\"enabled\":true,", "\"driven\":{\"enabled\":true,\"agent\":\"codex\",\"best_of_n\":{\"free_models\":[\"m/free\"],\"private_free\":[\"m/free\"],\"escalation_model\":\"m/paid\"},");
+
+        var line = Line(await RunAsync(env, json), "best of n");
+
+        Assert.Equal(CheckStatus.Warn, line.Status);
+        Assert.Contains("each task runs once", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_codex_api_key_item_is_listed_among_the_secrets_with_its_field()
+    {
+        using var dir = new TempDir();
+        var env = Healthy(dir);
+        var key = Full.Replace("\"claude_code\":{\"version\":\"2.1.283\",\"api_key_secret\":\"anthropic-key\"},", "\"codex\":{\"version\":\"0.1.0\",\"api_key_secret\":\"openai-key\"},")
+            .Replace("\"driven\":{\"enabled\":true,", "\"driven\":{\"enabled\":true,\"agent\":\"codex\",");
+
+        var missing = Line(await RunAsync(env, key), "secret openai-key");
+        Assert.Equal(CheckStatus.Fail, missing.Status);
+        Assert.Contains("codex.api_key_secret", missing.Message);
+
+        env.Secrets.Add("openai-key");
+        Assert.Equal(CheckStatus.Ok, Line(await RunAsync(env, key), "secret openai-key").Status);
+    }
+
+    [Fact]
     public async Task A_profile_that_does_not_load_is_one_failing_line_with_the_action_and_nothing_else_runs()
     {
         using var dir = new TempDir();
