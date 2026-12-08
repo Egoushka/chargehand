@@ -1,7 +1,7 @@
 ---
 title: "Web UI"
-description: "The operator console at /console/: how to turn it on, how to sign in, what each screen does, how it is built, and the security trade-off of keeping the key in the tab."
-order: 5
+description: "The operator console at /console/: how to turn it on, sign in, what each screen does, how it is built, and the security trade-off of keeping the key in the tab."
+order: 8
 section: "Guides"
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "Support checking and signed results"
 description: "How chargehand checks that a cited text supports its claim, and how a result is signed with your key and verified offline."
-order: 12
+order: 18
 section: "Concepts"
 ---
 
