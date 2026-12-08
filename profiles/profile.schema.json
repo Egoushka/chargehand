@@ -801,6 +801,7 @@
     "telemetry": {
       "type": "object",
       "additionalProperties": false,
+      "required": ["otlp_endpoint", "public_key_secret", "secret_key_secret"],
       "properties": {
         "otlp_endpoint": {
           "type": "string",

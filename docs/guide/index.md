@@ -50,6 +50,8 @@ Sources: [README](../../README.md#how-it-works), [ADR 0009](../adr/0009-result-c
 ## Where to go next
 
 - [What it does, and how we know](capabilities.md): each capability with its status and the evidence behind it.
+- [Get started in 10 minutes](get-started.md): install the tool, check the setup, ask one question, and send a report if it breaks.
+- [Troubleshooting](troubleshooting.md): every first-run error with its fix, and what `chargehand report` leaves out.
 - [Quickstart](quickstart.md): one question from a checkout, end to end.
 - [Install with Docker Compose](install.md): the release images on one Docker host, Core only or with the runner behind a socket proxy, and a first run.
 - [Use it from an MCP client](mcp.md): the `orchestrate` tool over stdio or HTTP.

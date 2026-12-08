@@ -1,0 +1,35 @@
+name: Bug report
+description: chargehand ran and did something wrong, or crashed
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. A report with the bundle below can usually be fixed without a round of questions.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The command you ran and what you saw. Cut out anything private before you paste it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The smallest set of steps you know. "It happened once" is fine to say.
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `chargehand report`
+      description: |
+        Run `chargehand report` and paste the file it writes (or `chargehand report --stdout`). It holds versions, the doctor's checks, your profile and the shape of your last run, with keys, home paths, hosts and request text taken out. Read it before you post it; add `--redact <name>` for a project or company name it should also hide. [What is in it](https://github.com/Egoushka/chargehand/blob/main/docs/guide/troubleshooting.md#the-report-bundle).
+      render: markdown
+    validations:
+      required: true

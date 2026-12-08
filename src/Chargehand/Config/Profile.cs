@@ -134,6 +134,7 @@ public sealed record Profile(
                 "Fix memory in the profile; docs/guide/reference.md lists the fields.");
         if (profile.PromptEnhancer is { } enhancer)
             enhancer.Validate(servers.Keys);
+        profile.Telemetry?.Validate();
         profile.Http?.Validate();
         foreach (var (preset, uses) in profile.PresetServices ?? new Dictionary<string, IReadOnlyList<ServiceUse>>())
             foreach (var use in uses)

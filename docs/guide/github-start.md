@@ -7,6 +7,20 @@ section: "Guides"
 
 You label an issue `chargehand`; chargehand works on it in a container and opens a draft pull request whose body closes the issue when it merges. This page is the short version of [Start work from GitHub](intake.md). It assumes a server that already runs [driven sessions](driven.md) (`driven.enabled`, the session images and a runner). No push credential is needed: the App you create below also pushes the branch and opens the pull request. Not yet run against GitHub end to end: the calls are tested against a fake host ([ADR 0051](../adr/0051-intake-from-github.md) lists what is UNKNOWN).
 
+## Before you start
+
+<!-- cites: src/Chargehand.Automation/GitHubIntakeHost.cs -->
+Intake runs inside a chargehand server that can start containers, so three things come first, and none of them is the homelab, a gateway, a tracing service or a secret store of any kind.
+
+| you need | where |
+|---|---|
+| A host with Docker, running the chargehand server in driven mode | [Install with Docker Compose](install.md), the `driven` profile: the server, the runner and the session image pinned by digest |
+| One model credential the server can read from its environment | `ANTHROPIC_API_KEY` (billed per token) or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (your Claude subscription). A ChatGPT or Codex subscription is not a runtime yet |
+| Secrets as environment variables | an item named `chargehand-app-key` is read from `CHARGEHAND_APP_KEY`: upper case, dashes as underscores. The profile's `secrets` list, `{ "env": true }`, is the default source. A PEM goes into `.env` on one line with `\n` escapes, or as a quoted multi-line value (`deploy/compose/.env.example` says so) |
+
+<!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
+When something does not happen, run `docker compose exec chargehand dotnet /app/bin/Chargehand.Cli.dll doctor` first: it names the missing secret, the runner it cannot reach and the image that is not pinned. To report it, run the same command with `report --stdout` instead of `doctor` and paste the output into a [setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml). The [troubleshooting page](troubleshooting.md#docker-compose-and-github-intake) lists the usual causes.
+
 ## 1. Create the GitHub App
 
 On GitHub: Settings, Developer settings, GitHub Apps, New GitHub App.

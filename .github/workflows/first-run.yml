@@ -1,0 +1,63 @@
+name: first-run
+
+# What a stranger meets between finding the repository and sending a bug report: the commands of docs/guide/get-started.md
+# run in a clean container, and the issue forms validate against GitHub's schemas. It runs on every pull request that
+# touches those files or the code they call, and on main after a merge.
+on:
+  pull_request:
+    paths:
+      - "docs/guide/get-started.md"
+      - "docs/guide/troubleshooting.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/first-run.yml"
+      - "scripts/quickstart-check.sh"
+      - "src/Chargehand/Onboarding/**"
+      - "src/Chargehand.Cli/**"
+      - "src/Shared/Chargehand.Kernel/Redaction.cs"
+      - "Directory.Build.props"
+  push:
+    branches: [main]
+    paths:
+      - "docs/guide/get-started.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "scripts/quickstart-check.sh"
+      - "src/Chargehand/Onboarding/**"
+      - "src/Chargehand.Cli/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-run-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quickstart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Packs the CLI from this commit, then runs the page's commands in mcr.microsoft.com/dotnet/sdk with no profile, secrets or agent CLI.
+      - run: scripts/quickstart-check.sh
+
+  issue-forms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The forms and the contact links match GitHub's schemas
+        run: |
+          pipx run check-jsonschema==0.40.0 --builtin-schema vendor.github-issue-forms .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/setup.yml .github/ISSUE_TEMPLATE/idea.yml
+          pipx run check-jsonschema==0.40.0 --builtin-schema vendor.github-issue-config .github/ISSUE_TEMPLATE/config.yml
+      - name: Every form asks for the report bundle that setup and bug reports need
+        run: |
+          for form in bug setup; do
+            grep -q 'chargehand report' ".github/ISSUE_TEMPLATE/$form.yml" || { echo "$form.yml does not ask for chargehand report"; exit 1; }
+          done

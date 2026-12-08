@@ -17,6 +17,9 @@ public static partial class Redaction
         return Spend().Replace(text, "${k}[redacted]");
     }
 
+    /// <summary>Only what has an unmistakable shape (an <c>sk-</c> key, a bearer or basic credential), for text where a word such as "key:" is meant literally.</summary>
+    public static string ScrubShapes(string text) => AuthScheme().Replace(ApiKey().Replace(text, "sk-[redacted]"), "${scheme} [redacted]");
+
     [GeneratedRegex(@"(?<![A-Za-z0-9_])sk-[^\s)""',]+")]
     private static partial Regex ApiKey();
 

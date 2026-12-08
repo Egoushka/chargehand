@@ -1,0 +1,35 @@
+name: Setup problem
+description: Install, first run, a runtime or GitHub intake does not work for you
+labels: [setup, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [troubleshooting page](https://github.com/Egoushka/chargehand/blob/main/docs/guide/troubleshooting.md) first: it lists the errors people meet in the first hour, each with its fix.
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did you get stuck
+      options:
+        - Installing chargehand
+        - chargehand doctor
+        - Connecting Claude Code, OpenCode or another agent
+        - My first question (chargehand run or MCP)
+        - Docker Compose server
+        - GitHub App and issue-to-pull-request
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: The step, and what it printed
+      description: Copy the command and its output. A model or provider you use that is not Claude Code or OpenCode belongs here too.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Output of `chargehand report`
+      description: Run `chargehand report` and paste the file it writes. Keys, home paths, hosts and request text are taken out; read it before you post it. If chargehand will not even start, say so and paste the install output instead.
+      render: markdown

@@ -452,4 +452,18 @@ public class ProfileTests
 
     [Fact]
     public void The_command_limit_defaults_to_fifteen_seconds() => Assert.Equal(TimeSpan.FromSeconds(15), new Profile("profile/v1").CommandTimeout);
+    [Theory]
+    [InlineData("""{"otlp_endpoint":"https://t.example/api/public/otel"}""")]
+    [InlineData("""{"otlp_endpoint":"https://t.example/api/public/otel","public_key_secret":"pk"}""")]
+    [InlineData("""{"public_key_secret":"pk","secret_key_secret":"sk"}""")]
+    public void A_telemetry_block_without_its_endpoint_and_both_key_names_is_refused_at_load(string telemetry)
+    {
+        using var dir = new TempDir();
+        var path = dir.Write("local.json", $$$"""{"schema":"profile/v1","telemetry":{{{telemetry}}}}""");
+
+        var e = Assert.Throws<ChargehandException>(() => Profile.Load(path));
+
+        Assert.Equal(ErrorCode.InvalidRequest, e.Code);
+        Assert.StartsWith("telemetry:", e.Message);
+    }
 }
