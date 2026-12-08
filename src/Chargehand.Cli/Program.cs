@@ -298,7 +298,7 @@ if (argv is ["report", .. var reportArgs])
     var (_, reportRunLog) = InstallPaths.Resolve(reportProfileLog, Directory.GetCurrentDirectory(), AppContext.BaseDirectory,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify));
     return await Chargehand.Onboarding.ReportCli.RunAsync(reportArgs, profilePath, reportRunLog, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(),
-        new Chargehand.Onboarding.SystemReportHost(), Directory.GetCurrentDirectory(), DateTimeOffset.UtcNow, Console.Out, Console.Error, stop.Token);
+        new Chargehand.Onboarding.SystemReportHost(), Directory.GetCurrentDirectory(), TimeProvider.System.GetUtcNow(), Console.Out, Console.Error, stop.Token);
 }
 if (argv is ["doctor", .. var doctorArgs])
 {

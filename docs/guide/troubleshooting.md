@@ -178,7 +178,8 @@ A test plants a key of each shape, a home path, a private host and a private nam
 
 ## Report a problem
 
-If a fix above does not work, or the message is not listed, run `chargehand report` and open an issue: https://github.com/Egoushka/chargehand/issues/new/choose. Three forms exist ([.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE/)):
+If a fix above does not work, or the message is not listed, run `chargehand report` and open an issue: https://github.com/Egoushka/chargehand/issues/new/choose. Three forms exist ([.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPLATE/)): <!-- cites: .github/ISSUE_TEMPLATE/config.yml -->
+<!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
 
 - [Setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml): install, `doctor` or a first run that fails. Paste the report. <!-- cites: .github/ISSUE_TEMPLATE/setup.yml -->
 - [Bug](https://github.com/Egoushka/chargehand/issues/new?template=bug.yml): something behaves differently from the docs or an ADR. <!-- cites: .github/ISSUE_TEMPLATE/bug.yml -->

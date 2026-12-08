@@ -225,6 +225,7 @@ capabilities.md	b8a406ca79	It ran for v0.4.1, and no test covers it.
 capabilities.md	4537920500	The registry lists `io.github.Egoushka/chargehand` 0.4.1 (checked on 2
 capabilities.md	9e4c735932	The `Chargehand` 0.4.0 README has the ownership line in lower case, wh
 capabilities.md	21e6562587	Goal 0.7 in [ROADMAP.md](../../ROADMAP.md), [ADR 0035](../adr/0035-san
+capabilities.md	3fbc87e3e9	[SandboxTests](../../tests/Chargehand.Tests/SandboxTests.cs) run the m
 capabilities.md	cca32ae50e	On 2026-09-29 `scripts/write-e2e.sh` ran on macOS with the signed-in C
 capabilities.md	c34286eff6	What is missing: [Writing nodes](#writing-nodes).
 capabilities.md	1b6f29d548	Goal 0.8 in [ROADMAP.md](../../ROADMAP.md).
@@ -539,6 +540,10 @@ driven.md	c457961566	The App's JWT (RS256, signed with the key from the secret s
 driven.md	b32c0ab807	A GitHub App is installed once per account or organisation, so chargeh
 driven.md	50430e0920	An owner the App is installed on later is picked up at the next call, 
 driven.md	56e494db88	A repository whose owner has no installation is reported as `the GitHu
+driven.md	0bdcfec290	`always_ask` is a list of repositories that are `ask` whatever else sa
+driven.md	70ddc5c5ae	A `[partial]` pull request is never touched. chargehand never bypasses
+driven.md	d3f399fa6e	A repository with no required checks merges as soon as GitHub calls it
+driven.md	16238902c5	The pull request's body says which of these applies.
 driven.md	def633ea76	**CI fixer.** On a listed repository, chargehand then watches the pull
 driven.md	d6bfa5460b	When one fails and none is still running, it starts a short session on
 driven.md	bf65016173	The session's fix goes through the same handover as any branch (secret
@@ -642,6 +647,9 @@ driven.md	68f8e80e11	A waiting task looks again every 5 seconds; a running task 
 driven.md	ed8f8ed6fe	A task that waits has one `session_progress` event, `task t2: waiting 
 driven.md	51886cf2d9	To keep a batch from waiting forever on memory that only other tenants
 driven.md	0afee4db5f	A host that cannot say (a runner older than `GET /host`, which answers
+driven.md	93c975ca29	With admission as the governor, the ceilings are `max_parallel` at mos
+driven.md	68642044d4	Sessions that call chargehand for research and review share `max_sessi
+driven.md	5b64f6b75a	The runner's `--max-containers` (default 8, at most 64) counts every l
 driven.md	1a5bb8ebb0	With several runners ([Several runners](runners.md), ADR 0058) the rul
 driven.md	ae97089018	**Where the limits live.** A session's operational limits (`max_minute
 driven.md	64db3f3317	The reason is [Prompt CI](prompt-ci.md): the `driven/session` cell gat
@@ -660,6 +668,10 @@ driven.md	a01c8e71e9	The server reads the log back with the session's other outp
 driven.md	5cb7357391	In the default `observe` mode nothing is stopped, and no warning reach
 driven.md	5c05a3bd39	The log is what tells whether the rules stop good work before `enforce
 driven.md	d29543b483	`driven.governor` in the profile sets `mode` (`observe`, `enforce` or 
+driven.md	eca8830f65	**Enforce mode and the handoff.** With `mode: enforce` the driver acts
+driven.md	55b8ede8b5	The decision that stopped the session is logged with `acted: true`; wa
+driven.md	4d06ade21e	The three checkpoint reasons continue like `turn_limit` (a fresh sessi
+driven.md	e48c9fdbdb	`observe` still acts on nothing.
 driven.md	60cb45ef49	On every stop the driver makes (any stall, the token cap and the gover
 driven.md	f16e8407f4	They are built from git and the stream with no model call: the commit 
 driven.md	4d2c662893	Each item is redacted with the session's secrets and scanned for token
@@ -671,6 +683,14 @@ driven.md	fd643405cf	**Version skew.** The server and the session image are depl
 driven.md	75e11751d9	The session reads `task.json`, and the server reads `session-usage.jso
 driven.md	a61cf6f9cf	A session has `max_turns` (assistant messages, default 80) and `max_mi
 driven.md	fe3c9d2bbf	A request can set both for one task: `driven.tasks[].max_turns` (1 to 
+driven.md	4d9fc3595f	A session stopped by the turn limit or the wall clock does not lose it
+driven.md	02d641929a	The driver first commits the working tree to the task branch (`WIP: se
+driven.md	a9fadc37cf	If the bundle holds a commit past the base commit, chargehand starts a
+driven.md	4ecfe28c33	The profile's `driven.limits.max_continuations` (default 2 when unset,
+driven.md	fcb48d778a	The token cap (and the dollar cap with an API key) is the task's, not 
+driven.md	e299ee6784	Turns, tokens and dollars in events and in the task's outcome are summ
+driven.md	5fe75bbbd7	Each continuation is a `container_started` event, `session container s
+driven.md	e68c8f9d03	A stall for no progress or a repeated call, the token cap, and a quest
 driven.md	904a56eb51	Files over 5 MiB and the image's tool caches (`.dotnet`, `.nuget`) are
 driven.md	b9cf659762	A continuation that adds no commit beyond the one it was seeded with d
 driven.md	19e3b5ce10	The handover scans every commit of the branch for secrets, not just th
@@ -810,9 +830,17 @@ driven.md	59fcaa3764	A percentile of past spend.
 driven.md	3b604c61b4	If the task's size class has at least `driven.governor.history.min_tas
 driven.md	148b7a4430	If the repository alone has too few but all repositories together have
 driven.md	ecee0e2ac8	The flat budget of the size class (`driven.governor.budgets`, else 1.5
+driven.md	05a3f13c61	A finished task is one that `completed`, or that the governor stopped 
+driven.md	a128b7d5e8	A task that failed, asked a question or stopped for another reason say
+driven.md	bdb11aa277	A task whose spend is unknown, or only partly priced (a model with no 
+driven.md	94807161ba	Spend is the learning record's `usd_estimate`, the dollar equivalent o
+driven.md	80238f8127	A history whose percentile is 0 gives the flat budget.
 driven.md	4165008a21	Where the budget came from is on the learning record (`budget.source`:
 driven.md	954d728a5e	A decision log from an older session image has no source.
 driven.md	21cb39d9d3	The session image needs this release to carry the source; an older one
+driven.md	0b08f76dc6	In `observe` mode (the default) a budget changes only what the log say
+driven.md	e88a817490	The budget moves with the data: a size class that gets cheaper gets a 
+driven.md	c39463070e	`{ "driven": { "governor": { "history": { "min_tasks": 30, "window_day
 driven.md	71a22725c5	`scripts/driven-e2e.sh` runs the whole path against a real model, by h
 driven.md	412008421f	It needs Docker, the .NET SDK, python3, `claude` on `PATH` at the vers
 driven.md	842200cf22	It builds a synthetic repository with a local bare remote that refuses
@@ -887,6 +915,12 @@ driven.md	45d679c617	Whether a model keeps to the skill's steps over a long head
 driven.md	b92edd65a2	The subscription's terms for unattended parallel use are unread; the m
 driven.md	ff9894453c	Tracing ([ADR 0042](../adr/0042-driven-session-telemetry.md)) is check
 driven.md	8c3d6d1dcd	The session span's model, session id and per-model usage come from the
+driven.md	0e79409452	The profile's `driven` block (`schemas` and `profiles/profile.schema.j
+driven.md	c373b85cfd	`network.outside` and `network.mcp_forward` (`host:port` of the charge
+driven.md	0bc7e16f74	`network.otlp_url` turns on Claude Code's own telemetry (above).
+driven.md	c57a7abe97	`images[0]` is the session image and the egress image.
+driven.md	5352b8c63b	Keep `enabled` false in any shared profile.
+driven.md	1fd9e66942	A request adds `driven: { tasks: [{id, ref | goal, max_turns?, max_min
 driven.md	02592ded98	`chargehand init <repo>` writes a starter `driven` block with the pack
 driven.md	e7dbe8dd11	`chargehand adopt <owner/repo>` takes a new repository the rest of the
 driven.md	31226cd41b	It finds the checkout under `repository_roots` whose `origin` is that 
@@ -1082,6 +1116,8 @@ intake.md	f9f3fbf594	The goal's first line is the issue's title (the pull reques
 intake.md	a182bab027	The rest names the issue, then gives its title, author and body, and t
 intake.md	20347fd407	A tag inside the text is turned into a bracket, so text cannot close t
 intake.md	da81c8647b	The size class is the issue's `size:S`, `size:M` or `size:L` label whe
+intake.md	ad9a7323c8	`max_tokens_total` (2,000,000) and `max_usd_total` (5) cap a triggered
+intake.md	556e44b65f	A halted server, or one with ten unfinished runs, leaves the trigger f
 intake.md	d89e6e5897	**No daily count of starts** ([ADR 0081](../adr/0081-automated-work-is
 intake.md	d00abc1850	Spend is bounded by money, through `automation.account` below, and con
 intake.md	43a27b14dc	`max_starts_per_day` and `max_reviews_per_day` are still accepted so a
@@ -1176,6 +1212,10 @@ intake.md	a6c686aeff	When the round ends chargehand comments on the pull request
 intake.md	a0a34e2032	On an opted-in repository the integrator then follows the pull request
 intake.md	0bbbd7c4e3	A pull request from a fork, a branch that is not `chargehand/<name>`, 
 intake.md	a5ca5e9f67	A branch that was deleted or rewritten fails the round with the reason
+intake.md	638f00ed5d	Off unless `review_pulls` is `true`.
+intake.md	07b077d9ca	Each poll then lists the open pull requests of every watched repositor
+intake.md	60077357ef	Drafts and pull requests whose author's login ends in `[bot]` are skip
+intake.md	2ec1e1ef6b	For a head commit with no review yet (kept in `intake/github.json` as 
 intake.md	e08b09a609	fetches `refs/pull/<n>/head` into the repository's `path` checkout wit
 intake.md	8d0ce03af8	reads the diff from GitHub (cut at 60000 characters, with a marker lin
 intake.md	57878b02ad	starts a **read-only run** (not driven) of the `review` preset at that
@@ -1184,6 +1224,12 @@ intake.md	769480cade	It starts with the hidden marker ` `, then the summary, the
 intake.md	baa956309e	Model text is neutralised (`@` gets a zero-width space so nobody is pi
 intake.md	9972d9d637	A new push is a new commit and gets its own review and comment.
 intake.md	dc7b4b1e07	Never twice for one commit: the commit is recorded before the comment,
+intake.md	2e825dee86	Reviews share `max_concurrent` with the batches: a review waits while 
+intake.md	714849fdf7	A review is admitted as `automation.account` like a batch, so the acco
+intake.md	a910cedb1b	A diff GitHub will not render (too large) is skipped with a line on st
+intake.md	13bb7f1bf2	The run reads the head commit and nothing else; the pull request's tex
+intake.md	3adaa85b71	To turn it on add `"review_pulls": true` to `automation.github`.
+intake.md	3d3ac08a0e	A server whose checkouts are mounted read-only cannot fetch the head i
 intake.md	e765016ad5	With `review_pulls` off (the default), an allowed author gets one revi
 intake.md	fb574a87c9	Intake reviews the pull request's **current head** as above: one read-
 intake.md	147251e542	A head that already has a review is not reviewed again, and the same c
@@ -1218,6 +1264,8 @@ mcp.md	c62830e551	[Run the HTTP server](server.md) covers the profile's `http` b
 mcp.md	ab19f4364c	`inputSchema` is `request/v1` and `outputSchema` is `result/v1`.
 mcp.md	ffccb26741	The result arrives in `structuredContent` and as JSON text.
 mcp.md	3d60bd8652	An invalid request, an unknown preset or a caller block whose sha256 d
+mcp.md	856645e6e1	Runs execute one at a time unless the profile raises `http.max_concurr
+mcp.md	efefb6195d	With 10 unfinished runs a new call fails with `10 runs are unfinished;
 mcp.md	b34fe85b05	A run outlives its call.
 mcp.md	180b47fd6e	A cancelled call stops waiting and the run goes on; read it later with
 mcp.md	1c5828708f	A client that opts in to the tasks extension (`io.modelcontextprotocol
@@ -1969,6 +2017,9 @@ server.md	538727ae06	They run on a separate gate of two, not the one-at-a-time g
 server.md	2744af8ce4	A commit the server's checkout does not have is the session's own (its
 server.md	d04f15717a	A commit the checkout has that does not descend from the task's is ref
 server.md	13c1276923	A token expires; the server keeps its signing key beside the run log, 
+server.md	246f0c6863	Runs outlive the request that started them and execute one at a time u
+server.md	8c867b3948	The server and the CLI share the run log when they use the same file: 
+server.md	1575d75150	A server restart leaves unfinished runs `lost`, and their callers rese
 server.md	acf62a4063	[Install with Docker Compose](install.md) runs these images from a rea
 server.md	5c00f83eaa	A tag `v<Version>` publishes `ghcr.io/<owner>/chargehand:<Version>` th
 server.md	8a3754625d	There is no `latest` tag and no image per commit: a deployment pins an
@@ -2070,114 +2121,6 @@ token-levers.md	bd886550de	A lever kept goes into the preset or prompt by an ord
 token-levers.md	9c2b899609	**No measured run is recorded yet**: items live in the maintainer's La
 token-levers.md	9e69de49cc	Until the first run is entered in [benchmarks.md](../benchmarks.md), n
 token-levers.md	3e7016d9f6	What is expected, not measured: `effort-low` saves output tokens on th
-troubleshooting.md	a38873813d	Each heading below is what you see; under it are the cause and the fix
-troubleshooting.md	a9b3055440	The strings come from chargehand's source and were checked against it.
-troubleshooting.md	3cf4ad2c38	A failed run returns a `result/v1` whose `error` carries a `code`, a `
-troubleshooting.md	0b42a0d992	Run `doctor` first when you can: it prints one `ok`, `warn` or `fail` 
-troubleshooting.md	97c0696f30	In a Docker install the command is `docker compose exec chargehand dot
-troubleshooting.md	2bb3efdf11	On this version a ChatGPT or Codex subscription cannot run chargehand'
-troubleshooting.md	2189f9e602	The worker runtimes are OpenCode, Claude Code and agents over the agen
-troubleshooting.md	9203a4bc46	The pinned Codex ACP agent starts only with an API key: `doctor` fails
-troubleshooting.md	00aac4668f	Options that exist today:
-troubleshooting.md	62f9d18722	Give the Codex ACP agent an `OPENAI_API_KEY` through `acp.agents.codex
-troubleshooting.md	4d61de0027	Use a Claude Code subscription instead: run `claude` once and sign in,
-troubleshooting.md	0715a93942	Keep using the Codex CLI as the client: it can call chargehand over MC
-troubleshooting.md	58dd123382	ChatGPT itself cannot connect to chargehand's MCP server: it needs OAu
-troubleshooting.md	ffdfe59d84	Not verified: whether OpenCode can use a ChatGPT login through its own
-troubleshooting.md	796dc0a3cd	Neither worker CLI is installed, so chargehand has nothing to drive.
-troubleshooting.md	7bebfc3b1d	Install Claude Code or OpenCode at the pinned version ([quickstart](qu
-troubleshooting.md	3b95f70628	Both `claude` and `opencode` are installed and nothing says which to u
-troubleshooting.md	afb4123998	Set `CHARGEHAND_RUNTIME` to `opencode` or `claude_code`, or set `"runt
-troubleshooting.md	da4cad7c0e	The installed runtime is not the version the adapter was built and tes
-troubleshooting.md	dcfec8230a	Install the pinned version (OpenCode 2.0.18, Claude Code 2.1.283 in th
-troubleshooting.md	8a62f98737	For Claude Code, `>=2.1.283` accepts that version and newer ones of ma
-troubleshooting.md	2038fe45a9	The binary is not on `PATH` for the process that runs chargehand.
-troubleshooting.md	a41de05716	Install it, or set `claude_code.binary` in the profile; for OpenCode, 
-troubleshooting.md	5cc56a7bae	If the message is `claude --version exited N: ...`, run `claude --vers
-troubleshooting.md	9d238e67a7	Error code `runtime_unavailable`. chargehand runs `claude auth status`
-troubleshooting.md	fa047b0e94	Run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` (from 
-troubleshooting.md	2f2fff3c00	In Docker there is no interactive login, so one of the two variables i
-troubleshooting.md	1af52e2bc4	Claude Code takes one credential.
-troubleshooting.md	c7b20a521f	Unset one, or add a `claude_code` block to the profile naming one of `
-troubleshooting.md	77d08e5e57	An API key left in your shell also switches workers to per-token billi
-troubleshooting.md	bad2c0b749	With no `opencode` block, chargehand starts its own `opencode serve` o
-troubleshooting.md	5373f09a73	It exited or never answered.
-troubleshooting.md	3886f43930	Run `opencode serve` by hand and fix what it reports (usually a provid
-troubleshooting.md	b22c2dfe01	`doctor` warns `none of ANTHROPIC_API_KEY, OPENAI_API_KEY, ... is set`
-troubleshooting.md	c6687b7849	The profile has an `opencode` block with a `url`, and nothing answers 
-troubleshooting.md	a36825494f	Start the server (`scripts/opencode-serve.sh <opencode-binary> profile
-troubleshooting.md	3a415b0631	The ACP agent, such as Codex, is started with `npx` on first use and t
-troubleshooting.md	72cc4f6e8e	Run the command named in the `action` by hand once to warm the cache, 
-troubleshooting.md	5d43724f19	If the message is `... offers no authentication method '...'`, the `au
-troubleshooting.md	631c2daa22	`global.json` pins .NET SDK 10.0.100 and rolls forward to later featur
-troubleshooting.md	a87a5839f7	The exact text of this message comes from `dotnet`, not from chargehan
-troubleshooting.md	e0274e8a0f	The profile is not valid JSON, or a field is wrong.
-troubleshooting.md	69d5db46fc	The line carries the file path and the reason, for example `no secret 
-troubleshooting.md	f1ed5a28e5	Fix the JSON; `profiles/profile.schema.json` describes every field, an
-troubleshooting.md	08390c9d73	With no file at all, `doctor` warns `no file at ...; defaults apply` a
-troubleshooting.md	a707d70cdf	The profile names a secret item (`http.api_key_secret`, an `opencode.p
-troubleshooting.md	ab7522a559	By default the source is your environment: the item `chargehand-api-ke
-troubleshooting.md	3c270bb7f5	`doctor` shows it as `missing (field)` with the variable to set.
-troubleshooting.md	22815cfae4	If a command source is configured and takes too long, the message ends
-troubleshooting.md	f40ab7b70e	Every command reads `profiles/local.json` unless `--profile <path>` or
-troubleshooting.md	cf14e9b8ba	The flag goes before the command: `chargehand --profile <path> run`.
-troubleshooting.md	ac4168fe20	A missing file is not an error: defaults apply, and the shipped preset
-troubleshooting.md	2d026265d1	The repository sits outside every directory in `repository_roots`.
-troubleshooting.md	244699d8b9	Clone it under one of them, or add a directory that contains it (`"/"`
-troubleshooting.md	1cd92f2471	Without `repository_roots`, `run` and `mcp` allow `worker_root` and th
-troubleshooting.md	cc1063e002	In Docker the path is the container's: `/srv/chargehand/repos/<repo>`.
-troubleshooting.md	c19ba4c007	`worker_root` defaults to `/var/tmp/chargehand/work`; a value under yo
-troubleshooting.md	6e2d4bf81d	Set `worker_root` to a directory outside it.
-troubleshooting.md	2df7980221	The `context.repository.path` is not a git working tree, or the pinned
-troubleshooting.md	fa44621bfe	Point it at a checkout (the message lists the names the server knows),
-troubleshooting.md	f4636b913d	A request pins a commit, so a commit you have not fetched is not found
-troubleshooting.md	174875641b	If a clone under `worker_root/.checkouts` was left half-made, delete i
-troubleshooting.md	3ec147dcea	A driven session refuses a clone that tracks files the preset denies r
-troubleshooting.md	a2f8268d9a	Pin a commit that does not track them, or remove them from the reposit
-troubleshooting.md	16334dd59f	The request named no repository, or intake needs an answer.
-troubleshooting.md	cb211f3482	This is not a failure: answer the question it asks, or add `context.re
-troubleshooting.md	da99c55674	Exit codes of `run`: 0 completed, 1 failed or denied, 2 a usage error 
-troubleshooting.md	207f8ab087	`rate_limited` (HTTP 429 from the provider) and `provider_unavailable`
-troubleshooting.md	bbeeb32615	`cost_cap_reached` means a node passed its USD cap or token budget: ra
-troubleshooting.md	746e992ccf	`deadline_exceeded` means a node's turn was interrupted: retry or narr
-troubleshooting.md	b9ccf0c108	Without a `prices` entry for the model, USD caps cannot fire, only tok
-troubleshooting.md	976b4bcdf2	A writing preset ran where neither `sandbox-exec` (macOS) nor `bwrap` 
-troubleshooting.md	3d00b9db68	Install bubblewrap, or set `sandbox.kind` to `none` in the profile if 
-troubleshooting.md	76332684d7	Every route, `/v1/mcp` included, requires `Authorization: Bearer <key>
-troubleshooting.md	e3e714c3bd	A missing or wrong key gets 401.
-troubleshooting.md	ae2ca16df9	`doctor` reports `answers at ... but refuses the key` when the running
-troubleshooting.md	b8c465f1dc	The server refuses to start when it binds beyond loopback without `htt
-troubleshooting.md	8f518d3ebd	Name the host names clients use, and keep the bearer key.
-troubleshooting.md	f6569a662d	A request whose `Host` header is neither `localhost`, `127.0.0.1` nor 
-troubleshooting.md	533bb933b5	Start it with `chargehand serve` and check `http.listen` and `http.por
-troubleshooting.md	25f0af94f4	If another program already holds the port, change `http.port`.
-troubleshooting.md	3bf2916ae4	Not verified: the exact message the .NET web server prints when a port
-troubleshooting.md	792a7940ad	A run can take minutes, longer than many clients wait.
-troubleshooting.md	dd5799a9af	Use a task, or call `result` with the run id; both return the id befor
-troubleshooting.md	0274e1b38c	`CHARGEHAND_API_KEY` is empty in `.env`.
-troubleshooting.md	3ac4bca567	Generate one with `openssl rand -hex 32` and set it.
-troubleshooting.md	2167f6b844	Read `docker compose logs chargehand`.
-troubleshooting.md	82ad36ab84	The usual causes are no model credential in `.env` (it must be exactly
-troubleshooting.md	69771eb4c2	When it is missing, Docker creates a directory of that name: remove it
-troubleshooting.md	30eb32e565	The checkout is not owned by uid 1654, the image's user.
-troubleshooting.md	b7cb164a07	Clone it as in [install step 3](install.md#3-repositories-and-the-driv
-troubleshooting.md	85d8c4a1f3	`CHARGEHAND_RUNNER_KEY` is missing, or the session image is given as a
-troubleshooting.md	e35202c141	The runner starts only images given by digest: run `./pin-digests.sh <
-troubleshooting.md	b3872b3b26	`container_unavailable`: the runner cannot reach the engine; read `doc
-troubleshooting.md	61c111fd98	`credential_unavailable`: set `driven.push_secret`, or install a GitHu
-troubleshooting.md	1950b49a0a	`session_failed` and `session_stalled`: read the session log artifact,
-troubleshooting.md	0a610b746e	`push_rejected`: check the push credential and that the branch `charge
-troubleshooting.md	69c9a5a6b5	[The driven guide](driven.md) covers each stage.
-troubleshooting.md	58c9eaa8c5	If a fix above does not work, or the message is not listed, run `charg
-troubleshooting.md	70453124fa	Three forms exist ([.github/ISSUE_TEMPLATE/](../../.github/ISSUE_TEMPL
-troubleshooting.md	2b109bed32	[Setup problem](https://github.com/Egoushka/chargehand/issues/new?temp
-troubleshooting.md	e693598dba	[Bug](https://github.com/Egoushka/chargehand/issues/new?template=bug.y
-troubleshooting.md	37ca30a860	[Idea](https://github.com/Egoushka/chargehand/issues/new?template=idea
-troubleshooting.md	2af28a79c4	For a bug, include what happened with the command and its output, what
-troubleshooting.md	41e31b4a63	Scrub host names, keys and session ids first: the repository is public
-troubleshooting.md	6bb62d84b0	A break of a documented surface goes in an issue labelled `compat` ([s
-troubleshooting.md	86160a42d9	For a security problem, read [SECURITY.md](../../SECURITY.md) before p
-troubleshooting.md	f0f6c36bd0	You can also ask in [Discussions](https://github.com/Egoushka/chargeha
 web-ui.md	a9ddf9e611	The server serves an operator console at `/console/` ([ADR 0056](../ad
 web-ui.md	b6fe03438e	It is for watching and for the actions you would otherwise do with `cu
 web-ui.md	4e4658f30f	It replaced an earlier page at `/ui/` ([ADR 0054](../adr/0054-web-ui.m
