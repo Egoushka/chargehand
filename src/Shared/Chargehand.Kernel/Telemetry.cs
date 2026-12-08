@@ -1,3 +1,4 @@
+using Chargehand.Contracts;
 using System.Diagnostics;
 
 namespace Chargehand.Kernel;
