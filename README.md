@@ -140,6 +140,7 @@ before a pull request opens. [ARCHITECTURE.md](ARCHITECTURE.md) maps the code.
 - [The change command](docs/guide/change.md): the Claude Code plugin
 - [Memory and services](docs/guide/memory-and-services.md) · [Prompt CI](docs/guide/prompt-ci.md) · [Benchmark](docs/guide/benchmark.md)
 - [Reference](docs/guide/reference.md): commands, routes, presets, contracts, profile fields, environment variables
+- [A recorded demo](docs/demo.md): one question, a plain answer and a checked answer
 - [Architecture](ARCHITECTURE.md) · [Decisions](docs/guide/decisions.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License (FSL-1.1-ALv2)](LICENSE)
 
