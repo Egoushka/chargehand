@@ -10,6 +10,9 @@ if [ -z "${HEAVY_SLOT_HELD:-}" ] && [ "${CI:-}" != true ] && [ "${HEAVY_SLOT:-}"
   exec heavy-slot --name chargehand-check -- "$0" "$@"
 fi
 
+# This check proves the full build: a personal Directory.Build.local.props (CLAUDE.md) must not apply here.
+export CHARGEHAND_FULL_CHECK=1
+
 # dotnet and npm write executable scaffolding to $TMPDIR; a driven session's /tmp is a noexec tmpfs (docs/guide/driven.md,
 # "How a task is isolated"), so default it to a writable directory under the checkout instead of inheriting that /tmp.
 : "${TMPDIR:=$(pwd)/.tmp}"

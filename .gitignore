@@ -35,3 +35,6 @@ profiles/local.*
 # Plugin eval output (claude plugin eval)
 /plugins/chargehand/evals/results/
 native/*/target/
+
+# Personal local-build overrides (CLAUDE.md, Conventions)
+Directory.Build.local.props
