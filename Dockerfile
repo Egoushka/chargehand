@@ -16,7 +16,7 @@ COPY native/diffscan/Cargo.toml native/diffscan/Cargo.lock ./
 COPY native/diffscan/src src/
 RUN cargo build --release --locked
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY . .
 COPY --from=web /web/dist web/console/dist
