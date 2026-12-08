@@ -1,7 +1,7 @@
 ---
 title: "Start from a GitHub issue"
-description: "The shortest way to have chargehand work on your repositories: create and install a GitHub App, add four keys to the profile, label an issue, and get a pull request that closes it."
-order: 14
+description: "The shortest way to have chargehand work on your repositories: create a GitHub App, add four keys to the profile, label an issue, get a pull request."
+order: 20
 section: "Guides"
 ---
 

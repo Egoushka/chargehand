@@ -1,6 +1,6 @@
 ---
 title: "Install with Docker Compose"
-description: "One compose file runs the chargehand server, and with a profile switch the runner behind a docker socket proxy: prerequisites, init, .env, up, doctor, a first run and a first driven batch."
+description: "One compose file runs the chargehand server and its runner: prerequisites, init, .env, up, doctor, a first run and a first driven batch."
 order: 3
 section: "Get started"
 ---

@@ -1,4 +1,9 @@
-# Token levers
+---
+title: "Token levers"
+description: "chargehand eval levers measures which choices beyond structure save tokens without costing answers, over the same eval cells Prompt CI gates on."
+order: 26
+section: "Guides"
+---
 
 Issue #780 asks which choices beyond structure save tokens without costing answers. `chargehand eval levers` measures
 that over the eval cells in [evals/cells.json](../../evals/cells.json), the same items Prompt CI gates on.

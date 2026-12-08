@@ -1,7 +1,7 @@
 ---
 title: "Run the HTTP server"
-description: "chargehand serve: the profile's http block, the bearer key and named accounts with caps, binding and allowed hosts, each route with its status codes, and the release image."
-order: 4
+description: "chargehand serve: the profile's http block, the bearer key and named accounts, binding and allowed hosts, each route and status code, and the release image."
+order: 6
 section: "Guides"
 ---
 

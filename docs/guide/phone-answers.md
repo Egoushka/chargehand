@@ -1,7 +1,7 @@
 ---
 title: "Answers from the phone"
-description: "A driven task's question or partial stop goes to an approvals server or an ntfy topic with its answer options; the signed answer that comes back continues the task."
-order: 16
+description: "A driven task's question or partial stop goes to an approvals server or an ntfy topic; the signed answer that comes back continues the task."
+order: 24
 section: "Guides"
 ---
 

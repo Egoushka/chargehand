@@ -1,7 +1,7 @@
 ---
 title: "Start work from GitHub"
-description: "A label on an issue or an @-mention by an allowed author starts a driven batch of one task; a reply continues a task that asked: the profile, who may trigger, what chargehand writes back, the limits and the security choices."
-order: 14
+description: "A label on an issue or an @-mention by an allowed author starts a driven batch of one task: the profile, who may trigger, replies, limits and security."
+order: 21
 section: "Guides"
 ---
 

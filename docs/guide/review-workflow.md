@@ -1,7 +1,7 @@
 ---
 title: "Review pull requests with a workflow"
-description: "A reusable GitHub Actions workflow that has a chargehand server review any repository's pull requests and keeps one comment up to date: what it needs, how to call it, what the comment shows, and why forks are skipped."
-order: 13
+description: "A reusable GitHub Actions workflow that has a chargehand server review pull requests and keep one comment up to date; what it needs and why forks are skipped."
+order: 19
 section: "Guides"
 ---
 
