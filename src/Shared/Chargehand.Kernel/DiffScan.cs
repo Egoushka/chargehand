@@ -23,7 +23,10 @@ public static partial class DiffScan
     /// <param name="diff">A unified diff; only its added lines are read.</param>
     /// <param name="literals">Values that must not appear (the credentials a session had); under 8 characters they are ignored.</param>
     /// <param name="paths">The changed paths, for the file-name check.</param>
-    public static IReadOnlyList<ScanFinding> Scan(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths)
+    public static IReadOnlyList<ScanFinding> Scan(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths) =>
+        DiffScanNative.Scan(diff, literals, paths) ?? ScanManaged(diff, literals, paths);
+
+    internal static IReadOnlyList<ScanFinding> ScanManaged(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths)
     {
         var findings = new HashSet<ScanFinding>();
         string? current = null;
@@ -53,7 +56,7 @@ public static partial class DiffScan
             }
             if (line.Length == 0 || line[0] != '+')
                 continue;
-            foreach (var kind in ScanText(line[1..], literals))
+            foreach (var kind in ScanTextManaged(line[1..], literals))
                 findings.Add(new ScanFinding(kind, current));
         }
         foreach (var path in paths)
@@ -63,7 +66,10 @@ public static partial class DiffScan
     }
 
     /// <summary>The names of the patterns (and <c>credential-literal</c>) that free text matches, for text that is not a diff, such as a handoff's items; never the matched text.</summary>
-    public static IReadOnlyList<string> ScanText(string text, IReadOnlyList<string> literals)
+    public static IReadOnlyList<string> ScanText(string text, IReadOnlyList<string> literals) =>
+        DiffScanNative.ScanText(text, literals) ?? ScanTextManaged(text, literals);
+
+    internal static IReadOnlyList<string> ScanTextManaged(string text, IReadOnlyList<string> literals)
     {
         var kinds = new List<string>();
         foreach (var (kind, pattern) in Patterns)
@@ -77,7 +83,10 @@ public static partial class DiffScan
     /// <summary>Text with what <see cref="ScanText"/> finds replaced by <c>[redacted:&lt;kind&gt;]</c> (a credential literal by <c>[redacted]</c>), and the kinds that were found (ADR 0059). For a transcript, which is
     /// JSON lines: a literal is also looked for in its JSON-escaped form, and a private key is taken from its header to its footer, or, with no footer, to the end of the JSON string it is in. Like the scan, it finds the common accidents and the
     /// credentials the server holds; it cannot know a password the model read from a repository's file.</summary>
-    public static (string Text, IReadOnlyList<string> Kinds) Redact(string text, IReadOnlyList<string> literals)
+    public static (string Text, IReadOnlyList<string> Kinds) Redact(string text, IReadOnlyList<string> literals) =>
+        DiffScanNative.Redact(text, literals) ?? RedactManaged(text, literals);
+
+    internal static (string Text, IReadOnlyList<string> Kinds) RedactManaged(string text, IReadOnlyList<string> literals)
     {
         var kinds = new List<string>();
         if (PrivateKeyBlock().IsMatch(text))
@@ -106,7 +115,9 @@ public static partial class DiffScan
 
     /// <summary>The changed paths that configure a CI system. Pushing a branch that changes them can run them, with the repository's secrets, so
     /// chargehand does not push such a branch unless it is told to.</summary>
-    public static IReadOnlyList<string> CiPaths(IReadOnlyList<string> paths) => [.. paths.Where(p => Ci().IsMatch(p))];
+    public static IReadOnlyList<string> CiPaths(IReadOnlyList<string> paths) => DiffScanNative.CiPaths(paths) ?? CiPathsManaged(paths);
+
+    internal static IReadOnlyList<string> CiPathsManaged(IReadOnlyList<string> paths) => [.. paths.Where(p => Ci().IsMatch(p))];
 
     [GeneratedRegex(@"AKIA[0-9A-Z]{16}")]
     private static partial Regex AwsKey();

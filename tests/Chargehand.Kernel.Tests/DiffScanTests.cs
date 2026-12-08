@@ -4,8 +4,19 @@ using System.Text.Json;
 namespace Chargehand.Kernel.Tests;
 
 /// <summary>The backstop before a push (ADR 0039): what a session's diff may not carry out to a remote. It is a pattern list, not a guarantee.</summary>
-public class DiffScanTests
+public abstract class DiffScanContract(DiffScanContract.IBackend backend)
 {
+    /// <summary>The two implementations of <see cref="DiffScan"/>: the C# one and the Rust library behind it (ADR 0108). Both answer to every test here.</summary>
+    public interface IBackend
+    {
+        IReadOnlyList<ScanFinding> Scan(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths);
+        IReadOnlyList<string> ScanText(string text, IReadOnlyList<string> literals);
+        (string Text, IReadOnlyList<string> Kinds) Redact(string text, IReadOnlyList<string> literals);
+        IReadOnlyList<string> CiPaths(IReadOnlyList<string> paths);
+    }
+
+    private readonly IBackend DiffScan = backend;
+
     // Built at run time so this file holds no string a secret scanner would flag.
     private static readonly string AwsKey = "AKIA" + "IOSFODNN7EXAMPLE";
     private static readonly string PrivateKey = "-----BEGIN " + "RSA PRIVATE KEY-----";
@@ -111,4 +122,57 @@ public class DiffScanTests
     [InlineData("plain-value-123")]
     public void A_literal_is_escaped_as_the_serializer_escapes_it(string literal) =>
         Assert.Equal(JsonSerializer.Serialize(literal)[1..^1], JsonEncodedText.Encode(literal).Value);
+
+    [Theory]
+    [InlineData("a {H}\nbody\n{F} tail", "a [redacted:private-key] tail")]
+    [InlineData("{\"k\":\"{H}\\nbody\",\"z\":1}", "{\"k\":\"[redacted:private-key]\",\"z\":1}")]
+    [InlineData("{H} body to the end", "[redacted:private-key]")]
+    [InlineData("{H} body to the end\n", "[redacted:private-key]\n")]
+    public void A_private_key_is_redacted_from_header_to_footer_quote_or_end(string template, string expected)
+    {
+        var text = template.Replace("{H}", PrivateKey).Replace("{F}", "-----END " + "RSA PRIVATE KEY-----");
+        var (redacted, kinds) = DiffScan.Redact(text, []);
+        Assert.Equal(expected, redacted);
+        Assert.Equal(["private-key"], kinds);
+    }
+
+    [Fact]
+    public void A_literal_is_redacted_in_its_plain_and_its_json_escaped_form()
+    {
+        var literal = "pa\"ss\\word<&>+\u00e9\u2028";
+        var escaped = JsonEncodedText.Encode(literal).Value;
+        var (text, kinds) = DiffScan.Redact($"plain {literal} escaped {escaped} {AwsKey}", [literal, "short"]);
+        Assert.Equal("plain [redacted] escaped [redacted] [redacted:aws]", text);
+        Assert.Equal(["aws", "credential-literal"], kinds);
+    }
+
+    [Fact]
+    public void A_literal_of_eight_utf16_units_counts_though_it_has_four_characters()
+    {
+        var literal = string.Concat(Enumerable.Repeat("\U0001F600", 4));
+        Assert.Equal(["credential-literal"], DiffScan.ScanText("x" + literal, [literal]));
+    }
 }
+
+public sealed class ManagedBackend : DiffScanContract.IBackend
+{
+    public IReadOnlyList<ScanFinding> Scan(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths) => Kernel.DiffScan.ScanManaged(diff, literals, paths);
+    public IReadOnlyList<string> ScanText(string text, IReadOnlyList<string> literals) => Kernel.DiffScan.ScanTextManaged(text, literals);
+    public (string Text, IReadOnlyList<string> Kinds) Redact(string text, IReadOnlyList<string> literals) => Kernel.DiffScan.RedactManaged(text, literals);
+    public IReadOnlyList<string> CiPaths(IReadOnlyList<string> paths) => Kernel.DiffScan.CiPathsManaged(paths);
+}
+
+/// <summary>Fails, not skips, when the library is missing: a green run must mean the Rust build was checked (cargo builds it with the Kernel project).</summary>
+public sealed class NativeBackend : DiffScanContract.IBackend
+{
+    public NativeBackend() => Assert.True(DiffScanNative.IsAvailable, "libchargehand_diffscan.so did not load: run `cargo build --release` in native/diffscan");
+
+    public IReadOnlyList<ScanFinding> Scan(string diff, IReadOnlyList<string> literals, IReadOnlyList<string> paths) => DiffScanNative.Scan(diff, literals, paths)!;
+    public IReadOnlyList<string> ScanText(string text, IReadOnlyList<string> literals) => DiffScanNative.ScanText(text, literals)!;
+    public (string Text, IReadOnlyList<string> Kinds) Redact(string text, IReadOnlyList<string> literals) => DiffScanNative.Redact(text, literals)!.Value;
+    public IReadOnlyList<string> CiPaths(IReadOnlyList<string> paths) => DiffScanNative.CiPaths(paths)!;
+}
+
+public class DiffScanManagedTests() : DiffScanContract(new ManagedBackend());
+
+public class DiffScanNativeTests() : DiffScanContract(new NativeBackend());

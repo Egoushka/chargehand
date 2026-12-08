@@ -74,6 +74,8 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - run: dotnet restore
+      - name: DiffScan, the Rust build (ADR 0108)
+        run: cargo test --locked --manifest-path native/diffscan/Cargo.toml
       - run: dotnet build --no-restore -c Release -warnaserror
       - run: dotnet test --no-build -c Release
       # Specs/2026-11-11-claim-drift-watch.md: what the guide pages cite (<!-- cites: ... -->) still exists. Notify-only: runs on main and on code pull requests.
