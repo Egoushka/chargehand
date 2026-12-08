@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Types every module and host shares: build info, host health. Stays a few hundred lines; generic code goes to the kit.</Description>
   </PropertyGroup>
 
@@ -11,6 +12,24 @@
   <!-- The options-validation source generator ([OptionsValidator]) behind SettingsValidation. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Options" Version="11.0.0" />
+  </ItemGroup>
+
+  <!-- The Rust build of DiffScan (native/diffscan, ADR 0108). Built when cargo is there and copied next to the assembly; without it DiffScan runs its C# code. -->
+  <PropertyGroup>
+    <DiffScanDir>$(MSBuildThisFileDirectory)..\..\..\native\diffscan\</DiffScanDir>
+    <DiffScanLib>$(DiffScanDir)target\release\libchargehand_diffscan.so</DiffScanLib>
+  </PropertyGroup>
+  <Target Name="BuildDiffScanNative" BeforeTargets="BeforeBuild" Condition="'$(OS)' != 'Windows_NT' And '$(SkipNativeBuild)' != 'true'">
+    <Exec Command="cargo build -q --release --locked --manifest-path &quot;$(DiffScanDir)Cargo.toml&quot;" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="DiffScanCargoExit" />
+    </Exec>
+    <Warning Condition="'$(DiffScanCargoExit)' != '0'" Text="native/diffscan was not built (cargo missing or failed): DiffScan runs its C# implementation." />
+    <ItemGroup>
+      <None Include="$(DiffScanLib)" Condition="Exists('$(DiffScanLib)')" Link="libchargehand_diffscan.so" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chargehand.Kernel.Tests" />
   </ItemGroup>
 
 </Project>
