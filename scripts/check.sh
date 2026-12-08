@@ -10,6 +10,9 @@ if [ -z "${HEAVY_SLOT_HELD:-}" ] && [ "${CI:-}" != true ] && [ "${HEAVY_SLOT:-}"
   exec heavy-slot --name chargehand-check -- "$0" "$@"
 fi
 
+# The full analyzer set is what this check proves: the local fast-build switch (Directory.Build.props) must not apply here.
+unset CHARGEHAND_FAST_BUILD
+
 # dotnet and npm write executable scaffolding to $TMPDIR; a driven session's /tmp is a noexec tmpfs (docs/guide/driven.md,
 # "How a task is isolated"), so default it to a writable directory under the checkout instead of inheriting that /tmp.
 : "${TMPDIR:=$(pwd)/.tmp}"

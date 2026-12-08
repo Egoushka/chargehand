@@ -49,6 +49,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Schemas: `schemas/<name>/v<major>/`; `$id` carries the major.
 - One version source: `Directory.Build.props`. Contract package versions by schema major.
 - Commits: Conventional Commits.
+- Faster local builds: `CHARGEHAND_FAST_BUILD=1` skips the analyzers and code-style enforcement (about 58% less CPU on a cold build, measured 2026-12-08, issue #1200). It is ignored when `CI=true` or `GITHUB_ACTIONS=true`, and `scripts/check.sh` unsets it; `FastBuildSwitchTests` fails if a workflow turns it on.
 
 ## Working rules
 
