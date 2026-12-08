@@ -87,8 +87,8 @@ for ((i = 1; i <= n; i++)); do
   sed -i "s|dotnet tool install --global Chargehand|& --version $version --configfile $work/nuget.config --ignore-failed-sources|" "$blocks/$i.sh"
   echo "--- step $i: $(head -n1 "$blocks/$i.sh")"
   set +e
-  # shellcheck disable=SC1090
-  source "$blocks/$i.sh" > "$work/step.out" 2>&1
+  # eval, not a subshell: a step's exports and PATH changes carry into the next step, as in one terminal.
+  eval "$(<"$blocks/$i.sh")" > "$work/step.out" 2>&1
   code=$?
   set -e
   cat "$work/step.out"
