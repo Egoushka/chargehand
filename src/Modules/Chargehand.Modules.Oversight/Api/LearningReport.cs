@@ -169,4 +169,26 @@ public static class LearningCli
         output.Write(LearningReport.Render(LearningReport.Build(await store.ReadAsync(ct, includeBench), since)));
         return 0;
     }
+
+    /// <summary><c>chargehand learn failures [--since 7d|&lt;time&gt;] [--top 5]</c> (issue #989): the top root-cause clusters of the window's failed and partial tasks, from <see cref="FailureClusterReport"/>.
+    /// 7 days and top 5 by default. Exit 0, 2 on a usage error.</summary>
+    public static async Task<int> FailuresAsync(IReadOnlyList<string> args, ILearningStore store, TextWriter output, TextWriter error, DateTimeOffset now, CancellationToken ct)
+    {
+        var since = now.AddDays(-7);
+        var top = 5;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] == "--since" && i + 1 < args.Count && LearningReport.ParseSince(args[++i], now) is { } parsed)
+                since = parsed;
+            else if (args[i] == "--top" && i + 1 < args.Count && int.TryParse(args[++i], CultureInfo.InvariantCulture, out top) && top >= 1)
+                continue;
+            else
+            {
+                error.WriteLine("usage: chargehand learn failures [--since <days>d|<ISO 8601 time>] [--top <n>]");
+                return 2;
+            }
+        }
+        output.Write(FailureClusterReport.Render(FailureClusterReport.Top(await store.ReadAsync(ct), since, top), since, top));
+        return 0;
+    }
 }
