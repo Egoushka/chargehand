@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.42](https://github.com/Egoushka/chargehand/compare/v0.19.41...v0.19.42) (2026-12-08)
+
+
+### Features
+
+* **batches:** journal the overspend stop and a running task's cancel (ADR 0107) ([#1180](https://github.com/Egoushka/chargehand/issues/1180)) ([da8f70d](https://github.com/Egoushka/chargehand/commit/da8f70de549e899aa70f9d61a22f1f616e87dbb9))
+* **bench:** a text demo script with a dry run ([#1176](https://github.com/Egoushka/chargehand/issues/1176)) ([12ca868](https://github.com/Egoushka/chargehand/commit/12ca868085c9bfec037af59c9594547e7a149b5e))
+* **bench:** pin the demo repository; demo.sh takes a model and preset from the environment ([#1177](https://github.com/Egoushka/chargehand/issues/1177)) ([5206e17](https://github.com/Egoushka/chargehand/commit/5206e1786a917ce2c9660fd891ddba3432196102))
+* **bench:** pin the demo repository; demo.sh takes a model and preset from the environment ([#1183](https://github.com/Egoushka/chargehand/issues/1183)) ([a7328a2](https://github.com/Egoushka/chargehand/commit/a7328a2d20d3a5ae80eb7ceac79857c183d6604c))
+* **kernel:** DiffScan in Rust behind a C# fallback ([#1185](https://github.com/Egoushka/chargehand/issues/1185)) ([#1187](https://github.com/Egoushka/chargehand/issues/1187)) ([9df90e8](https://github.com/Egoushka/chargehand/commit/9df90e8703a540a2e1c5529dc1b987ccf71e700b))
+* **onboarding:** first-run path: report bundle, issue forms, get-started guide, outsider check ([#1198](https://github.com/Egoushka/chargehand/issues/1198)) ([f572d41](https://github.com/Egoushka/chargehand/commit/f572d41dbd993a037e5263f2251cc353e364da3f))
+* **sessions:** Codex as a second driven agent on a subscription login ([#1202](https://github.com/Egoushka/chargehand/issues/1202)) ([cff1ed2](https://github.com/Egoushka/chargehand/commit/cff1ed2fd3ab7d802188b323dcf48d659d1bbf1c))
+
 ## [0.19.41](https://github.com/Egoushka/chargehand/compare/v0.19.40...v0.19.41) (2026-12-07)
 
 

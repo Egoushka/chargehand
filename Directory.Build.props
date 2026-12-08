@@ -1,7 +1,7 @@
 <Project>
   <!-- One version source for the orchestrator. Chargehand.Contracts overrides it (schema-major versioning). -->
   <PropertyGroup>
-    <Version>0.19.41</Version>
+    <Version>0.19.42</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,8 +14,7 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
   </PropertyGroup>
   <!-- A personal, gitignored override for local edit-build-test loops (see CLAUDE.md). Never read in CI or by scripts/check.sh, which sets CHARGEHAND_FULL_CHECK. -->
-  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.local.props"
-          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.local.props') And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'"/>
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.local.props" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.local.props') And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'"/>
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false"/>
   </ItemGroup>
