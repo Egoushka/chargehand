@@ -21,7 +21,12 @@ public sealed record PoolScope(string Repository, string Area);
 /// <param name="Worker">The live worker holding a claimed item.</param>
 /// <param name="Issue">The GitHub issue this item fixes, when it is one; the worker's goal says <c>Fixes #n</c>.</param>
 /// <param name="Size"><c>S</c>, <c>M</c> or <c>L</c>; scales how many workers may hand over to each other. Null counts as <c>M</c>.</param>
-/// <param name="Reason">For a queued item, the check (or <c>starter</c>, <c>lost</c>, <c>ceiling</c>) that last held or released it.</param>
+/// <param name="Reason">For a queued item, the check (or <c>starter</c>, <c>lost</c>, <c>ceiling</c>) that last held or released it; <c>cached</c> for a done item
+/// answered from a stored result without a worker start (issue 1194).</param>
+/// <param name="Kind"><c>research</c> or <c>read</c> for an item whose finished answer is reused by repository, commit and normalised question; null for a build
+/// or fix item.</param>
+/// <param name="Commit">The repository commit <paramref name="Kind"/> is scoped to; set together with it.</param>
+/// <param name="Result">The stored answer of a finished <paramref name="Kind"/> item; null until it is recorded.</param>
 public sealed record PoolItem(
     string Key,
     string Source,
@@ -38,7 +43,10 @@ public sealed record PoolItem(
     DateTimeOffset? ClaimedAt,
     DateTimeOffset? DoneAt,
     int? Issue = null,
-    string? Size = null)
+    string? Size = null,
+    string? Kind = null,
+    string? Commit = null,
+    string? Result = null)
 {
     public PoolScope Scope => new(Repository, Area);
 }

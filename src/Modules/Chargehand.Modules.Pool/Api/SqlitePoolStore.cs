@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -57,7 +57,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);";
 
     private const string Columns =
-        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size";
+        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size, kind, commit_sha, result";
 
     private readonly string connection;
     private readonly SemaphoreSlim writer = new(1, 1);
@@ -77,7 +77,9 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version
+            ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + (version < 3 ? AddResearchColumns : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex + ResearchIndex
+            : DoneIndex + ResearchIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -88,27 +90,40 @@ public sealed partial class SqlitePoolStore : IDisposable
         SqliteConnection.ClearPool(pooled);
     }
 
-    /// <summary>Writes one queued item, or nothing (null) when <paramref name="maxQueued"/> items already wait; the request must already be valid.</summary>
+    /// <summary>Writes one item, or nothing (null) when <paramref name="maxQueued"/> items already wait; the request must already be valid. A <c>research</c> or
+    /// <c>read</c> item (issue 1194) whose repository, commit and normalised question already have a stored answer is written done, with that answer, and never
+    /// queued; any other item is written queued as before.</summary>
     public Task<Enqueued?> EnqueueAsync(EnqueueRequest request, int maxQueued, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync<Enqueued?>((db, tx) =>
         {
+            var hash = request.Kind is null ? null : QuestionHash(request.Title!, request.Body!);
+            if (request.Kind is not null && CachedResult(db, tx, request.Repository!, request.Kind, request.Commit!, hash!) is { } cached)
+                return new Enqueued(Insert(db, tx, request, now, hash, PoolStatus.Done, "cached", now, cached), 0);
             using (var queued = Command(db, tx, "SELECT COUNT(*) FROM items WHERE status = 'queued';"))
             {
                 if (Convert.ToInt64(queued.ExecuteScalar(), CultureInfo.InvariantCulture) >= maxQueued)
                     return null;
             }
-            var key = "p-" + Guid.NewGuid().ToString("N");
-            Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, $source, $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size);",
-                ("$key", key), ("$source", request.Source), ("$repo", request.Repository), ("$area", request.Area),
-                ("$title", request.Title), ("$body", request.Body), ("$priority", request.Priority),
-                ("$pr", request.PullRequest), ("$at", Stamp(now)), ("$issue", request.Issue), ("$size", request.Size)).ExecuteNonQuery();
+            var item = Insert(db, tx, request, now, hash, PoolStatus.Queued, null, null, null);
             using var count = Command(db, tx, "SELECT COUNT(*) FROM items WHERE repository = $repo AND area = $area AND status = 'queued';",
                 ("$repo", request.Repository), ("$area", request.Area));
-            var position = Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture);
-            var item = new PoolItem(key, request.Source, request.Repository!, request.Area!, request.Title!, request.Body!,
-                request.Priority, request.PullRequest, now, PoolStatus.Queued, null, null, null, null, request.Issue, request.Size);
-            return new Enqueued(item, position);
+            return new Enqueued(item, Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture));
         }, ct);
+
+    private static PoolItem Insert(SqliteConnection db, SqliteTransaction tx, EnqueueRequest request, DateTimeOffset now, string? hash, PoolStatus status,
+        string? reason, DateTimeOffset? doneAt, string? result)
+    {
+        var key = "p-" + Guid.NewGuid().ToString("N");
+        Command(db, tx, $"INSERT INTO items ({Columns}, question_hash) VALUES "
+            + "($key, $source, $repo, $area, $title, $body, $priority, $pr, $at, $status, NULL, $reason, NULL, $done, $issue, $size, $kind, $commit, $result, $hash);",
+            ("$key", key), ("$source", request.Source), ("$repo", request.Repository), ("$area", request.Area),
+            ("$title", request.Title), ("$body", request.Body), ("$priority", request.Priority), ("$pr", request.PullRequest),
+            ("$at", Stamp(now)), ("$status", status == PoolStatus.Done ? "done" : "queued"), ("$reason", reason),
+            ("$done", doneAt is { } d ? Stamp(d) : null), ("$issue", request.Issue), ("$size", request.Size),
+            ("$kind", request.Kind), ("$commit", request.Commit), ("$result", result), ("$hash", hash)).ExecuteNonQuery();
+        return new PoolItem(key, request.Source, request.Repository!, request.Area!, request.Title!, request.Body!,
+            request.Priority, request.PullRequest, now, status, null, reason, null, doneAt, request.Issue, request.Size, request.Kind, request.Commit, result);
+    }
 
     /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
