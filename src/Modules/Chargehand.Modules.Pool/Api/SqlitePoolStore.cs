@@ -110,24 +110,6 @@ public sealed partial class SqlitePoolStore : IDisposable
             return new Enqueued(item, position);
         }, ct);
 
-    /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
-    public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
-    {
-        using var db = Connect(connection);
-        using var cmd = Command(db, null, """
-            SELECT i.repository, i.area FROM items i
-            WHERE i.status = 'queued' AND NOT EXISTS (
-                SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.area = i.area AND w.released_at IS NULL)
-            GROUP BY i.repository, i.area
-            ORDER BY MAX(i.pull_request IS NOT NULL) DESC, MAX(i.priority) DESC, MIN(i.enqueued_at), MIN(i.rowid);
-            """);
-        using var reader = cmd.ExecuteReader();
-        var scopes = new List<PoolScope>();
-        while (reader.Read())
-            scopes.Add(new PoolScope(reader.GetString(0), reader.GetString(1)));
-        return Task.FromResult<IReadOnlyList<PoolScope>>(scopes);
-    }
-
     /// <summary>Records why the scope did not start on every one of its queued items.</summary>
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>

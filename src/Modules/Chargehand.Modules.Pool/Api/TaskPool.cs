@@ -34,7 +34,7 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// a claim and an admission read of the run log, so retrying them all every tick made a standing queue a standing load.</summary>
     public async Task<PoolTick> TickAsync(CancellationToken ct)
     {
-        var scopes = await store.StartableAsync(ct).ConfigureAwait(false);
+        var scopes = await store.StartableAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
         if (scopes.Count == 0)
             return new PoolTick(null, null, "empty");
         PoolTick? first = null;
