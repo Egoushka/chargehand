@@ -47,10 +47,18 @@ public sealed record PoolItem(
 public sealed record ResumeCard(string Done, string Left, string Stopped, string? Worker = null, DateTimeOffset? WrittenAt = null);
 
 /// <summary>A live or ended worker: one per scope at a time.</summary>
-public sealed record PoolWorker(string Id, PoolScope Scope, long Tokens, DateTimeOffset StartedAt, DateTimeOffset? ReleasedAt, string? Reason);
+/// <param name="Model">The <c>provider/model</c> id it ran on, reported once it is known; null until then (ADR 0099 addendum, 2026-12-09).</param>
+/// <param name="Fresh">Started without a resume card: a scope's very first worker, or one after the card's items all ended as failed.</param>
+public sealed record PoolWorker(string Id, PoolScope Scope, long Tokens, DateTimeOffset StartedAt, DateTimeOffset? ReleasedAt, string? Reason, string? Model = null, bool Fresh = true);
 
 /// <summary>A refusal with a stable code; the message never quotes the refused value.</summary>
 public sealed record PoolRefusal(int Status, string Code, string Message);
 
 /// <summary>The written item and where it sits among its scope's queued items (1 = next).</summary>
 public sealed record Enqueued(PoolItem Item, int Position);
+
+/// <summary>The medians the batch-continuation check reads (ADR 0099 addendum, 2026-12-09), each from the pool's own recent records; null where there are none yet.</summary>
+/// <param name="FirstLoadTokens">B: recent fresh workers' first item, read tokens before their first edit, grouped by model.</param>
+/// <param name="ScopeReadTokens">R: the scope's recent items, read tokens before their first edit, any rank.</param>
+/// <param name="Turns">T: the scope's recent items of the same kind (size), turns taken.</param>
+public sealed record PoolEconomics(double? FirstLoadTokens, double? ScopeReadTokens, double? Turns);

@@ -7,7 +7,12 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="MaxBatchBytes">The UTF-8 bytes of titles and bodies one claim may take; the rest stays queued for the next claim. A single larger item is still claimed alone.</param>
 /// <param name="MaxQueued">The queued items the pool holds at most; <c>enqueue</c> refuses with <c>full</c> beyond it, so a runaway producer cannot fill the disk.</param>
 /// <param name="Board">Turns on the board producer (A7): planned wheelhouse board items of a <c>runner = "chargehand"</c> kind become pool items. Null: the producer is not there.</param>
-public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int MaxOpenDecisions = 5, string? Database = null, long MaxBatchBytes = 64 * 1024, int MaxQueued = 1000, BoardProducerSettings? Board = null)
+/// <param name="CacheReadUsdPerMillionTokens">The live provider's cache-read price (ADR 0099 addendum, 2026-12-09): with <see cref="CacheWriteUsdPerMillionTokens"/>, prices whether a
+/// worker keeps its scope's next item or hands it to a fresh successor. Null (the default): the batch-continuation check is off and only <see cref="WorkerTokens"/> bounds a worker.</param>
+/// <param name="CacheWriteUsdPerMillionTokens">The live provider's cache-write price; null with the same effect as a null <see cref="CacheReadUsdPerMillionTokens"/>.</param>
+/// <param name="EconomicsSamples">Recent workers or items the median of each term (ADR 0099 addendum) reads at most; a starting value.</param>
+public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int MaxOpenDecisions = 5, string? Database = null, long MaxBatchBytes = 64 * 1024, int MaxQueued = 1000,
+    BoardProducerSettings? Board = null, decimal? CacheReadUsdPerMillionTokens = null, decimal? CacheWriteUsdPerMillionTokens = null, int EconomicsSamples = 20)
 {
     public IReadOnlyList<string> Problems()
     {
@@ -22,6 +27,12 @@ public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int MaxOpenDe
             problems.Add("max_batch_bytes must be a positive number of bytes");
         if (MaxQueued <= 0)
             problems.Add("max_queued must be a positive number of items");
+        if (CacheReadUsdPerMillionTokens is <= 0)
+            problems.Add("cache_read_usd_per_million_tokens must be a positive price or left out");
+        if (CacheWriteUsdPerMillionTokens is <= 0)
+            problems.Add("cache_write_usd_per_million_tokens must be a positive price or left out");
+        if (EconomicsSamples <= 0)
+            problems.Add("economics_samples must be a positive number of workers or items");
         if (Board?.Problems() is { Count: > 0 } board)
             problems.AddRange(board);
         return problems;
