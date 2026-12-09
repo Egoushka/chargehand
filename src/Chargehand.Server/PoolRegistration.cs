@@ -1,4 +1,5 @@
 using Chargehand.Automation;
+using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Pool.Api;
@@ -25,7 +26,12 @@ internal static class PoolRegistration
             var dismissals = settings.InboxDismissalsPath is { } file ? new InboxDismissals(file) : null;
             var context = new ConsoleContext(settings, runs, log, driven, new SecretPresence(settings.SecretPresent), dismissals);
             var decisions = new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, pool.MaxOpenDecisions);
-            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
+            // No kind is measured yet (issue #1193): both checks' fallback profile asks for no CPU or memory room, so neither holds anything until a kind's width or RSS is configured.
+            var kinds = new WorkerKindProfiles();
+            var clock = settings.Clock ?? TimeProvider.System;
+            var cpu = new CpuRoomCheck(new ProcLoadProbe(), kinds, clock);
+            var memory = new MemoryRoomCheck(new ProcMemoryRoomProbe(), kinds);
+            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems, cpu, memory], sp.GetRequiredService<PoolRunStarter>(), clock);
         });
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write));
         if (pool.Board is { } board)
