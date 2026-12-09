@@ -1076,6 +1076,21 @@
               "minimum": 1,
               "description": "The queued items the pool holds at most; enqueue refuses with full beyond it. Default: 1000."
             },
+            "cache_read_usd_per_million_tokens": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The live provider's cache-read price (ADR 0099 addendum, 2026-12-09): with cache_write_usd_per_million_tokens, prices whether a worker keeps its scope's next item or hands it to a fresh successor. Absent: the batch-continuation check is off and only worker_tokens bounds a worker."
+            },
+            "cache_write_usd_per_million_tokens": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The live provider's cache-write price; absent has the same effect as an absent cache_read_usd_per_million_tokens."
+            },
+            "economics_samples": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Recent workers or items the median of each batch-continuation term reads at most. Default: 20."
+            },
             "board": {
               "type": "object",
               "additionalProperties": false,

@@ -312,6 +312,17 @@ public sealed partial class SqlitePoolStore : IDisposable
             return lost.Count;
         }, ct);
 
+    /// <summary>The scope's next queued item, oldest first, without claiming it: what the batch-continuation check (ADR 0099 addendum, 2026-12-09) reads for the
+    /// item's size. Null: nothing queued.</summary>
+    public Task<PoolItem?> PeekAsync(PoolScope scope, CancellationToken ct)
+    {
+        using var db = Connect(connection);
+        using var cmd = Command(db, null, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT 1;",
+            ("$repo", scope.Repository), ("$area", scope.Area));
+        var items = ReadItems(cmd);
+        return Task.FromResult<PoolItem?>(items.Count == 0 ? null : items[0]);
+    }
+
     /// <summary>Every item, or the scope's, in enqueue order.</summary>
     public Task<IReadOnlyList<PoolItem>> ItemsAsync(PoolScope? scope, CancellationToken ct)
     {

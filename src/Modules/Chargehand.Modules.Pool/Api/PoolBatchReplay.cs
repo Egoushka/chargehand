@@ -29,7 +29,7 @@ public static class PoolBatchReplay
         return new PoolBatchReport(Row(batch, doneByWorker), Row(fresh, doneByWorker));
     }
 
-    private static PoolBatchRow Row(IReadOnlyList<PoolWorker> workers, IReadOnlyDictionary<string, int> doneByWorker) =>
+    private static PoolBatchRow Row(List<PoolWorker> workers, IReadOnlyDictionary<string, int> doneByWorker) =>
         new(workers.Count, workers.Sum(w => doneByWorker.GetValueOrDefault(w.Id)), workers.Sum(w => w.Tokens));
 
     public static string Render(PoolBatchReport report)
