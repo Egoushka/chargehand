@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -49,12 +49,24 @@ public sealed partial class SqlitePoolStore : IDisposable
             stopped_note TEXT NOT NULL,
             written_at TEXT NOT NULL,
             taken_by TEXT NULL);
+        CREATE TABLE IF NOT EXISTS worker_items (
+            worker TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            rank INTEGER NOT NULL,
+            read_tokens INTEGER NOT NULL,
+            turns INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL,
+            PRIMARY KEY (worker, item_key));
+        CREATE INDEX IF NOT EXISTS worker_items_worker ON worker_items (worker, rank);
 
         """;
 
     // Not in Schema: a file already at this version gets them on the next open. items_issue needs the issue column, which a v1 file only has after the version 2 step.
     private const string DoneIndex = "CREATE INDEX IF NOT EXISTS items_done ON items (status, done_at);"
         + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);";
+
+    // ADR 0099 addendum, 2026-12-09: the batch-continuation check's B and T terms need to know a worker's model and whether it started without a resume card.
+    private const string AddWorkerEconomics = "ALTER TABLE workers ADD COLUMN model TEXT; ALTER TABLE workers ADD COLUMN fresh INTEGER NOT NULL DEFAULT 1;";
 
     private const string Columns =
         "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size";
@@ -77,7 +89,9 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version
+            ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + (version < 3 ? AddWorkerEconomics : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex
+            : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -148,10 +162,6 @@ public sealed partial class SqlitePoolStore : IDisposable
                 if (Convert.ToInt64(live.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
                     throw new InvalidOperationException("the scope already has a live worker");
             }
-            using (var insert = Command(db, tx, "INSERT INTO workers (id, repository, area, started_at) VALUES ($id, $repo, $area, $at);",
-                ("$id", worker), ("$repo", scope.Repository), ("$area", scope.Area), ("$at", Stamp(now))))
-                insert.ExecuteNonQuery();
-            var items = ClaimQueued(db, tx, scope, worker, maxBytes, now);
             ResumeCard? card = null;
             long? cardId = null;
             using (var read = Command(db, tx, """
@@ -166,6 +176,10 @@ public sealed partial class SqlitePoolStore : IDisposable
                     card = new ResumeCard(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), Parse(reader.GetString(5)));
                 }
             }
+            using (var insert = Command(db, tx, "INSERT INTO workers (id, repository, area, started_at, fresh) VALUES ($id, $repo, $area, $at, $fresh);",
+                ("$id", worker), ("$repo", scope.Repository), ("$area", scope.Area), ("$at", Stamp(now)), ("$fresh", card is null ? 1 : 0)))
+                insert.ExecuteNonQuery();
+            var items = ClaimQueued(db, tx, scope, worker, maxBytes, now);
             if (cardId is { } id)
             {
                 using var take = Command(db, tx, "UPDATE cards SET taken_by = $worker WHERE id = $id;", ("$worker", worker), ("$id", id));
@@ -205,6 +219,68 @@ public sealed partial class SqlitePoolStore : IDisposable
             using var cmd = Command(db, tx, "UPDATE workers SET tokens = $tokens WHERE id = $id;", ("$tokens", tokens), ("$id", worker));
             return cmd.ExecuteNonQuery();
         }, ct);
+
+    /// <summary>Records the <c>provider/model</c> id a worker ran on, once it is known (ADR 0099 addendum, 2026-12-09).</summary>
+    public Task ReportModelAsync(string worker, string model, CancellationToken ct) =>
+        WriteAsync((db, tx) =>
+        {
+            using var cmd = Command(db, tx, "UPDATE workers SET model = $model WHERE id = $id;", ("$model", model), ("$id", worker));
+            return cmd.ExecuteNonQuery();
+        }, ct);
+
+    /// <summary>Records one item a worker finished: <paramref name="readTokens"/> it read before its first edit on the item, and the turns it took. Its rank among the
+    /// worker's items (1 = the first) is assigned from how many it already reported (ADR 0099 addendum, 2026-12-09).</summary>
+    public Task ReportItemAsync(string worker, string itemKey, long readTokens, int turns, DateTimeOffset now, CancellationToken ct) =>
+        WriteAsync((db, tx) =>
+        {
+            using var rank = Command(db, tx, "SELECT COUNT(*) FROM worker_items WHERE worker = $worker;", ("$worker", worker));
+            var next = Convert.ToInt64(rank.ExecuteScalar(), CultureInfo.InvariantCulture) + 1;
+            using var insert = Command(db, tx, """
+                INSERT INTO worker_items (worker, item_key, rank, read_tokens, turns, recorded_at) VALUES ($worker, $key, $rank, $read, $turns, $at)
+                ON CONFLICT (worker, item_key) DO UPDATE SET read_tokens = $read, turns = $turns, recorded_at = $at;
+                """, ("$worker", worker), ("$key", itemKey), ("$rank", next), ("$read", readTokens), ("$turns", turns), ("$at", Stamp(now)));
+            return insert.ExecuteNonQuery();
+        }, ct);
+
+    /// <summary>The medians the batch-continuation check reads (ADR 0099 addendum, 2026-12-09), each over the <paramref name="samples"/> most recent rows, or null
+    /// where none exist yet: <c>B</c> from the first item of recent fresh workers of <paramref name="model"/>; <c>R</c> from the scope's recent items, any rank; <c>T</c>
+    /// (turns) from recent items of <paramref name="size"/> in the scope.</summary>
+    public Task<PoolEconomics> EconomicsAsync(PoolScope scope, string model, string? size, int samples, CancellationToken ct)
+    {
+        using var db = Connect(connection);
+        var firstLoad = Medians(db, """
+            SELECT wi.read_tokens FROM worker_items wi JOIN workers w ON w.id = wi.worker
+            WHERE wi.rank = 1 AND w.fresh = 1 AND w.model = $model ORDER BY wi.recorded_at DESC LIMIT $n;
+            """, samples, ("$model", model));
+        var scopeRead = Medians(db, """
+            SELECT wi.read_tokens FROM worker_items wi JOIN workers w ON w.id = wi.worker
+            WHERE w.repository = $repo AND w.area = $area ORDER BY wi.recorded_at DESC LIMIT $n;
+            """, samples, ("$repo", scope.Repository), ("$area", scope.Area));
+        var turns = Medians(db, """
+            SELECT wi.turns FROM worker_items wi JOIN workers w ON w.id = wi.worker JOIN items i ON i.key = wi.item_key
+            WHERE w.repository = $repo AND w.area = $area AND COALESCE(i.size, 'M') = $size ORDER BY wi.recorded_at DESC LIMIT $n;
+            """, samples, ("$repo", scope.Repository), ("$area", scope.Area), ("$size", size ?? "M"));
+        return Task.FromResult(new PoolEconomics(Median(firstLoad), Median(scopeRead), Median(turns)));
+    }
+
+    private static List<long> Medians(SqliteConnection db, string sql, int samples, params (string Name, object? Value)[] args)
+    {
+        using var cmd = Command(db, null, sql, [.. args, ("$n", samples)]);
+        using var reader = cmd.ExecuteReader();
+        var values = new List<long>();
+        while (reader.Read())
+            values.Add(reader.GetInt64(0));
+        return values;
+    }
+
+    private static double? Median(List<long> values)
+    {
+        if (values.Count == 0)
+            return null;
+        values.Sort();
+        var mid = values.Count / 2;
+        return values.Count % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2.0;
+    }
 
     /// <summary>
     /// Ends a live worker: its claimed items go back to the queue with <paramref name="reason"/>, its card (if any) is
@@ -311,12 +387,13 @@ public sealed partial class SqlitePoolStore : IDisposable
 
     private static List<PoolWorker> ReadWorkers(SqliteConnection db, SqliteTransaction? tx, string where, params (string, object?)[] args)
     {
-        using var cmd = Command(db, tx, $"SELECT id, repository, area, tokens, started_at, released_at, reason FROM workers {where} ORDER BY started_at, rowid;", args);
+        using var cmd = Command(db, tx, $"SELECT id, repository, area, tokens, started_at, released_at, reason, model, fresh FROM workers {where} ORDER BY started_at, rowid;", args);
         using var reader = cmd.ExecuteReader();
         var workers = new List<PoolWorker>();
         while (reader.Read())
             workers.Add(new PoolWorker(reader.GetString(0), new PoolScope(reader.GetString(1), reader.GetString(2)), reader.GetInt64(3),
-                Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : Parse(reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6)));
+                Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : Parse(reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetInt64(8) != 0));
         return workers;
     }
 

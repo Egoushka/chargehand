@@ -113,7 +113,8 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
         return new PoolTick(scope, null, "starter", refusal);
     }
 
-    /// <summary>Claims the next batch of queued items of the worker's scope (up to <see cref="TaskPoolSettings.MaxBatchBytes"/>), unless the worker is past its token ceiling or released.</summary>
+    /// <summary>Claims the next batch of queued items of the worker's scope (up to <see cref="TaskPoolSettings.MaxBatchBytes"/>), unless the worker is past its token
+    /// ceiling, released, or carrying the context no longer pays (<see cref="ShouldCarryAsync"/>; ADR 0099 addendum, 2026-12-09) — the hard ceiling still wins first.</summary>
     public async Task<PoolNext> NextAsync(string worker, CancellationToken ct)
     {
         var live = await store.WorkerAsync(worker, ct).ConfigureAwait(false);
@@ -121,15 +122,43 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
             return new PoolNext([], "released");
         if (live.Tokens > settings.WorkerTokens)
             return new PoolNext([], "ceiling");
+        if (!await ShouldCarryAsync(live, ct).ConfigureAwait(false))
+            return new PoolNext([], "carrying");
         return new PoolNext(await store.ClaimAsync(worker, settings.MaxBatchBytes, time.GetUtcNow(), ct).ConfigureAwait(false), null);
+    }
+
+    /// <summary>Whether the worker should keep its scope's next queued item rather than hand it to a fresh successor (ADR 0099 addendum, 2026-12-09): keep while
+    /// <c>(C - B - R) x T x cache-read price &lt; (B + R) x cache-write price</c>, every term median over the pool's own recent records. True (keep) when either
+    /// price is not configured, the worker has not reported a model yet, there is nothing queued to decide about, or a term has no history yet: an unmeasured
+    /// pool never ends a batch it cannot justify ending.</summary>
+    private async Task<bool> ShouldCarryAsync(PoolWorker live, CancellationToken ct)
+    {
+        if (settings.CacheReadUsdPerMillionTokens is not { } readPrice || settings.CacheWriteUsdPerMillionTokens is not { } writePrice || live.Model is not { } model)
+            return true;
+        if (await store.PeekAsync(live.Scope, ct).ConfigureAwait(false) is not { } next)
+            return true;
+        var econ = await store.EconomicsAsync(live.Scope, model, next.Size, settings.EconomicsSamples, ct).ConfigureAwait(false);
+        if (econ is not { FirstLoadTokens: { } b, ScopeReadTokens: { } r, Turns: { } t })
+            return true;
+        var continuing = (decimal)(live.Tokens - b - r) * (decimal)t * readPrice / 1_000_000m;
+        var switching = (decimal)(b + r) * writePrice / 1_000_000m;
+        return continuing < switching;
     }
 
     /// <summary>Records the worker's total token use so far.</summary>
     public Task ReportAsync(string worker, long tokens, CancellationToken ct) => store.ReportAsync(worker, tokens, ct);
 
-    /// <summary>Ends the worker: items it still holds go back to the queue; a card marks a ceiling end and goes to the successor.</summary>
-    public Task<bool> ReleaseAsync(string worker, ResumeCard? card, CancellationToken ct) =>
-        store.ReleaseAsync(worker, card, card is null ? "done" : "ceiling", time.GetUtcNow(), ct);
+    /// <summary>Records the <c>provider/model</c> id a worker ran on, once it is known: the batch-continuation check needs it for <c>B</c>.</summary>
+    public Task ReportModelAsync(string worker, string model, CancellationToken ct) => store.ReportModelAsync(worker, model, ct);
+
+    /// <summary>Records one item the worker finished: tokens it read before its first edit on the item, and the turns it took (ADR 0099 addendum, 2026-12-09).</summary>
+    public Task ReportItemAsync(string worker, string itemKey, long readTokens, int turns, CancellationToken ct) =>
+        store.ReportItemAsync(worker, itemKey, readTokens, turns, time.GetUtcNow(), ct);
+
+    /// <summary>Ends the worker: items it still holds go back to the queue with <paramref name="reason"/> (<c>done</c> without a card, <c>ceiling</c> or <c>carrying</c>
+    /// with one, unless given); a card goes to the successor.</summary>
+    public Task<bool> ReleaseAsync(string worker, ResumeCard? card, CancellationToken ct, string? reason = null) =>
+        store.ReleaseAsync(worker, card, reason ?? (card is null ? "done" : "ceiling"), time.GetUtcNow(), ct);
 
     /// <summary>Marks items done, with a reason when they ended without completing.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
