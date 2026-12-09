@@ -131,8 +131,10 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     public Task<bool> ReleaseAsync(string worker, ResumeCard? card, CancellationToken ct) =>
         store.ReleaseAsync(worker, card, card is null ? "done" : "ceiling", time.GetUtcNow(), ct);
 
-    /// <summary>Marks items done, with a reason when they ended without completing.</summary>
-    public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
+    /// <summary>Marks items done, with a reason when they ended without completing. <paramref name="result"/> is the answer a finished research or read
+    /// item leaves for a later identical item at the same commit to reuse (issue 1194).</summary>
+    public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct, string? result = null) =>
+        store.DoneAsync(keys, reason, time.GetUtcNow(), ct, result);
 
     /// <summary>On start: claims whose worker is not in <paramref name="live"/> go back to the queue with reason <c>lost</c>.</summary>
     public Task<int> ReleaseLostAsync(IReadOnlySet<string> live, CancellationToken ct) => store.ReleaseLostAsync(live, time.GetUtcNow(), ct);

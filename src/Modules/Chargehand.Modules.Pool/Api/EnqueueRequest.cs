@@ -14,6 +14,9 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="Issue">The issue this fixes, when it is one; set by the sweep, not by the <c>enqueue</c> tool.</param>
 /// <param name="Size"><c>S</c>, <c>M</c> or <c>L</c>, or null.</param>
 /// <param name="Source">Who enqueues: <c>enqueue</c> for the tool.</param>
+/// <param name="Kind"><c>research</c> or <c>read</c> for a finished item whose answer is reused by repository, commit and normalised question (issue 1194); null for
+/// a build or fix item, which this reuse does not cover.</param>
+/// <param name="Commit">The repository commit the item's answer is scoped to; required with <paramref name="Kind"/>, a 7 to 40 character hex sha.</param>
 public sealed record EnqueueRequest(
     string? Repository,
     string? Area,
@@ -23,7 +26,9 @@ public sealed record EnqueueRequest(
     int? PullRequest = null,
     string Source = "enqueue",
     int? Issue = null,
-    string? Size = null)
+    string? Size = null,
+    string? Kind = null,
+    string? Commit = null)
 {
     /// <summary>A body larger than this is refused with <c>413 too_large</c>.</summary>
     public const int MaxBodyBytes = 16 * 1024;
@@ -43,7 +48,7 @@ public sealed record EnqueueRequest(
             return Invalid("priority must be 0 to 100");
         if (PullRequest is < 1)
             return Invalid("pull_request must be a positive number");
-        if (IssueAndSize() is { } refusal)
+        if (IssueAndSizeAndKind() is { } refusal)
             return refusal;
         if (Encoding.UTF8.GetByteCount(Body) > MaxBodyBytes)
             return new PoolRefusal(413, "too_large", $"body must be at most {MaxBodyBytes} bytes of UTF-8");
@@ -52,9 +57,15 @@ public sealed record EnqueueRequest(
         return null;
     }
 
-    private PoolRefusal? IssueAndSize() =>
+    private PoolRefusal? IssueAndSizeAndKind() =>
         Issue is < 1 ? Invalid("issue must be a positive number")
         : Size is not (null or "S" or "M" or "L") ? Invalid("size must be S, M or L")
+        : KindAndCommit();
+
+    private PoolRefusal? KindAndCommit() =>
+        Kind is not (null or "research" or "read") ? Invalid("kind must be research or read")
+        : Kind is not null && (Commit is null || !PoolPatterns.Commit().IsMatch(Commit)) ? Invalid("commit must be a 7 to 40 character hex sha when kind is given")
+        : Kind is null && Commit is not null ? Invalid("commit needs kind")
         : null;
 
     private static PoolRefusal Invalid(string message) => new(400, "invalid", message);
@@ -64,4 +75,7 @@ internal static partial class PoolPatterns
 {
     [GeneratedRegex(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
     public static partial Regex Repository();
+
+    [GeneratedRegex(@"^[0-9a-f]{7,40}$")]
+    public static partial Regex Commit();
 }
