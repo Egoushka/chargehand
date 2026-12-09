@@ -139,7 +139,8 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
                 return;
             }
             var reason = result is null ? "failed: lost" : result.Status == ResultStatus.Completed ? null : "failed: " + result.Status.ToString().ToLowerInvariant();
-            await target.DoneAsync([.. items.Select(i => i.Key)], reason, ct).ConfigureAwait(false);
+            var answer = reason is null && items[0].Kind is "research" or "read" ? result!.Summary : null;
+            await target.DoneAsync([.. items.Select(i => i.Key)], reason, ct, answer).ConfigureAwait(false);
             breaker?.Finished(items[0].Repository, CountsAsFailure(result));
         }
         catch (Exception e) when (e is not OutOfMemoryException)

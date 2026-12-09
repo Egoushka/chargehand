@@ -48,10 +48,8 @@ public sealed record EnqueueRequest(
             return Invalid("priority must be 0 to 100");
         if (PullRequest is < 1)
             return Invalid("pull_request must be a positive number");
-        if (IssueAndSize() is { } refusal)
+        if (IssueAndSizeAndKind() is { } refusal)
             return refusal;
-        if (KindAndCommit() is { } kindRefusal)
-            return kindRefusal;
         if (Encoding.UTF8.GetByteCount(Body) > MaxBodyBytes)
             return new PoolRefusal(413, "too_large", $"body must be at most {MaxBodyBytes} bytes of UTF-8");
         if (DiffScan.ScanText(Title + "\n" + Body, []) is { Count: > 0 } kinds)
@@ -59,10 +57,10 @@ public sealed record EnqueueRequest(
         return null;
     }
 
-    private PoolRefusal? IssueAndSize() =>
+    private PoolRefusal? IssueAndSizeAndKind() =>
         Issue is < 1 ? Invalid("issue must be a positive number")
         : Size is not (null or "S" or "M" or "L") ? Invalid("size must be S, M or L")
-        : null;
+        : KindAndCommit();
 
     private PoolRefusal? KindAndCommit() =>
         Kind is not (null or "research" or "read") ? Invalid("kind must be research or read")

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
@@ -55,6 +56,9 @@ public sealed partial class SqlitePoolStore : IDisposable
     // Not in Schema: a file already at this version gets them on the next open. items_issue needs the issue column, which a v1 file only has after the version 2 step.
     private const string DoneIndex = "CREATE INDEX IF NOT EXISTS items_done ON items (status, done_at);"
         + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);";
+
+    // Needs the kind, commit_sha and question_hash columns, which a pre-version-3 file only has after the version 3 step.
+    private const string ResearchIndex = "CREATE INDEX IF NOT EXISTS items_research ON items (repository, kind, commit_sha, question_hash);";
 
     private const string Columns =
         "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size, kind, commit_sha, result";
@@ -124,6 +128,24 @@ public sealed partial class SqlitePoolStore : IDisposable
         return new PoolItem(key, request.Source, request.Repository!, request.Area!, request.Title!, request.Body!,
             request.Priority, request.PullRequest, now, status, null, reason, null, doneAt, request.Issue, request.Size, request.Kind, request.Commit, result);
     }
+
+    /// <summary>The done result of a prior item of the same repository, kind, commit and normalised question (issue 1194); null when there is none.</summary>
+    private static string? CachedResult(SqliteConnection db, SqliteTransaction tx, string repository, string kind, string commit, string hash)
+    {
+        using var cmd = Command(db, tx, """
+            SELECT result FROM items WHERE repository = $repo AND kind = $kind AND commit_sha = $commit AND question_hash = $hash AND status = 'done'
+            ORDER BY done_at DESC LIMIT 1;
+            """, ("$repo", repository), ("$kind", kind), ("$commit", commit), ("$hash", hash));
+        return cmd.ExecuteScalar() is string result ? result : null;
+    }
+
+    /// <summary>The title and body, case-folded and with runs of whitespace collapsed, hashed so two items that ask the same question in different words of
+    /// the same words still match; a byte difference (wording, casing, extra spaces) never collides with a different question.</summary>
+    private static string QuestionHash(string title, string body) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(title) + "\n" + Normalize(body))));
+
+    private static string Normalize(string s) =>
+        string.Join(' ', s.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
     /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
@@ -228,14 +250,15 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task<bool> ReleaseAsync(string worker, ResumeCard? card, string reason, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync((db, tx) => Release(db, tx, worker, card, reason, now), ct);
 
-    /// <summary>Marks the items done; <paramref name="reason"/> says why when they did not succeed.</summary>
-    public Task DoneAsync(IReadOnlyList<string> keys, string? reason, DateTimeOffset now, CancellationToken ct) =>
+    /// <summary>Marks the items done; <paramref name="reason"/> says why when they did not succeed. <paramref name="result"/> is the answer a research or
+    /// read item leaves for a later identical item at the same commit to reuse (issue 1194); null for any other item.</summary>
+    public Task DoneAsync(IReadOnlyList<string> keys, string? reason, DateTimeOffset now, CancellationToken ct, string? result = null) =>
         WriteAsync((db, tx) =>
         {
             foreach (var key in keys)
             {
-                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done';",
-                    ("$reason", reason), ("$at", Stamp(now)), ("$key", key));
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at, result = $result WHERE key = $key AND status <> 'done';",
+                    ("$reason", reason), ("$at", Stamp(now)), ("$result", result), ("$key", key));
                 cmd.ExecuteNonQuery();
             }
             return keys.Count;
@@ -345,7 +368,9 @@ public sealed partial class SqlitePoolStore : IDisposable
                 reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetInt32(7), Parse(reader.GetString(8)), ParseStatus(reader.GetString(9)),
                 reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.IsDBNull(12) ? null : Parse(reader.GetString(12)), reader.IsDBNull(13) ? null : Parse(reader.GetString(13)),
-                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15)));
+                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15),
+                reader.IsDBNull(16) ? null : reader.GetString(16), reader.IsDBNull(17) ? null : reader.GetString(17),
+                reader.IsDBNull(18) ? null : reader.GetString(18)));
         return items;
     }
 
