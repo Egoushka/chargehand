@@ -111,7 +111,7 @@ jobs:
         with:
           global-json-file: global.json
       # The dnx tool embeds the operator console (ADR 0056), so it is built before the pack. The server image builds its own in the Dockerfile.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: vars.NUGET_USER != ''
         with:
           node-version-file: web/console/.nvmrc
