@@ -18,4 +18,14 @@ public sealed class FastBuildSwitchTests
     {
         Assert.Contains("Directory.Build.local.props", File.ReadAllText(Repo.Path(".gitignore")));
     }
+
+    [Fact]
+    public void The_analyzer_skip_is_off_in_CI_and_in_the_final_check()
+    {
+        var props = File.ReadAllText(Repo.Path("Directory.Build.props"));
+        var gate = "'$(DOTNET_FAST_COMPILE)' == '1' And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(ContinuousIntegrationBuild)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'";
+        Assert.Contains(gate, props);
+        Assert.Contains("<RunAnalyzers>false</RunAnalyzers>", props);
+        Assert.DoesNotContain("DOTNET_FAST_COMPILE", File.ReadAllText(Repo.Path(".github", "workflows", "ci.yml")));
+    }
 }
