@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.45](https://github.com/Egoushka/chargehand/compare/v0.19.44...v0.19.45) (2026-12-13)
+
+
+### Bug Fixes
+
+* **landing:** check in stable per-repo checkout dirs ([#1221](https://github.com/Egoushka/chargehand/issues/1221)) ([a9b0544](https://github.com/Egoushka/chargehand/commit/a9b054484ce41035d967578d7abf07b34ccdc837))
+* **landing:** serialise first-time store init per repo and finish a half-made store ([#1223](https://github.com/Egoushka/chargehand/issues/1223)) ([bdc1333](https://github.com/Egoushka/chargehand/commit/bdc13334f8234f05062890ea1084004c3d8ad214))
+* **ledger:** stop re-decoding the run log on every poll; cpu-sample names work by source ([#1224](https://github.com/Egoushka/chargehand/issues/1224)) ([4ddcef5](https://github.com/Egoushka/chargehand/commit/4ddcef51fd389af2ca6ab16e2748494f9a2feac0))
+
 ## [0.19.44](https://github.com/Egoushka/chargehand/compare/v0.19.43...v0.19.44) (2026-12-13)
 
 
