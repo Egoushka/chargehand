@@ -1,3 +1,6 @@
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
 using Chargehand.Tests;
@@ -283,6 +286,39 @@ public sealed class LandingServiceTests : IDisposable
         var result = await _svc.SubmitAsync(new LandSubmission(Repo, "ghost", new string('a', 40), [Unit]));
 
         Assert.Equal("invalid", result.Reason);
+    }
+
+    private static async Task<JsonElement> AskAsync(string socket, string line)
+    {
+        using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        await client.ConnectAsync(new UnixDomainSocketEndPoint(socket));
+        await client.SendAsync(Encoding.UTF8.GetBytes(line + "\n"));
+        using var reader = new StreamReader(new NetworkStream(client), Encoding.UTF8);
+        return JsonDocument.Parse(await reader.ReadLineAsync() ?? "{}").RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task Over_the_socket_two_submissions_both_land_and_asking_again_returns_the_same_verdict()
+    {
+        var socket = Path.Combine(_dir.Path, "land.sock");
+        using var stop = new CancellationTokenSource();
+        var server = new LandingSocketServer(_svc, socket).RunAsync(stop.Token);
+        while (!File.Exists(socket))
+            await Task.Delay(10);
+        var one = Change("w1", ("a.txt", "ONE\ntwo\nthree\n"));
+        var two = Change("w2", ("b.txt", "alpha\nbeta\nGAMMA\n"));
+
+        var replies = await Task.WhenAll(AskAsync(socket, LandingWire.Submit(one)), AskAsync(socket, LandingWire.Submit(two)));
+        var again = await AskAsync(socket, LandingWire.Submit(one));
+
+        Assert.All(replies, r => Assert.Equal("landed", r.GetProperty("outcome").GetString()));
+        Assert.Equal(replies[0].GetProperty("commit").GetString(), again.GetProperty("commit").GetString());
+        Assert.Equal(ServiceMain(), RemoteMain());
+        Assert.Single(_svc.Ledger.Rows("verdict", "w1"));
+        Assert.True((await AskAsync(socket, "{\"op\":\"ping\"}")).GetProperty("ok").GetBoolean());
+        Assert.False((await AskAsync(socket, "not json")).GetProperty("ok").GetBoolean());
+        await stop.CancelAsync();
+        await server;
     }
 
     private sealed class FlakyMirror(ILandingMirror inner) : ILandingMirror
