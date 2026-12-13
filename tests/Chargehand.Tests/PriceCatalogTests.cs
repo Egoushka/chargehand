@@ -15,6 +15,17 @@ public class PriceCatalogTests
     }
 
     [Fact]
+    public void Every_speech_engine_row_has_a_source_and_a_date()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(PriceCatalog.Shipped.Json);
+        foreach (var e in doc.RootElement.GetProperty("engines").EnumerateArray())
+        {
+            Assert.False(string.IsNullOrEmpty(e.GetProperty("source_url").GetString()));
+            Assert.False(string.IsNullOrEmpty(e.GetProperty("as_of").GetString()));
+        }
+    }
+
+    [Fact]
     public void Every_row_has_a_source_and_a_date_and_a_row_without_either_is_refused()
     {
         Assert.NotEmpty(PriceCatalog.Shipped);

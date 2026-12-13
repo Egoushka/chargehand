@@ -11,10 +11,10 @@ import subprocess
 import sys
 
 MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|gpt-oss|gemini|grok|llama|mistral|deepseek|qwen|kimi)", re.I)
-RATE = re.compile(r"""["']?\b((?:input|output|prompt|completion)(?:_?(?:cost|price|per)\w*)?|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion))\b["']?\s*[:=]\s*["']?\$?\d""", re.I)
+RATE = re.compile(r"""["']?\b((?:input|output|prompt|completion)(?:_?(?:cost|price|per)\w*)?|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion))\b["']?\s*[:=]\s*["']?\$?(?!0(?![.\d]))\d""", re.I)
 RATES_CALL = re.compile(r"\brates?\(\s*\d")
 NUM = r"\d+(?:\.\d+)?(?:e-?\d+)?m?"
-POSITIONAL = re.compile(r"\(\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM)
+POSITIONAL = re.compile(r"(?<!rgb)(?<!rgba)(?<!hsl)(?<!hsla)(?<!oklch)(?<!oklab)(?<!lab)(?<!lch)(?<!hwb)\(\s*(?!0\s*,\s*0\s*,\s*0\s*,\s*0)" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM)
 EXEMPT = re.compile(r"(^|/)(prices/models\.json|scripts/price-guard\.py|docs/|tests?/|fixtures?/|evals/|__tests__/|CHANGELOG|.*\.md$|.*\.lock$|.*\.snap$|.*\.(test|spec)\.[a-z]+$)")
 
 

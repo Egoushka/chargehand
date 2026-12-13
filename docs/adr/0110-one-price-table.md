@@ -24,6 +24,7 @@ Option 3. `prices/models.json` in this repo is the one table, embedded in `Charg
 - Row: `id`, `match` (case-insensitive regexes searched in the model id; first row wins), `input`, `output`, `cache_write` (5 minute), `cache_write_1h`, `cache_read` (USD per million tokens), optional `long_prompt` (rates above a prompt size), `source_url`, `as_of`. A row without `source_url` and `as_of` is refused on load. A model with no row is UNKNOWN cost, never free and never guessed.
 - The profile `prices` key is deprecated: ignored on load with a warning. Chargehand's token counts carry no cache TTL, so it prices cache writes at `cache_write`; a consumer that sees the TTL (wheelhouse reads the CLI's usage) picks `cache_write_1h` from the same row.
 - Other processes read `GET /v1/prices`. One that cannot reach it fails loudly, or uses the last fetched copy and shows its age; none carries a fallback table. Repos run `scripts/price-guard.py` (this repo in `scripts/check.sh`); it fails on a model name next to two rate fields.
+- `engines` (additive, same file): speech vendors priced per hour and per million audio/text tokens (Soniox, from https://soniox.com/pricing, 2026-12-13). `PriceCatalog` reads `models` only; nytka-server and kiwi read `engines`.
 - Refresh: when a provider changes a price, open a PR editing the row, its `as_of` and `source_url`; the number comes from the provider's page, read that day. Rates with no page are not added.
 
 ## Consequences
