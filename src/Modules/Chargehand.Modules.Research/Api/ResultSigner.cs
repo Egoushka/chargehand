@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 
-namespace Chargehand.Signing;
+namespace Chargehand.Modules.Research.Api;
 
 /// <param name="KeyFile">A P-256 private key in PEM (PKCS#8 or SEC1). Chargehand never creates or stores a key (ADR 0036).</param>
 public sealed record SigningSettings(string? KeyFile = null);
