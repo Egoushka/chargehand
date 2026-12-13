@@ -128,11 +128,9 @@ public class PriceRefreshTests
         using var down = new HttpClient(new Stub(() => throw new HttpRequestException("offline")));
         var lines = new List<string>();
         var refresher = new PriceRefresher(restarted, new PriceRefreshSettings("https://datasheet.example/x", dir), down, lines.Add, new FixedClock(Now.AddDays(1)));
-        using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
-        await refresher.StartAsync(cts.Token);
-        await refresher.StopAsync(CancellationToken.None);
-
+        var (state, due) = refresher.Restore();
+        Assert.NotNull(state);
+        Assert.True(due > Now);
         Assert.True(restarted.ContainsKey("claude-test-9"));
         Assert.Equal(Now, restarted.RefreshedAt);
     }

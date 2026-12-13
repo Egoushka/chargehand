@@ -35,21 +35,21 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
     private string RowsFile => Path.Combine(settings.Directory, "prices.json");
     private string StateFile => Path.Combine(settings.Directory, "prices-refresh.json");
 
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         catalog.Unknown += id => log($"price-refresh: no price for model '{id}': its cost is unknown, not free");
         var (state, due) = Restore();
         try
         {
-            while (!ct.IsCancellationRequested)
+            while (!stoppingToken.IsCancellationRequested)
             {
                 var wait = due - _clock.GetUtcNow();
                 if (wait > TimeSpan.Zero)
-                    await Task.Delay(wait, _clock, ct).ConfigureAwait(false);
-                (state, due) = await RefreshOnceAsync(state, ct).ConfigureAwait(false);
+                    await Task.Delay(wait, _clock, stoppingToken).ConfigureAwait(false);
+                (state, due) = await RefreshOnceAsync(state, stoppingToken).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
     }
@@ -88,7 +88,8 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
             log($"price-changed: {c.Id} input {c.Old!.Input}->{c.New.Input} output {c.Old.Output}->{c.New.Output} cache_read {c.Old.CacheRead}->{c.New.CacheRead} (USD per million tokens)");
     }
 
-    private (PriceRefreshState? State, DateTimeOffset Due) Restore()
+    /// <summary>Loads the last good copy and the schedule saved with it; no copy: fetch now.</summary>
+    internal (PriceRefreshState? State, DateTimeOffset Due) Restore()
     {
         try
         {
