@@ -9,20 +9,7 @@
   "worker_root": "/srv/chargehand/work",
   "default_preset": "default",
   "intake_model": "provider/small-model",
-  "prices": {
-    "provider/small-model": {
-      "input": 0.1,
-      "output": 0.5,
-      "cache_read": 0.01,
-      "cache_write": 0.125
-    },
-    "provider/large-model": {
-      "input": 2.0,
-      "output": 10.0,
-      "cache_read": 0.2,
-      "cache_write": 2.5
-    }
-  },
+  "prices": null,
   "secrets": [
     {
       "env": true,

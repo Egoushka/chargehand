@@ -493,7 +493,7 @@ public sealed class Orchestrator(
         var maxInputTokens = cap > presetCap && presetCap > 0 ? (long)Math.Min(long.MaxValue / 2, kind.Budget.MaxInputTokens * (double)(cap / presetCap)) : kind.Budget.MaxInputTokens;
         // The id is quoted: rendered as "[id]", a model cited "[id]" as the locator, which no input id matches.
         var inputText = string.Join("\n", (request.Inputs ?? []).Select(i => $"- id \"{i.Id}\" ({i.Kind}): {i.Text}{(i.SourceUrl is null ? "" : $" <{i.SourceUrl}>")}"));
-        var prices = new PriceTable(profile.Prices ?? new Dictionary<string, ModelPrice>());
+        var prices = new PriceTable(profile.PriceList);
         // Unset (ADR 0026): labelled "auto" in the run log, as for intake, when the runtime reports no model for a call.
         var modelLabel = workerModel ?? "auto";
         // Recalled facts go in the prompt text, after the task (ADR 0007 order; ADR 0010 keeps instructions fixed, so

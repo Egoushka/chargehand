@@ -117,6 +117,9 @@ internal static class ConsoleRoutes
             return Json(await ConsoleCost.BuildAsync(Context(ctx), costStates, PrincipalHttp.Of(ctx), ctx.RequestAborted));
         });
 
+        // ADR 0110: the one price table, as stored, for every process that prices tokens (wheelhouse, feed-eater, scripts).
+        app.MapGet("/v1/prices", () => Microsoft.AspNetCore.Http.Results.Text(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped.Json, "application/json"));
+
         app.MapGet("/v1/router", async (HttpContext ctx) =>
             ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleRouter.BuildAsync(Context(ctx), ctx.RequestAborted)));
 

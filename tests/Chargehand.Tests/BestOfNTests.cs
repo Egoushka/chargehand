@@ -171,7 +171,7 @@ public class BestOfNTests
             var runs = Path.Combine(root, "runs.jsonl");
             File.WriteAllText(runs, File.ReadAllText(Repo.Path("evals", "best-of-n.fixture.jsonl")).Replace("\"fixture\":true,", "", StringComparison.Ordinal));
             var outFile = Path.Combine(root, "r.json");
-            Assert.Equal(0, BestOfNCli.Run([runs, "--prices", Repo.Path("profiles", "example.json"), "--out", outFile], Repo.Path(), null, new StringWriter(), new StringWriter()));
+            Assert.Equal(0, BestOfNCli.Run([runs, "--out", outFile], Repo.Path(), null, new StringWriter(), new StringWriter()));
             Assert.Contains("\"source\": \"runs\"", File.ReadAllText(outFile), StringComparison.Ordinal);
         }
         finally

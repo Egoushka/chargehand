@@ -9,8 +9,17 @@ public interface IPriceTable
     decimal? PriceUsd(string model, TokenCounts tokens);
 }
 
-/// <summary>USD per million tokens.</summary>
-public sealed record ModelPrice(decimal Input, decimal Output, decimal CacheRead, decimal CacheWrite);
+/// <summary>USD per million tokens. <paramref name="CacheWrite"/> is the 5-minute write; <paramref name="CacheWrite1h"/> and
+/// <paramref name="LongPrompt"/> (the rates above a prompt size) come from the catalog and are null for a plain price.</summary>
+public sealed record ModelPrice(decimal Input, decimal Output, decimal CacheRead, decimal CacheWrite, decimal? CacheWrite1h = null, LongPromptPrice? LongPrompt = null)
+{
+    /// <summary>The rates that apply to a prompt of <paramref name="promptTokens"/> (input, cache reads and writes).</summary>
+    public ModelPrice For(long promptTokens) =>
+        LongPrompt is { } l && promptTokens > l.OverTokens ? new ModelPrice(l.Input, l.Output, l.CacheRead, l.CacheWrite, l.CacheWrite1h) : this;
+}
+
+/// <summary>The rates a model charges when the prompt is longer than <paramref name="OverTokens"/>.</summary>
+public sealed record LongPromptPrice(long OverTokens, decimal Input, decimal Output, decimal CacheRead, decimal CacheWrite, decimal? CacheWrite1h = null);
 
 /// <summary>
 /// OpenCode reports output without reasoning (gateway completion = output + reasoning), and input without
@@ -20,8 +29,9 @@ public sealed class PriceTable(IReadOnlyDictionary<string, ModelPrice> prices) :
 {
     public decimal? PriceUsd(string model, TokenCounts tokens)
     {
-        if (!prices.TryGetValue(model, out var p))
+        if (!prices.TryGetValue(model, out var found))
             return null;
+        var p = found.For(tokens.Input + tokens.CacheRead + tokens.CacheWrite);
         return (tokens.Input * p.Input + (tokens.Output + tokens.Reasoning) * p.Output + tokens.CacheRead * p.CacheRead + tokens.CacheWrite * p.CacheWrite) / 1_000_000m;
     }
 }

@@ -103,7 +103,7 @@ public sealed partial class TaskRunner
         if (session.Status == SessionStatus.NeedsInput && !reread)
             Publish(task.Id, RunEventKind.Question, session.Questions.Count > 0 ? $"the session asked:\n{string.Join('\n', session.Questions.Select(q => $"- {q}"))}" : "the session asked for input but named no question");
         using var call = Telemetry.Source.StartActivity(DrivenTelemetry.SessionSpan, ActivityKind.Client, run.Span?.Context ?? default, startTime: run.SessionStarted);
-        DrivenTelemetry.TagSession(call, session, settings.Prices ?? new Dictionary<string, ModelPrice>(), settings.UsageOnSpans);
+        DrivenTelemetry.TagSession(call, session, settings.Prices ?? PriceCatalog.Shipped, settings.UsageOnSpans);
         call?.SetEndTime(sessionEnded.UtcDateTime);
     }
 

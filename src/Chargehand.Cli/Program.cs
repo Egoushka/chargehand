@@ -717,7 +717,7 @@ Func<Chargehand.Automation.IMorningSource, Chargehand.Automation.Scheduler>? Sch
     // The batch lane (ADR 0087): the endpoint, model and key item come from the profile; the key is read at each call.
     var batches = schedules.Batch is { } lane
         ? new Chargehand.Automation.ScheduleBatches(lane, new Chargehand.Automation.AnthropicMessageBatches(lane.BaseUrl, () => profile.Secret(lane.KeySecret)),
-            new Chargehand.Modules.Ledger.Api.PriceTable(profile.Prices ?? new Dictionary<string, Chargehand.Modules.Ledger.Api.ModelPrice>()))
+            new Chargehand.Modules.Ledger.Api.PriceTable(profile.PriceList))
         : null;
     return morning => new Chargehand.Automation.Scheduler(schedules, runLog, new Chargehand.Automation.GitRepositoryHeads(Console.Error.WriteLine, clones), state, new Chargehand.Automation.HttpScheduleNotifier(), morning,
         flakes: flakes, alerts: alerts, clones: clones, batches: batches);

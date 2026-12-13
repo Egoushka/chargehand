@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Fails when a second model price table appears (ADR 0110).
+
+A price row is a model name and at least two rate fields with numbers, close together in one file:
+    "sonnet": { "input": 3, "output": 15 }     usd_per_mtok = 3      {"match": /opus/, rates(5, 25, 0.5)}
+The one table is prices/models.json; docs, ADRs and this script are exempt. Pass a repo root (default: cwd).
+Other repos run this same file against themselves; it needs only python3 and git.
+"""
+import re
+import subprocess
+import sys
+
+MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|gpt-oss|gemini|grok|llama|mistral|deepseek|qwen|kimi)", re.I)
+RATE = re.compile(r"""["']?\b(input|output|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion)|input_?price|output_?price)\b["']?\s*[:=]\s*\$?\d""", re.I)
+RATES_CALL = re.compile(r"\brates?\(\s*\d")
+EXEMPT = re.compile(r"(^|/)(prices/models\.json|scripts/price-guard\.py|docs/|tests?/|fixtures?/|evals/|__tests__/|CHANGELOG|.*\.md$|.*\.lock$|.*\.snap$|.*\.(test|spec)\.[a-z]+$)")
+WINDOW = 4
+
+
+def tracked(root):
+    out = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True).stdout
+    return [p for p in out.decode().split("\0") if p and not EXEMPT.search(p)]
+
+
+def scan(root):
+    found = []
+    for path in tracked(root):
+        try:
+            lines = open(f"{root}/{path}", encoding="utf-8").read().split("\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(lines):
+            if not MODEL.search(line):
+                continue
+            window = "\n".join(lines[max(0, i - WINDOW): i + WINDOW + 1])
+            keys = {m.group(1).lower() for m in RATE.finditer(window)}
+            if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(line):
+                found.append(f"{path}:{i + 1}: {line.strip()[:100]}")
+                break
+    return found
+
+
+if __name__ == "__main__":
+    root = sys.argv[1] if len(sys.argv) > 1 else "."
+    hits = scan(root)
+    for h in hits:
+        print(h)
+    if hits:
+        print(f"price-guard: {len(hits)} file(s) hold a model price table; read prices/models.json (GET /v1/prices) instead (ADR 0110)", file=sys.stderr)
+    sys.exit(1 if hits else 0)

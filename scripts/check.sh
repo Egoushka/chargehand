@@ -19,6 +19,9 @@ export CHARGEHAND_FULL_CHECK=1
 mkdir -p "$TMPDIR"
 export TMPDIR
 
+# One model price table (ADR 0110): a second one anywhere in the repo fails here.
+python3 scripts/price-guard.py .
+
 # The console goes first: the server embeds its build, so the .NET tests then check what the server serves (ADR 0056).
 # Without Node the web steps are skipped, said out loud, and the server serves a "console not built" page.
 if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then

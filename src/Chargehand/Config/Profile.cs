@@ -127,6 +127,10 @@ public sealed record Profile(
             return new Profile("profile/v1");
         var profile = JsonSerializer.Deserialize(File.ReadAllText(path), (JsonTypeInfo<Profile>)LoadJson.GetTypeInfo(typeof(Profile)))
             ?? throw new InvalidDataException($"{path}: empty profile");
+        // ADR 0110: prices come from prices/models.json only. A profile that still carries its own table is told so, once, and the table is ignored.
+        if (profile.Prices is { Count: > 0 })
+            Console.Error.WriteLine($"{path}: 'prices' is ignored; model prices come from the shared catalog (prices/models.json, ADR 0110). Delete this key.");
+        profile = profile with { Prices = null };
         var servers = profile.McpServers ?? new Dictionary<string, McpServerSettings>();
         foreach (var (name, server) in servers)
             server.Validate(name);
@@ -197,7 +201,11 @@ public sealed record Profile(
 
     /// <summary>The price of the id a model resolves to, else of the model as written (a <c>prices</c> entry may name a placeholder).</summary>
     public ModelPrice? PriceOf(string model) =>
-        (ResolveModel(model) is { } id ? Prices?.GetValueOrDefault(id) : null) ?? Prices?.GetValueOrDefault(model);
+        (ResolveModel(model) is { } id ? PriceList.GetValueOrDefault(id) : null) ?? PriceList.GetValueOrDefault(model);
+
+    /// <summary>The one price table (ADR 0110). <see cref="Prices"/> is only the deprecated key a file may still carry, ignored on load.</summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, ModelPrice> PriceList => Prices ?? PriceCatalog.Shipped;
 
     /// <summary>Tries each source in order; the first that resolves the item wins (ADR 0026). Default with no profile: env only.
     /// A command source that outruns <see cref="CommandTimeout"/> is killed and counts as not resolving (ADR 0034).</summary>

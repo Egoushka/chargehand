@@ -1,0 +1,175 @@
+{
+  "schema": "prices/v1",
+  "unit": "usd_per_million_tokens",
+  "about": "The one model price table (ADR 0110). A row without a source_url and as_of is not allowed: a model with no row is UNKNOWN cost. First matching row wins; match is a case-insensitive regex searched in the model id.",
+  "models": [
+    {
+      "id": "claude-fable-5-2",
+      "match": [
+        "(fable|mythos)-5-2",
+        "(^|/)(fable|mythos)(\\[1m\\])?$"
+      ],
+      "input": 8,
+      "output": 40,
+      "cache_write": 10,
+      "cache_write_1h": 16,
+      "cache_read": 0.2,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "match": [
+        "(fable|mythos)-5-1"
+      ],
+      "input": 10,
+      "output": 50,
+      "cache_write": 12.5,
+      "cache_write_1h": 20,
+      "cache_read": 0.25,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-fable-5",
+      "match": [
+        "(fable|mythos)-5(?!-\\d)"
+      ],
+      "input": 10,
+      "output": 50,
+      "cache_write": 12.5,
+      "cache_write_1h": 20,
+      "cache_read": 1,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "match": [
+        "opus-5-5",
+        "(^|/)opus(\\[1m\\])?$"
+      ],
+      "input": 4,
+      "output": 20,
+      "cache_write": 5,
+      "cache_write_1h": 8,
+      "cache_read": 0.2,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-opus-5",
+      "match": [
+        "opus-5"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_write": 6.25,
+      "cache_write_1h": 10,
+      "cache_read": 0.5,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-opus-4-5-to-4-8",
+      "match": [
+        "opus-4-[5-8]"
+      ],
+      "input": 5,
+      "output": 25,
+      "cache_write": 6.25,
+      "cache_write_1h": 10,
+      "cache_read": 0.5,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-opus-4-1-and-4",
+      "match": [
+        "opus-4"
+      ],
+      "input": 15,
+      "output": 75,
+      "cache_write": 18.75,
+      "cache_write_1h": 30,
+      "cache_read": 1.5,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "match": [
+        "sonnet-5-5",
+        "(^|/)sonnet(\\[1m\\])?$"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_write": 2.5,
+      "cache_write_1h": 4,
+      "cache_read": 0.1,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-sonnet-5",
+      "match": [
+        "sonnet-5"
+      ],
+      "input": 2,
+      "output": 10,
+      "cache_write": 2.5,
+      "cache_write_1h": 4,
+      "cache_read": 0.2,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-sonnet-4",
+      "match": [
+        "sonnet-4"
+      ],
+      "input": 3,
+      "output": 15,
+      "cache_write": 3.75,
+      "cache_write_1h": 6,
+      "cache_read": 0.3,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "match": [
+        "haiku-5-5",
+        "(^|/)haiku(\\[1m\\])?$"
+      ],
+      "input": 0.1,
+      "output": 0.5,
+      "cache_write": 0.125,
+      "cache_write_1h": 0.2,
+      "cache_read": 0.01,
+      "long_prompt": {
+        "over_tokens": 100000,
+        "input": 0.5,
+        "output": 2.5,
+        "cache_write": 0.625,
+        "cache_write_1h": 1,
+        "cache_read": 0.05
+      },
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "match": [
+        "haiku-4"
+      ],
+      "input": 1,
+      "output": 5,
+      "cache_write": 1.25,
+      "cache_write_1h": 2,
+      "cache_read": 0.1,
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    }
+  ]
+}

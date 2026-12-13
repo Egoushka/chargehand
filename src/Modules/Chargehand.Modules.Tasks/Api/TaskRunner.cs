@@ -31,7 +31,7 @@ public delegate string TaskTokenMinter(TaskGrant grant);
 /// <param name="ModelBaseUrl">The session's <c>ANTHROPIC_BASE_URL</c> when it reaches the model through a gateway; null: Anthropic directly.</param>
 /// <param name="CallbackForwards">Some address the session uses is a forward on the egress container (plain HTTP), which must bypass the proxy.</param>
 /// <param name="Otlp">Where the session's Claude Code exports its own logs and metrics; null: it exports nothing.</param>
-/// <param name="Prices">The profile's price table, for the session span's cost.</param>
+/// <param name="Prices">A price table to use instead of the shared catalog (tests); null is the catalog (ADR 0110).</param>
 /// <param name="UsageOnSpans">The profile's <c>telemetry.usage_on_spans</c> (ADR 0021).</param>
 /// <param name="Governor">The profile's <c>driven.governor</c> (ADR 0045); null: no governor in the sessions.</param>
 /// <param name="Integration">The profile's <c>driven.integrator</c> (ADR 0046): marks a finished task's pull request ready, merges it by policy and fixes failing CI; null: the draft is left alone.</param>

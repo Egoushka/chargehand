@@ -21,8 +21,7 @@ section: "Guides"
       "codex": { "api_key_secret": "openai-api-key" },
       "gemini": { "api_key_secret": "gemini-api-key", "base_url": "https://gateway.example/gemini" }
     }
-  },
-  "prices": { "openai/gpt-5.1-codex": { "input": 1.25, "output": 10, "cache_read": 0.125, "cache_write": 0 } }
+  }
 }
 ```
 
