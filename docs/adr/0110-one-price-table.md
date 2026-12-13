@@ -34,3 +34,13 @@ One edit changes every tool's cost. A new provider's models cost UNKNOWN until a
 ## Reopen if
 
 A price needs a per-account or per-contract rate: that is data per account, not a second table of list prices.
+
+## Amendment 2026-12-14: the table refreshes itself
+
+A table edited by PR meant a new model cost UNKNOWN until someone shipped a release. The seed stays (the offline start, aliases, speech engines), and the server overlays a live datasheet on it (`PriceRefresher`, `PriceDatasheet`, `PriceCatalog.Refresh`).
+
+- Source: a LiteLLM-format datasheet (default the public Bifrost one, the same file homelab already refreshes daily; `CHARGEHAND_PRICE_DATASHEET` names another, `off` disables). Only a vendor's own model id is read (no `provider/` or region prefix, no cloud version suffix: those are reseller prices) and only a row with its own `source` URL and both token costs; any other model stays UNKNOWN. Each row keeps that `source` as `source_url` and the fetch date as `as_of`. A model with no cache price is billed at its input price.
+- Order: a refreshed row replaces the seed row of the same id (keeping its `match` patterns, and its long-prompt tier when the datasheet gives none and agrees on input and output). A seed row the datasheet lacks stays. A row the datasheet stops listing keeps its last price and old `as_of`: a refresh adds or changes, never deletes.
+- Rhythm: no fixed interval. The source sends no cache headers, so the wait starts at the time one fetch took, doubles while nothing changes, and settles at the gap between the last two changes (`PriceRefreshSchedule`); it is saved with the last good copy so a restart does not begin again.
+- Failure: a fetch that fails or does not parse keeps the last good copy and logs it with its age; `GET /v1/prices` shows `refreshed_at` and `seed_as_of`, so a consumer shows the age and never needs a table of its own. A changed price logs `price-changed`; a model looked up with no row logs once (`price-refresh: no price for model`).
+- Not done here: writing these as event-log events (the log needs a grant and a schema per type), and the in-container driven sessions, which price from the seed unless they are handed the refreshed table.
