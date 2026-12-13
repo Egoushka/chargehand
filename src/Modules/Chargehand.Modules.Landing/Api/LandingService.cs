@@ -1,0 +1,153 @@
+using Chargehand.Kernel;
+using Chargehand.Modules.Landing.Engine;
+
+namespace Chargehand.Modules.Landing.Api;
+
+/// <summary>The landing service (ADR 0102, D-274): the service's own main is the truth and GitHub is where it is saved. An agent submits a change and
+/// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first); the service merges the
+/// change onto its main itself, so a main that moved is never the submitter's problem, and only a real overlap comes back, naming the files and the other
+/// change. The verdict event is written once, to the ledger, with the service's own timestamp.</summary>
+public sealed class LandingService
+{
+    private readonly LandingOptions _options;
+    private readonly ILandingMirror? _mirror;
+    private readonly LandingRun _run;
+    private readonly Dictionary<string, RepoQueue> _queues = [];
+    private readonly object _lock = new();
+
+    public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
+    {
+        _options = options;
+        _mirror = mirror;
+        Ledger = new LandingLedger(Path.Combine(options.Root, "ledger.jsonl"), clock);
+        Verdicts = new VerdictStore(Path.Combine(options.Root, "verdicts.jsonl"));
+        _run = new LandingRun(options, mirror, runner, reporter, Verdicts, Ledger);
+    }
+
+    public LandingLedger Ledger { get; }
+
+    public VerdictStore Verdicts { get; }
+
+    /// <summary>The store of one repository, created from its remote the first time (the saved copy), with the service's main at the remote's branch.</summary>
+    public async Task InitRepoAsync(string repo, string? remoteUrl, string branch = "main", CancellationToken ct = default)
+    {
+        var dir = DirOf(repo);
+        if (Directory.Exists(dir))
+            return;
+        Directory.CreateDirectory(dir);
+        var git = new ServiceRepo(dir, branch);
+        await git.GitAsync(ct, "init", "--bare", "-q", "-b", branch);
+        await git.GitAsync(ct, "config", "landing.branch", branch);
+        if (remoteUrl is null)
+            return;
+        await git.GitAsync(ct, "remote", "add", "origin", remoteUrl);
+        var saved = await _mirror!.FetchAsync(dir, branch, ct) ?? throw new InvalidOperationException($"no branch {branch} at the remote of {repo}");
+        await git.SetRefAsync(git.MainRef, saved, ct);
+    }
+
+    public string DirOf(string repo) => Path.Combine(_options.Root, "repos", repo + ".git");
+
+    /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
+    public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default)
+    {
+        var pending = new Pending(sub, new TaskCompletionSource<LandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
+        lock (_lock)
+        {
+            if (!_queues.TryGetValue(sub.Repo, out var q))
+                _queues[sub.Repo] = q = new RepoQueue();
+            if (sub.Incident || sub.IsRevert)
+                q.Items.AddFirst(pending);
+            else
+                q.Items.AddLast(pending);
+            if (!q.Running)
+            {
+                q.Running = true;
+                _ = Task.Run(() => DrainAsync(sub.Repo, q), CancellationToken.None);
+            }
+        }
+        Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["submitted"], ["detail"] = [sub.Head] });
+        return pending.Done.Task.WaitAsync(ct);
+    }
+
+    public string? Report(string id) => Ledger.Report(id);
+
+    private async Task DrainAsync(string repo, RepoQueue q)
+    {
+        for (; ; )
+        {
+            Pending next;
+            lock (_lock)
+            {
+                if (q.Items.First is null)
+                {
+                    q.Running = false;
+                    return;
+                }
+                next = q.Items.First.Value;
+                q.Items.RemoveFirst();
+            }
+            next.Done.SetResult(await LandAsync(repo, next.Sub));
+        }
+    }
+
+    private async Task<LandResult> LandAsync(string repo, LandSubmission sub)
+    {
+        LandResult result;
+        try
+        {
+            result = await _run.RunAsync(OpenRepo(repo), sub, CancellationToken.None);
+        }
+        catch (InvalidSubmissionException e)
+        {
+            result = Fail(sub, LandOutcome.Rejected, "invalid", e.Message);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException)
+        {
+            result = Fail(sub, LandOutcome.Held, "error", DiffScan.Redact(e.Message, _options.Literals ?? []).Text);
+        }
+        await TidyAsync(repo, sub);
+        Ledger.Append("verdict", sub.Id, sub.Repo, Fields(result));
+        return result;
+    }
+
+    private ServiceRepo OpenRepo(string repo)
+    {
+        var dir = DirOf(repo);
+        if (!Directory.Exists(dir))
+            throw new InvalidSubmissionException($"{repo} is not a repository of the landing service");
+        var branch = GitRunner.RunAsync(dir, ["config", "landing.branch"], CancellationToken.None).GetAwaiter().GetResult().Stdout.Trim();
+        return new ServiceRepo(dir, branch.Length > 0 ? branch : "main");
+    }
+
+    private async Task TidyAsync(string repo, LandSubmission sub)
+    {
+        if (Directory.Exists(DirOf(repo)))
+            await GitRunner.RunAsync(DirOf(repo), ["update-ref", "-d", $"refs/landing/{sub.Id}"], CancellationToken.None);
+    }
+
+    private static LandResult Fail(LandSubmission sub, LandOutcome outcome, string reason, string detail) =>
+        new(sub.Id, outcome, reason, null, [], "", [], [], detail, 0, "none");
+
+    private static Dictionary<string, string[]> Fields(LandResult r) => new()
+    {
+        ["outcome"] = [r.Outcome.ToString().ToLowerInvariant()],
+        ["reason"] = [r.Reason],
+        ["commit"] = [r.Commit ?? ""],
+        ["files"] = [.. r.Files],
+        ["other_change"] = [r.OtherChange],
+        ["failed_tests"] = [.. r.FailedTests],
+        ["excluded"] = [.. r.Excluded],
+        ["detail"] = [r.Detail],
+        ["test_runs"] = [r.TestRuns.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+        ["mirror"] = [r.Mirror],
+    };
+
+    private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done);
+
+    private sealed class RepoQueue
+    {
+        public LinkedList<Pending> Items { get; } = new();
+
+        public bool Running { get; set; }
+    }
+}

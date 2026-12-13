@@ -1,0 +1,129 @@
+using Chargehand.Modules.Landing.Api;
+
+namespace Chargehand.Modules.Landing.Engine;
+
+/// <summary>The outcome of a landing's checks: a verdict to return (red or held), or null to go on; what was excluded as already red on main; runs started.</summary>
+internal sealed record CheckOutcome(LandResult? Verdict, IReadOnlyList<string> Excluded, int Runs);
+
+/// <summary>Runs a landing's checks on a checkout of the merged commit, once per tree: a check that has a verdict for this tree is not run again, a test
+/// that is red on main and not touched by the change does not count against it (and is filed once), and an infra error is retried here, never returned.</summary>
+internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger)
+{
+    private int _runs;
+    private readonly List<string> _excluded = [];
+
+    public async Task<CheckOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    {
+        if (sub.Checks.Count == 0)
+            return new CheckOutcome(null, [], 0);
+        string? dir = null;
+        try
+        {
+            foreach (var check in sub.Checks)
+            {
+                var known = verdicts.Get(sub.Repo, tree, check);
+                string tail = "(a verdict for this tree was already recorded)";
+                if (known is null)
+                {
+                    dir ??= await CheckoutAsync(repo, sub, commit, "merged", ct);
+                    var run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                    if (run.Infra is not null)
+                        return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
+                    verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
+                    (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
+                }
+                if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, known, ct) is { Count: > 0 } real)
+                    return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
+            }
+            return Done(null);
+        }
+        finally
+        {
+            if (dir is not null)
+                await repo.WorktreeRemoveAsync(dir, CancellationToken.None);
+        }
+    }
+
+    private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs);
+
+    /// <summary>The failing tests that are this change's own: those not already red on main, plus any test whose path the change touches.</summary>
+    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, StoredVerdict mine, CancellationToken ct)
+    {
+        var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
+        var baseline = await BaselineAsync(repo, sub, check, main, ct);
+        var changed = await repo.ChangedAsync(main, commit, ct);
+        var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal))).ToList();
+        if (excluded.Count > 0)
+            await FileAsync(sub, check, excluded, main, ct);
+        _excluded.AddRange(excluded);
+        return [.. failed.Except(excluded)];
+    }
+
+    private async Task<IReadOnlyList<string>> BaselineAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, CancellationToken ct)
+    {
+        var mainTree = await repo.TreeAsync(main, ct);
+        var known = verdicts.Get(sub.Repo, mainTree, check);
+        if (known is null)
+        {
+            var dir = await CheckoutAsync(repo, sub, main, "main", ct);
+            try
+            {
+                var run = await RunStableAsync(dir, check, sub, main, main, mainTree, ct);
+                if (run.Infra is not null)
+                    return [];
+                verdicts.Record(sub.Repo, mainTree, check, run.Passed, run.Failed);
+                known = new StoredVerdict(run.Passed, run.Failed);
+            }
+            finally
+            {
+                await repo.WorktreeRemoveAsync(dir, CancellationToken.None);
+            }
+        }
+        return known.Passed ? [] : known.Failed.Count > 0 ? known.Failed : [check.Id];
+    }
+
+    private async Task FileAsync(LandSubmission sub, LandingCheck check, IReadOnlyList<string> failed, string main, CancellationToken ct)
+    {
+        var key = $"{sub.Repo}\u001f{check.Id}\u001f{string.Join('\u001e', failed.Order(StringComparer.Ordinal))}";
+        if (reporter is null || ledger.Has("baseline", key))
+            return;
+        try
+        {
+            await reporter.FileAsync(sub.Repo, check.Id, failed, main, ct);
+            ledger.Append("baseline", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["key"] = [key], ["check"] = [check.Id], ["failed"] = [.. failed] });
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["baseline-report-failed"], ["detail"] = [e.GetType().Name] });
+        }
+    }
+
+    /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
+    /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
+    private async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    {
+        var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
+        string? last = null;
+        for (; ; )
+        {
+            _runs++;
+            var run = await runner.RunAsync(dir, check, env, ct);
+            if (run.Infra is null || run.Infra == last)
+                return run;
+            ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra] });
+            last = run.Infra;
+            await Task.Delay(run.Elapsed, ct);
+        }
+    }
+
+    private async Task<string> CheckoutAsync(ServiceRepo repo, LandSubmission sub, string commit, string label, CancellationToken ct)
+    {
+        var dir = Path.Combine(options.Root, "work", $"{label}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
+        await repo.WorktreeAddAsync(dir, commit, ct);
+        return dir;
+    }
+
+    private static LandResult Verdict(LandSubmission sub, LandOutcome outcome, string reason, IReadOnlyList<string> failed, string tail, string detail) =>
+        new(sub.Id, outcome, reason, null, [], "", failed, [], detail + (tail.Length > 0 ? "\n" + tail : ""), 0, "none");
+}

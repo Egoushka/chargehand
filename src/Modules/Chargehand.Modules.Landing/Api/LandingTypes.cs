@@ -1,0 +1,44 @@
+namespace Chargehand.Modules.Landing.Api;
+
+/// <summary>A change to land: <paramref name="Head"/> is a commit already in the service's store (the client pushed <c>refs/landing/&lt;id&gt;</c>), cut
+/// from any older state of the repository's main. The service merges it onto its own main; the submitter never rebases.</summary>
+/// <param name="Incident">The change is the fix for an open incident: it goes to the head of the repository's queue.</param>
+/// <param name="IsRevert">An undo: it also goes to the head of the queue.</param>
+public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false);
+
+public enum LandOutcome { Landed, Rejected, Held }
+
+/// <summary>The one verdict of a landing. <see cref="Reason"/> is <c>landed</c>, <c>already-landed</c> (the change is already in main), <c>conflict</c>
+/// (<see cref="Files"/> and <see cref="OtherChange"/> name the real overlap), <c>red</c> (<see cref="FailedTests"/> and <see cref="Detail"/> hold the output tail),
+/// <c>scan</c> (a secret or private term; <see cref="Files"/> are the paths, never the text), <c>invalid</c>, or, for a held landing, <c>infra</c>,
+/// <c>diverged</c> or <c>error</c>: the change is fine, the service could not decide.</summary>
+/// <param name="Excluded">Failing tests that were already red on main and did not count against this change.</param>
+/// <param name="Mirror"><c>pushed</c>, <c>pending</c> (landed on the service, the saved copy not yet updated) or <c>none</c> (the repository has no mirror).</param>
+public sealed record LandResult(
+    string Id,
+    LandOutcome Outcome,
+    string Reason,
+    string? Commit,
+    IReadOnlyList<string> Files,
+    string OtherChange,
+    IReadOnlyList<string> FailedTests,
+    IReadOnlyList<string> Excluded,
+    string Detail,
+    int TestRuns,
+    string Mirror);
+
+/// <summary>Where a test that is red on main, and not touched by the change, is reported: one board item per distinct red test, filed once.</summary>
+public interface IBaselineReporter
+{
+    Task FileAsync(string repo, string check, IReadOnlyList<string> failed, string mainCommit, CancellationToken ct);
+}
+
+/// <param name="Root">The service's directory: <c>repos/&lt;owner&gt;/&lt;name&gt;.git</c>, <c>ledger.jsonl</c>, <c>verdicts.jsonl</c>, <c>work/</c>. Keep it where a deploy does not wipe it.</param>
+/// <param name="Literals">Credential values that must never appear in a landed change.</param>
+/// <param name="Terms">Private terms that must never reach a remote.</param>
+public sealed record LandingOptions(
+    string Root,
+    string CommitterName = "chargehand-landing",
+    string CommitterEmail = "landing@chargehand.invalid",
+    IReadOnlyList<string>? Literals = null,
+    IReadOnlyList<string>? Terms = null);

@@ -1,7 +1,8 @@
 # 0102. Agents land changes through a service, not git push
 
-- Status: proposed
+- Status: accepted 2026-12-13
 - Date: 2026-11-23
+- Accepted 2026-12-13 on the maintainer's word: "those 'main moved' should be eliminated ... github is not main gate, it's only a place where it's saved ... we can came up with a service, that would just hold a state ... so it would exist before github. maybe it's our existing project, we can redo it". D-274 (land on nickel, GitHub is the mirror) and the 2026-12-13 rebuild plan, section 4.5, set the scope: the service merges onto its own main, runs the affected checks once per tree, and pushes GitHub as the saved copy.
 
 ## Context
 
