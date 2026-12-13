@@ -1,0 +1,332 @@
+using Chargehand.Kernel;
+using Chargehand.Modules.Landing.Api;
+using Chargehand.Tests;
+
+namespace Chargehand.Modules.Landing.Tests;
+
+/// <summary>The landing service end to end over real git: a bare "remote" stands for GitHub, the service holds its own main, agents are clones that push
+/// their commit to the service's store and wait for a verdict.</summary>
+public sealed class LandingServiceTests : IDisposable
+{
+    private const string Repo = "owner/app";
+    private static readonly LandingCheck Unit = new("unit", "run-tests");
+    private readonly TempDir _dir = new();
+    private readonly string _remote;
+    private readonly ScriptedRunner _runner = new();
+    private readonly RecordingReporter _reporter = new();
+    private LandingService _svc;
+    private int _agents;
+
+    public LandingServiceTests()
+    {
+        _remote = Path.Combine(_dir.Path, "remote.git");
+        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
+        var seed = Clone();
+        File.WriteAllText(Path.Combine(seed, "a.txt"), "one\ntwo\nthree\n");
+        File.WriteAllText(Path.Combine(seed, "b.txt"), "alpha\nbeta\ngamma\n");
+        Git(seed, "add", "-A");
+        Git(seed, "commit", "-q", "-m", "base");
+        Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+        _svc = NewService(new GitMirror());
+        _svc.InitRepoAsync(Repo, _remote).GetAwaiter().GetResult();
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    private LandingService NewService(ILandingMirror? mirror, IReadOnlyList<string>? terms = null) =>
+        new(new LandingOptions(Path.Combine(_dir.Path, "svc"), Terms: terms), mirror, _runner, _reporter);
+
+    private static readonly Dictionary<string, string> Identity = new()
+    {
+        ["GIT_AUTHOR_NAME"] = "agent",
+        ["GIT_AUTHOR_EMAIL"] = "agent@example.invalid",
+        ["GIT_COMMITTER_NAME"] = "agent",
+        ["GIT_COMMITTER_EMAIL"] = "agent@example.invalid",
+    };
+
+    private static string Git(string dir, params string[] args)
+    {
+        var r = GitRunner.RunAsync(dir, args, CancellationToken.None, environment: Identity).GetAwaiter().GetResult();
+        Assert.True(r.ExitCode == 0, $"git {string.Join(' ', args)}: {r.Stderr}");
+        return r.Stdout.Trim();
+    }
+
+    private string Clone()
+    {
+        var path = Path.Combine(_dir.Path, "agent-" + _agents++);
+        Git(_dir.Path, "clone", "-q", _remote, path);
+        return path;
+    }
+
+    /// <summary>An agent's work: a clone of the remote as it is now, one commit that sets files, pushed to the service's store as <c>refs/landing/id</c>.</summary>
+    private LandSubmission Change(string id, params (string File, string Content)[] files)
+    {
+        var wt = Clone();
+        foreach (var (file, content) in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(wt, file))!);
+            File.WriteAllText(Path.Combine(wt, file), content);
+        }
+        Git(wt, "add", "-A");
+        Git(wt, "commit", "-q", "-m", "change " + id);
+        Git(wt, "push", "-q", _svc.DirOf(Repo), $"HEAD:refs/landing/{id}");
+        return new LandSubmission(Repo, id, Git(wt, "rev-parse", "HEAD"), [Unit]);
+    }
+
+    /// <summary>A test that is red on main already: pushed to the saved copy by someone else, which the service follows.</summary>
+    private void PlantRedOnMain()
+    {
+        var other = Clone();
+        File.WriteAllText(Path.Combine(other, "red.txt"), "tests/test_a.py::test_x\n");
+        Git(other, "add", "-A");
+        Git(other, "commit", "-q", "-m", "plant a red test");
+        Git(other, "push", "-q", "origin", "HEAD:refs/heads/main");
+    }
+
+    private string RemoteMain() => Git(_remote, "rev-parse", "refs/heads/main");
+
+    private string ServiceMain() => Git(_svc.DirOf(Repo), "rev-parse", "refs/heads/main");
+
+    [Fact]
+    public async Task Two_changes_against_the_same_main_both_land_and_the_mirror_equals_the_service_main()
+    {
+        var one = Change("c1", ("a.txt", "ONE\ntwo\nthree\n"));
+        var two = Change("c2", ("b.txt", "alpha\nbeta\nGAMMA\n"));
+
+        var results = await Task.WhenAll(_svc.SubmitAsync(one), _svc.SubmitAsync(two));
+
+        Assert.All(results, r => Assert.Equal(LandOutcome.Landed, r.Outcome));
+        Assert.Equal(ServiceMain(), RemoteMain());
+        var tree = Git(_remote, "ls-tree", "-r", "refs/heads/main", "--name-only");
+        Assert.Contains("a.txt", tree);
+        Assert.Equal("ONE", Git(_remote, "show", "refs/heads/main:a.txt").Split('\n')[0]);
+        Assert.EndsWith("GAMMA", Git(_remote, "show", "refs/heads/main:b.txt"));
+        Assert.All(results, r => Assert.Equal("pushed", r.Mirror));
+    }
+
+    [Fact]
+    public async Task A_real_overlap_is_rejected_naming_the_files_and_the_other_change()
+    {
+        var one = Change("o1", ("a.txt", "ONE\ntwo\nthree\n"));
+        var two = Change("o2", ("a.txt", "uno\ntwo\nthree\n"));
+
+        var first = await _svc.SubmitAsync(one);
+        var second = await _svc.SubmitAsync(two);
+
+        Assert.Equal(LandOutcome.Landed, first.Outcome);
+        Assert.Equal(LandOutcome.Rejected, second.Outcome);
+        Assert.Equal("conflict", second.Reason);
+        Assert.Equal(["a.txt"], second.Files);
+        Assert.Contains("change o1", second.OtherChange);
+        Assert.Equal(ServiceMain(), RemoteMain());
+    }
+
+    [Fact]
+    public async Task A_moved_main_is_the_services_problem_not_the_submitters()
+    {
+        var late = Change("late", ("b.txt", "alpha\nbeta\nGAMMA\n"));
+        await _svc.SubmitAsync(Change("early", ("a.txt", "ONE\ntwo\nthree\n")));
+
+        var result = await _svc.SubmitAsync(late);
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal("1", Git(_remote, "rev-list", "--count", $"{result.Commit}^..{result.Commit}"));
+        Assert.Equal("ONE", Git(_remote, "show", "refs/heads/main:a.txt").Split('\n')[0]);
+    }
+
+    [Fact]
+    public async Task The_same_tree_is_never_checked_twice()
+    {
+        _runner.RedFile = "red.txt";
+        var change = Change("red1", ("red.txt", "tests/x.py::test_x\n"));
+        var first = await _svc.SubmitAsync(change);
+        var again = await _svc.SubmitAsync(change with { Id = "red2" });
+
+        Assert.Equal("red", first.Reason);
+        Assert.Equal(first.Reason, again.Reason);
+        Assert.Equal(2, first.TestRuns);
+        Assert.Equal(0, again.TestRuns);
+    }
+
+    [Fact]
+    public async Task A_tree_proven_green_before_is_landed_without_a_run()
+    {
+        var change = Change("pre", ("c.txt", "c\n"));
+        var tree = Git(_svc.DirOf(Repo), "rev-parse", change.Head + "^{tree}");
+        _svc.Verdicts.Record(Repo, tree, Unit, passed: true, []);
+
+        var result = await _svc.SubmitAsync(change);
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(0, result.TestRuns);
+        Assert.Equal(0, _runner.Calls);
+    }
+
+    [Fact]
+    public async Task A_test_already_red_on_main_does_not_block_an_unrelated_change_and_files_one_item()
+    {
+        PlantRedOnMain();
+        _runner.RedFile = "red.txt";
+        var before = _reporter.Filed.Count;
+
+        var one = await _svc.SubmitAsync(Change("u1", ("c.txt", "c\n")));
+        var two = await _svc.SubmitAsync(Change("u2", ("d.txt", "d\n")));
+
+        Assert.True(one.Outcome == LandOutcome.Landed, $"{one.Reason}: {one.Detail}");
+        Assert.Equal(LandOutcome.Landed, two.Outcome);
+        Assert.Equal(["tests/test_a.py::test_x"], one.Excluded);
+        Assert.Equal(1, _reporter.Filed.Count - before);
+    }
+
+    [Fact]
+    public async Task A_red_test_the_change_touches_still_blocks_it()
+    {
+        PlantRedOnMain();
+        _runner.RedFile = "red.txt";
+
+        var result = await _svc.SubmitAsync(Change("own", ("tests/test_a.py", "print('edited')\n")));
+
+        Assert.Equal("red", result.Reason);
+        Assert.Equal(["tests/test_a.py::test_x"], result.FailedTests);
+    }
+
+    [Fact]
+    public async Task A_planted_secret_is_refused_before_anything_is_saved()
+    {
+        var remoteBefore = RemoteMain();
+        var fake = "ghp_" + new string('A', 40);
+
+        var result = await _svc.SubmitAsync(Change("leak", ("conf.txt", $"token = {fake}\n")));
+
+        Assert.Equal(LandOutcome.Rejected, result.Outcome);
+        Assert.Equal("scan", result.Reason);
+        Assert.Equal(["conf.txt"], result.Files);
+        Assert.DoesNotContain(fake, result.Detail);
+        Assert.Equal(remoteBefore, RemoteMain());
+        Assert.Equal(remoteBefore, ServiceMain());
+        Assert.Equal(0, _runner.Calls);
+    }
+
+    [Fact]
+    public async Task A_private_term_is_refused_too()
+    {
+        _svc = NewService(new GitMirror(), ["Secret Employer"]);
+
+        var result = await _svc.SubmitAsync(Change("term", ("n.txt", "built for secret employer\n")));
+
+        Assert.Equal("scan", result.Reason);
+        Assert.Equal(["private-term"], Assert.Single(_svc.Ledger.Rows("verdict", "term"))["detail"].Select(d => d.Replace("found: ", "")));
+    }
+
+    [Fact]
+    public async Task An_infra_error_is_retried_by_the_service_and_two_in_a_row_hold_instead_of_failing()
+    {
+        _runner.InfraTimes = 1;
+        var ok = await _svc.SubmitAsync(Change("i1", ("c.txt", "c\n")));
+        _runner.InfraTimes = int.MaxValue;
+        var held = await _svc.SubmitAsync(Change("i2", ("d.txt", "d\n")));
+
+        Assert.Equal(LandOutcome.Landed, ok.Outcome);
+        Assert.Equal(2, ok.TestRuns);
+        Assert.Equal(LandOutcome.Held, held.Outcome);
+        Assert.Equal("infra", held.Reason);
+    }
+
+    [Fact]
+    public async Task Each_landing_has_exactly_one_verdict_event_and_a_report_from_the_ledger()
+    {
+        await Task.WhenAll(_svc.SubmitAsync(Change("v1", ("c.txt", "c\n"))), _svc.SubmitAsync(Change("v2", ("d.txt", "d\n"))));
+
+        foreach (var id in new[] { "v1", "v2" })
+            Assert.Single(_svc.Ledger.Rows("verdict", id));
+        var report = _svc.Report("v1");
+        Assert.NotNull(report);
+        Assert.Contains("landed", report);
+        Assert.Contains("owner/app", report);
+    }
+
+    [Fact]
+    public async Task A_change_pushed_to_the_saved_copy_by_someone_else_is_followed()
+    {
+        var other = Clone();
+        File.WriteAllText(Path.Combine(other, "outside.txt"), "x\n");
+        Git(other, "add", "-A");
+        Git(other, "commit", "-q", "-m", "outside");
+        Git(other, "push", "-q", "origin", "HEAD:refs/heads/main");
+
+        var result = await _svc.SubmitAsync(Change("after", ("c.txt", "c\n")));
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(ServiceMain(), RemoteMain());
+        Assert.Contains("outside.txt", Git(_remote, "ls-tree", "-r", "--name-only", "refs/heads/main"));
+    }
+
+    [Fact]
+    public async Task A_failed_mirror_push_still_lands_and_the_next_landing_catches_the_mirror_up()
+    {
+        var flaky = new FlakyMirror(new GitMirror()) { FailPushes = 1 };
+        _svc = NewService(flaky);
+        var first = await _svc.SubmitAsync(Change("m1", ("c.txt", "c\n")));
+        Assert.Equal("pending", first.Mirror);
+        Assert.NotEqual(ServiceMain(), RemoteMain());
+
+        var second = await _svc.SubmitAsync(Change("m2", ("d.txt", "d\n")));
+
+        Assert.Equal("pushed", second.Mirror);
+        Assert.Equal(ServiceMain(), RemoteMain());
+        Assert.Contains("c.txt", Git(_remote, "ls-tree", "-r", "--name-only", "refs/heads/main"));
+    }
+
+    [Fact]
+    public async Task Landings_unknown_to_the_store_are_rejected_not_crashed()
+    {
+        var result = await _svc.SubmitAsync(new LandSubmission(Repo, "ghost", new string('a', 40), [Unit]));
+
+        Assert.Equal("invalid", result.Reason);
+    }
+
+    private sealed class FlakyMirror(ILandingMirror inner) : ILandingMirror
+    {
+        public int FailPushes { get; set; }
+
+        public Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct) => inner.FetchAsync(repoDir, branch, ct);
+
+        public Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct) =>
+            FailPushes-- > 0 ? Task.FromResult(new PushResult(PushState.Failed, "network down")) : inner.PushAsync(repoDir, commit, branch, ct);
+    }
+
+    private sealed class RecordingReporter : IBaselineReporter
+    {
+        public List<string> Filed { get; } = [];
+
+        public Task FileAsync(string repo, string check, IReadOnlyList<string> failed, string mainCommit, CancellationToken ct)
+        {
+            Filed.Add($"{repo}/{check}/{string.Join(',', failed)}");
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Stands in for the repository's test command: red when <see cref="FailWith"/> is set, or when the checkout holds <see cref="RedFile"/> (its lines are the failing ids).</summary>
+    private sealed class ScriptedRunner : ICheckRunner
+    {
+        public int Calls { get; private set; }
+
+        public string[] FailWith { get; set; } = [];
+
+        public string? RedFile { get; set; }
+
+        public int InfraTimes { get; set; }
+
+        public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
+        {
+            Calls++;
+            if (InfraTimes > 0)
+            {
+                InfraTimes--;
+                return Task.FromResult(new CheckRun(false, [], "killed", "killed (137)", TimeSpan.Zero));
+            }
+            string[] failing = RedFile is not null && File.Exists(Path.Combine(dir, RedFile)) ? File.ReadAllLines(Path.Combine(dir, RedFile)) : FailWith;
+            return Task.FromResult(new CheckRun(failing.Length == 0, failing, failing.Length == 0 ? "ok" : "FAILED " + failing[0], null, TimeSpan.Zero));
+        }
+    }
+}

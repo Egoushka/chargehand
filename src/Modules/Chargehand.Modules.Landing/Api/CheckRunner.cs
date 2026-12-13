@@ -1,0 +1,129 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Chargehand.Modules.Landing.Api;
+
+/// <summary>What one check run came to. <see cref="Infra"/> is set when the run could not tell pass from fail (the process was killed, a resource ran
+/// out): the service retries that itself and never hands it to the agent as red.</summary>
+/// <param name="Failed">The failing test ids the output names; empty when the check failed without naming any.</param>
+public sealed record CheckRun(bool Passed, IReadOnlyList<string> Failed, string Tail, string? Infra, TimeSpan Elapsed);
+
+public interface ICheckRunner
+{
+    /// <param name="env">LAND_REPO, LAND_BASE (service main before the landing), LAND_HEAD (the merged commit) and LAND_TREE.</param>
+    Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct);
+}
+
+/// <summary>Runs a check command as an argument list in a checkout, never through a shell. <c>{base}</c> and <c>{head}</c> in an argument become the
+/// service main before the landing and the merged commit. There is no deadline: how long a run takes is read from the run, not capped.</summary>
+public sealed partial class ProcessCheckRunner : ICheckRunner
+{
+    private static readonly string[] InfraText = ["No space left on device", "Cannot allocate memory", "Out of memory", "Resource temporarily unavailable"];
+
+    public async Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
+    {
+        var args = Split(check.Command, env);
+        var clock = Stopwatch.StartNew();
+        if (args.Count == 0)
+            return new CheckRun(false, [], "empty command", null, clock.Elapsed);
+        var psi = new ProcessStartInfo(args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var a in args.Skip(1))
+            psi.ArgumentList.Add(a);
+        foreach (var (k, v) in env)
+            psi.Environment[k] = v;
+        try
+        {
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException("no process");
+            p.StandardInput.Close();
+            var stdout = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            var stderr = p.StandardError.ReadToEndAsync(CancellationToken.None);
+            await p.WaitForExitAsync(ct);
+            var text = await stdout + "\n" + await stderr;
+            return Judge(p.ExitCode, text, clock.Elapsed);
+        }
+        catch (Win32Exception e)
+        {
+            return new CheckRun(false, [], e.Message, "start: " + e.Message, clock.Elapsed);
+        }
+    }
+
+    internal static CheckRun Judge(int exit, string text, TimeSpan elapsed)
+    {
+        var tail = Tail(text);
+        if (exit == 0)
+            return new CheckRun(true, [], tail, null, elapsed);
+        var infra = InfraOf(exit, text);
+        return new CheckRun(false, infra is null ? FailedIds(text) : [], tail, infra, elapsed);
+    }
+
+    private static string? InfraOf(int exit, string text)
+    {
+        if (exit is 137 or 139 or 143 or 134 or < 0)
+            return $"killed ({exit})";
+        var hit = InfraText.FirstOrDefault(t => text.Contains(t, StringComparison.OrdinalIgnoreCase));
+        return hit is null ? null : "resource: " + hit;
+    }
+
+    /// <summary>The last lines of the output: enough to see why, small enough to carry in a verdict.</summary>
+    internal static string Tail(string text)
+    {
+        var lines = text.Split('\n');
+        return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - 40))).Trim();
+    }
+
+    /// <summary>Failing test ids from the formats the owner's repos print: pytest, dotnet test, cargo test, node:test / TAP.</summary>
+    internal static IReadOnlyList<string> FailedIds(string text)
+    {
+        var ids = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), Tap() })
+            foreach (Match m in rx.Matches(text))
+                ids.Add(m.Groups[1].Value.Trim());
+        return [.. ids];
+    }
+
+    internal static List<string> Split(string command, IReadOnlyDictionary<string, string> env)
+    {
+        var args = new List<string>();
+        var cur = new StringBuilder();
+        char quote = '\0';
+        var started = false;
+        foreach (var c in command)
+        {
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0'; else cur.Append(c);
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+                started = true;
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                if (started || cur.Length > 0) args.Add(cur.ToString());
+                (cur, started) = (new StringBuilder(), false);
+            }
+            else
+            {
+                cur.Append(c);
+            }
+        }
+        if (started || cur.Length > 0)
+            args.Add(cur.ToString());
+        return [.. args.Select(a => a.Replace("{base}", env.GetValueOrDefault("LAND_BASE", ""), StringComparison.Ordinal).Replace("{head}", env.GetValueOrDefault("LAND_HEAD", ""), StringComparison.Ordinal))];
+    }
+
+    [GeneratedRegex(@"^FAILED (\S+)", RegexOptions.Multiline)]
+    private static partial Regex Pytest();
+
+    [GeneratedRegex(@"^\s*Failed (\S+) \[", RegexOptions.Multiline)]
+    private static partial Regex Dotnet();
+
+    [GeneratedRegex(@"^test (\S+) \.\.\. FAILED", RegexOptions.Multiline)]
+    private static partial Regex Cargo();
+
+    [GeneratedRegex(@"^\s*not ok \d+ - (.+)$", RegexOptions.Multiline)]
+    private static partial Regex Tap();
+}

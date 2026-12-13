@@ -1,0 +1,155 @@
+using Chargehand.Kernel;
+using Chargehand.Modules.Landing.Api;
+
+namespace Chargehand.Modules.Landing.Engine;
+
+/// <summary>A submission that cannot be landed as given (its commit is missing or unrelated); a rejection, not a fault.</summary>
+internal sealed class InvalidSubmissionException(string message) : Exception(message);
+
+/// <summary>What the service's main looked like against the saved copy before a landing.</summary>
+internal sealed record SyncResult(bool Diverged, IReadOnlyList<string> Files, string? Remote);
+
+/// <summary>The merge of a submission onto the service's main: the commit to land, its tree, a conflict, or "already there".</summary>
+internal sealed record Integration(string? Commit, string? Tree, IReadOnlyList<string> Conflict, bool AlreadyIn);
+
+/// <summary>One landing, start to verdict (ADR 0102): sync with the saved copy, merge onto the service's own main, scan, check once per tree, push the
+/// saved copy, advance main. Nothing here asks the submitter to rebase.</summary>
+internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger)
+{
+    public async Task<LandResult> RunAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
+    {
+        string? lastRemote = null;
+        for (; ; )
+        {
+            var sync = await SyncAsync(repo, sub, ct);
+            if (sync.Diverged)
+                return Held(sub, "diverged", $"the saved copy and the service main diverged and replay conflicts in {string.Join(", ", sync.Files)}", sync.Files);
+            var main = await repo.MainAsync(ct);
+            var merged = await IntegrateAsync(repo, main, sub, ct);
+            if (merged.Conflict.Count > 0 && !sub.IsRevert)
+                return await ConflictAsync(repo, main, sub, merged.Conflict, ct);
+            if (merged.AlreadyIn)
+                return Result(sub, LandOutcome.Landed, "already-landed", main, mirror is null ? "none" : "pushed");
+            var step = await LandOneAsync(repo, sub, main, merged, sync.Remote, lastRemote, ct);
+            if (step.Result is not null)
+                return step.Result;
+            lastRemote = step.Remote;
+        }
+    }
+
+    private sealed record Step(LandResult? Result, string? Remote);
+
+    private async Task<Step> LandOneAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, string? remote, string? lastRemote, CancellationToken ct)
+    {
+        var scan = await ScanAsync(repo, main, merged.Commit!, ct);
+        if (scan is not null)
+            return new Step(Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), null);
+        var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct);
+        if (checks.Verdict is not null)
+            return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
+        var mirrorState = "none";
+        if (mirror is not null)
+        {
+            var push = await mirror.PushAsync(repo.Dir, merged.Commit!, repo.Branch, ct);
+            if (push.State == PushState.Raced && (lastRemote is null || remote != lastRemote))
+                return new Step(null, remote);
+            mirrorState = push.State == PushState.Pushed ? "pushed" : "pending";
+            if (push.State != PushState.Pushed)
+                Stage(sub, "mirror-pending", DiffScan.Redact(push.Message, options.Literals ?? []).Text);
+        }
+        if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
+            return new Step(null, remote);
+        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: checks.Excluded, runs: checks.Runs), null);
+    }
+
+    private async Task<SyncResult> SyncAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
+    {
+        if (mirror is null)
+            return new SyncResult(false, [], null);
+        var remote = await mirror.FetchAsync(repo.Dir, repo.Branch, ct);
+        var local = await repo.MainAsync(ct);
+        if (remote is null || remote == local)
+            return new SyncResult(false, [], remote);
+        if (await repo.IsAncestorAsync(local, remote, ct))
+        {
+            await repo.AdvanceAsync(remote, local, ct);
+            Stage(sub, "main-followed-saved-copy", remote);
+            return new SyncResult(false, [], remote);
+        }
+        if (await repo.IsAncestorAsync(remote, local, ct))
+        {
+            await mirror.PushAsync(repo.Dir, local, repo.Branch, ct);
+            return new SyncResult(false, [], remote);
+        }
+        return await ReplayAsync(repo, sub, local, remote, ct);
+    }
+
+    /// <summary>The service holds landings the saved copy never got and the saved copy moved on: replay ours on top of theirs by real merges.</summary>
+    private async Task<SyncResult> ReplayAsync(ServiceRepo repo, LandSubmission sub, string local, string remote, CancellationToken ct)
+    {
+        var ours = (await repo.GitAsync(ct, "rev-list", "--reverse", "--no-merges", $"{remote}..{local}")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var tip = remote;
+        foreach (var c in ours)
+        {
+            var m = await repo.MergeAsync(tip, c, ct);
+            if (!m.Clean)
+                return new SyncResult(true, m.Files, remote);
+            tip = await repo.CommitTreeAsync(m.Tree, tip, await repo.MessageAsync(c, ct), await EnvAsync(repo, c, ct), ct);
+        }
+        await repo.AdvanceAsync(tip, local, ct);
+        Stage(sub, "replayed", $"{ours.Length} landing(s) onto the saved copy");
+        return new SyncResult(false, [], remote);
+    }
+
+    private async Task<Integration> IntegrateAsync(ServiceRepo repo, string main, LandSubmission sub, CancellationToken ct)
+    {
+        if (!await repo.HasCommitAsync(sub.Head, ct))
+            throw new InvalidSubmissionException("the submitted commit is not in the service's store");
+        if (await repo.IsAncestorAsync(sub.Head, main, ct))
+            return new Integration(null, null, [], true);
+        var mergeBase = await repo.MergeBaseAsync(main, sub.Head, ct);
+        if (mergeBase == main && await repo.CountAsync($"{main}..{sub.Head}", ct) == 1)
+            return new Integration(sub.Head, await repo.TreeAsync(sub.Head, ct), [], false);
+        var m = await repo.MergeAsync(main, sub.Head, ct);
+        if (!m.Clean)
+            return new Integration(null, null, m.Files, false);
+        if (m.Tree == await repo.TreeAsync(main, ct))
+            return new Integration(null, null, [], true);
+        var commit = await repo.CommitTreeAsync(m.Tree, main, await repo.MessageAsync(sub.Head, ct), await EnvAsync(repo, sub.Head, ct), ct);
+        return new Integration(commit, m.Tree, [], false);
+    }
+
+    private async Task<Dictionary<string, string>> EnvAsync(ServiceRepo repo, string authorOf, CancellationToken ct)
+    {
+        var env = await repo.AuthorEnvAsync(authorOf, ct);
+        env["GIT_COMMITTER_NAME"] = options.CommitterName;
+        env["GIT_COMMITTER_EMAIL"] = options.CommitterEmail;
+        return env;
+    }
+
+    private async Task<(IReadOnlyList<string> Paths, IReadOnlyList<string> Kinds)?> ScanAsync(ServiceRepo repo, string main, string commit, CancellationToken ct)
+    {
+        var paths = await repo.ChangedAsync(main, commit, ct);
+        var found = ContentGuard.Scan(await repo.DiffAsync(main, commit, ct), paths, options.Literals ?? [], options.Terms ?? []);
+        if (found.Count == 0)
+            return null;
+        return ([.. found.Select(f => f.Path ?? "").Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)], [.. found.Select(f => f.Kind).Distinct().Order(StringComparer.Ordinal)]);
+    }
+
+    private static async Task<LandResult> ConflictAsync(ServiceRepo repo, string main, LandSubmission sub, IReadOnlyList<string> files, CancellationToken ct)
+    {
+        var other = await repo.OtherChangeAsync(await repo.MergeBaseAsync(main, sub.Head, ct), main, files, ct);
+        return Result(sub, LandOutcome.Rejected, "conflict", null, "none", files: files, other: other,
+            detail: $"a real overlap with {(other.Length > 0 ? other : "a change already on main")} in {string.Join(", ", files)}");
+    }
+
+    private void Stage(LandSubmission sub, string what, string detail) =>
+        ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [what], ["detail"] = [detail] });
+
+    private static LandResult Held(LandSubmission sub, string reason, string detail, IReadOnlyList<string> files) =>
+        Result(sub, LandOutcome.Held, reason, null, "none", files: files, detail: detail);
+
+    private static LandResult Result(LandSubmission sub, LandOutcome outcome, string reason, string? commit, string mirror, IReadOnlyList<string>? files = null,
+        string other = "", IReadOnlyList<string>? excluded = null, string detail = "", int runs = 0) =>
+        new(sub.Id, outcome, reason, commit, files ?? [], other, [], excluded ?? [], detail, runs, mirror);
+}
