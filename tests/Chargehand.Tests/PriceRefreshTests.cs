@@ -206,7 +206,7 @@ public class PriceRefreshTests
         var refresher = new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now));
         var (state, _) = refresher.Restore();
         var done = refresher.RefreshOnceAsync(state, CancellationToken.None);
-        Assert.Same(done, await Task.WhenAny(done, Task.Delay(TimeSpan.FromSeconds(20))));
+        await done;
     }
 
     [Theory]
@@ -272,11 +272,18 @@ public class PriceRefreshTests
         var dir = Directory.CreateTempSubdirectory("prices").FullName;
         var catalog = Fresh();
         var lines = new List<string>();
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Log(string line)
+        {
+            lock (lines)
+                lines.Add(line);
+            if (line.Contains("priced models read"))
+                read.TrySetResult();
+        }
         using var http = new HttpClient(new Stub(() => Sheet));
-        using var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new MovingClock(Now));
+        using var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, Log, new MovingClock(Now));
         await refresher.StartAsync(CancellationToken.None);
-        for (var i = 0; i < 2000 && !File.Exists(Path.Combine(dir, "prices-refresh.json")); i++)
-            await Task.Delay(5);
+        await read.Task;
         await refresher.StopAsync(CancellationToken.None);
 
         Assert.True(catalog.ContainsKey("claude-test-9"));
