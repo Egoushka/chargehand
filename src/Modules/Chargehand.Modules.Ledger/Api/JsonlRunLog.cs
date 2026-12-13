@@ -31,6 +31,9 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
     /// <summary>How many times reads went to the file's bytes: the cost a poll adds when nothing was appended is none (see <see cref="RunLogIndex"/>).</summary>
     public long Scans => Index.Scans;
 
+    /// <summary>How many records were decoded from the file: a poll that finds nothing new adds none.</summary>
+    public long Loads => Index.Loads;
+
     public Task AppendAsync(StartRecord record, CancellationToken ct) => Append("start", JsonSerializer.SerializeToNode(record, LedgerJsonContext.Default.StartRecord)!, ct);
 
     public Task AppendAsync(CallRecord record, CancellationToken ct) => Append("call", JsonSerializer.SerializeToNode(record, LedgerJsonContext.Default.CallRecord)!, ct);
@@ -197,8 +200,27 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
     /// <summary>The latest start and run record of each run, in the order the runs first appear; calls and scores are not read at all, so the console's run index holds a part of the log.</summary>
     public async Task<RunLogData> ReadRunsAsync(CancellationToken ct)
     {
-        var (starts, runs) = await Index.ReadAsync(i => (i.Starts.Values.ToArray(), i.Runs.Values.ToArray()), ct);
-        return new(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
+        // The log is append-only and the console polls it: while no start or run line was added the records are the same, so they are not read and decoded again (that was 13 GB of allocation a minute).
+        var (version, starts, runs, held) = await Index.ReadAsync<(long, LineRef[], LineRef[], RunLogData?)>(i =>
+        {
+            if (i.RunsDecodedVersion == i.RunsVersion && i.RunsDecoded is { } weak && weak.TryGetTarget(out var kept))
+                return (i.RunsVersion, [], [], kept);
+            return (i.RunsVersion, i.Starts.Values.ToArray(), i.Runs.Values.ToArray(), null);
+        }, ct);
+        if (held is not null)
+            return held;
+        var data = new RunLogData(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
+        // A read that raced an append stores nothing newer than what it decoded: the next read compares the version and decodes again.
+        await Index.ReadAsync(i =>
+        {
+            if (i.RunsVersion == version)
+            {
+                i.RunsDecoded = new(data);
+                i.RunsDecodedVersion = version;
+            }
+            return 0;
+        }, ct);
+        return data;
     }
 
     private static string? StringOf(JsonElement element, string name) =>

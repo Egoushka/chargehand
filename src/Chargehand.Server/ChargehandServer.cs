@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Chargehand.Config;
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Conversations.Api;
 using Chargehand.Modules.Events.Api;
@@ -21,6 +22,7 @@ using Chargehand.Server.Events;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -186,6 +188,18 @@ public static partial class ChargehandServer
         SweepRegistration.AddSweep(builder.Services, settings, sweep, intake, log, automationAccount);
         var app = builder.Build();
         app.UseHostFiltering();
+        // Count each request by the route that served it, so the cpu-sample line says which poller drives the work of a window.
+        app.Use(async (ctx, next) =>
+        {
+            try
+            {
+                await next(ctx);
+            }
+            finally
+            {
+                WorkCounters.Add($"http {ctx.Request.Method} {(ctx.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unrouted"}");
+            }
+        });
         var expected = Encoding.UTF8.GetBytes($"Bearer {settings.ApiKey}");
         var accounts = settings.Accounts is { Count: > 0 } declared && settings.AccountKeysFile is { } keysFile ? new AccountDirectory(declared, new AccountKeyStore(keysFile), new AccountKeyUse(AccountKeyUse.FileFor(keysFile), settings.Clock)) : null;
         var access = settings.Access is { } accessSettings ? new CloudflareAccessVerifier(accessSettings, settings.AccessCerts ?? Certs(accessSettings), settings.Clock) : null;

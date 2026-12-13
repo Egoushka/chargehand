@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 
 namespace Chargehand.Modules.Ledger.Api;
 
@@ -22,9 +23,22 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
 
     private long _offset;
     private long _lines;
+    private long _scannedTo;
 
     /// <summary>How many times the log's bytes were read, in whole or in part, since this index began: a read that finds nothing new costs none.</summary>
     public long Scans { get; private set; }
+
+    /// <summary>How many records were decoded from the file by <see cref="LoadAsync{T}"/>: a read that finds nothing new and wants records already decoded costs none.</summary>
+    public long Loads { get; private set; }
+
+    /// <summary>Changes whenever a start or run line is added or the index is read again from the start: what the console's run index (starts and runs) was decoded from.</summary>
+    public long RunsVersion { get; private set; }
+
+    /// <summary>The starts and runs decoded for <see cref="RunsVersion"/>, held weakly so memory pressure can take them; the next read then decodes them again.</summary>
+    public WeakReference<RunLogData>? RunsDecoded { get; set; }
+
+    /// <summary>The <see cref="RunsVersion"/> that <see cref="RunsDecoded"/> was decoded for.</summary>
+    public long RunsDecodedVersion { get; set; }
 
     public Dictionary<string, LineRef> Starts { get; private set; } = [];
 
@@ -64,9 +78,11 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
         var length = info.Exists ? info.Length : 0;
         if (length < _offset)
             Reset();
-        if (length == _offset)
+        // Nothing new: the file ends where the last scan ended, which is past _offset when another process was mid-append (the tail is read again only when it grows).
+        if (length == _offset || length == _scannedTo)
             return;
         Scans++;
+        WorkCounters.Add("runlog scan");
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         file.Seek(_offset, SeekOrigin.Begin);
         var buffer = new byte[64 * 1024];
@@ -77,7 +93,10 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
                 Array.Resize(ref buffer, buffer.Length * 2);
             var read = await file.ReadAsync(buffer.AsMemory(filled), ct);
             if (read == 0)
+            {
+                _scannedTo = _offset + filled;
                 return;
+            }
             filled += read;
             var from = 0;
             int end;
@@ -102,6 +121,9 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
     {
         _offset = 0;
         _lines = 0;
+        _scannedTo = 0;
+        RunsVersion++;
+        RunsDecoded = null;
         Starts = [];
         Runs = [];
         CallLines = [];
@@ -118,6 +140,7 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
         {
             case "start":
                 var start = root.Deserialize(LedgerJsonContext.Default.StartRecord)!;
+                RunsVersion++;
                 Starts[start.RunId] = at;
                 SpendStarts[start.RunId] = new(start.Actor, start.ParentRunId, start.Request.Driven is not null, start.BootId, start.Pid);
                 if (start.Actor is { } actor)
@@ -129,6 +152,7 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
                 break;
             case "run":
                 var run = root.Deserialize(LedgerJsonContext.Default.RunRecord)!;
+                RunsVersion++;
                 Runs[run.RunId] = at;
                 SpendRuns[run.RunId] = new(run.Finished, run.Result.Usage.Usd, run.Credential, run.Result.Usage.Input + run.Result.Usage.Output);
                 break;
@@ -162,6 +186,9 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
             file.Seek(line.Offset, SeekOrigin.Begin);
             await file.ReadExactlyAsync(buffer.AsMemory(0, line.Length), ct);
             records.Add(JsonSerializer.Deserialize(buffer.AsSpan(0, line.Length), type)!);
+            Loads++;
+            WorkCounters.Add("runlog load");
+            WorkCounters.Add("runlog load bytes", line.Length);
         }
         return records;
     }

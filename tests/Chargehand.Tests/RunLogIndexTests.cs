@@ -38,6 +38,53 @@ public class RunLogIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_index_reads_that_find_nothing_new_decode_no_record_again()
+    {
+        var (log, path) = await Seeded();
+        var ct = CancellationToken.None;
+        var first = await log.ReadRunsAsync(ct);
+        var decoded = log.Loads;
+        Assert.Equal(2, decoded);
+
+        for (var poll = 0; poll < 50; poll++)
+        {
+            Assert.Same(first, await log.ReadRunsAsync(ct));
+            await log.ListAsync(new RunListQuery(), ct);
+        }
+
+        Assert.Equal(decoded, log.Loads);
+
+        // A new start line is new input: the records are decoded once more, and then not again.
+        await log.AppendAsync(new StartRecord("r3", Now.AddMinutes(2), new string('0', 32), Runs.DraftRequest(), 1, null, "boot", "alice"), ct);
+        var second = await log.ReadRunsAsync(ct);
+        Assert.Equal(3, second.Starts.Count);
+        Assert.Equal(decoded + 3, log.Loads);
+        Assert.Same(second, await log.ReadRunsAsync(ct));
+        Assert.Equal(decoded + 3, log.Loads);
+
+        // A call line changes neither the starts nor the runs, so the console's run index stays as it was.
+        await File.AppendAllTextAsync(path, "{\"type\":\"call\",\"run_id\":\"r3\"}\n");
+        Assert.Same(second, await log.ReadRunsAsync(ct));
+        GC.KeepAlive(first);
+    }
+
+    [Fact]
+    public async Task A_partial_last_line_is_not_scanned_again_until_the_file_grows()
+    {
+        var (log, path) = await Seeded();
+        var ct = CancellationToken.None;
+        await File.AppendAllTextAsync(path, "{\"type\":\"start\",\"run_");
+
+        for (var poll = 0; poll < 50; poll++)
+            await log.ListAsync(new RunListQuery(), ct);
+
+        Assert.Equal(1, log.Scans);
+        await File.AppendAllTextAsync(path, "id\":\"r9\"");
+        await log.ListAsync(new RunListQuery(), ct);
+        Assert.Equal(2, log.Scans);
+    }
+
+    [Fact]
     public async Task A_read_after_an_append_scans_only_what_was_added()
     {
         var (log, path) = await Seeded();
