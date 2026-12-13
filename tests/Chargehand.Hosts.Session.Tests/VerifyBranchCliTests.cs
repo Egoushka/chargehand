@@ -36,6 +36,10 @@ public class VerifyBranchCliTests
             G(source, "add", "-A");
             G(source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
             G(Dir.Path, "clone", "-q", "--template=", source, Work);
+            // The command under test fetches into this clone; git then starts auto maintenance in the background, which can still be writing objects/pack when the test's cleanup deletes the directory
+            // ("Directory not empty", the flaky failure of ci run 49173738021). No background work, so nothing outlives the test.
+            G(Work, "config", "gc.auto", "0");
+            G(Work, "config", "maintenance.auto", "false");
             G(Work, "checkout", "-q", "-b", "chargehand/run1");                       // the workspace helper's branch, at the base
             var session = Path.Combine(Dir.Path, "session");
             G(Dir.Path, "clone", "-q", "--template=", source, session);
