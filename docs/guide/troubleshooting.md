@@ -28,7 +28,7 @@ Options for a research worker today: <!-- cites: src/Runtimes/Chargehand.Runtime
 
 - Give the Codex ACP agent an `OPENAI_API_KEY` through `acp.agents.codex.api_key_secret` ([setup](acp.md)). <!-- cites: src/Runtimes/Chargehand.Runtimes.Acp/Api/AcpLaunchEnvironment.cs -->
 - Use a Claude Code subscription instead: run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` ([quickstart](quickstart.md#claude-code)). <!-- cites: src/Runtimes/Chargehand.Runtimes.ClaudeCode/Api/ClaudeCodeSettings.cs -->
-- Keep using the Codex CLI as the client: it can call chargehand over MCP ([Codex setup](clients.md#codex), run and connected). <!-- cites: tests/Chargehand.Tests/ClientsGuideTests.cs -->
+- Keep using the Codex CLI as the client: it can call chargehand over MCP ([Codex setup](clients.md#codex), run and connected). <!-- cites: tests/Chargehand.Repository.Tests/ClientsGuideTests.cs -->
 
 ChatGPT itself cannot connect to chargehand's MCP server: it needs OAuth 2.1 sign-in and chargehand accepts only its own bearer keys ([ChatGPT](clients.md#chatgpt)). <!-- cites: src/Chargehand.Server/ChargehandServer.cs -->
 

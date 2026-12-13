@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chargehand.Acp.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Automation.Tests" />
+    <InternalsVisibleTo Include="Chargehand.ClaudeCode.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Contracts.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Core.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Driven.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Mcp.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Modules.Tests" />
+    <InternalsVisibleTo Include="Chargehand.OpenCode.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Repository.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Server.Tests" />
+    <InternalsVisibleTo Include="Chargehand.Tests" />
+  </ItemGroup>
+
+</Project>

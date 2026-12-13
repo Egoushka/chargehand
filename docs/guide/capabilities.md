@@ -16,7 +16,7 @@ The tests call no model. They run the orchestrator on a scripted runtime ([Scrip
 | [Answer a read-only question with citations checked against the pinned commit](#answer-a-read-only-question-with-citations-checked-against-the-pinned-commit) | works | [EvidenceResolverTests](../../tests/Chargehand.Tests/EvidenceResolverTests.cs), [phase 3](../benchmarks.md#phase-3-exit-one-worker-against-a-plain-session) |
 | [Split a question into 2 to 4 parallel read-only subtasks](#split-a-question-into-2-to-4-parallel-read-only-subtasks) | works | [SplitTests](../../tests/Chargehand.Tests/SplitTests.cs), [phase 4](../benchmarks.md#phase-4-exit-split-against-a-plain-session), [ADR 0017](../adr/0017-split-runs-forked-siblings-and-merge.md) |
 | [Approval stops, and the stop actions `deny`, `improve` and `ask`](#approval-stops-and-the-stop-actions-deny-improve-and-ask) | works | [OrchestratorActionTests](../../tests/Chargehand.Tests/OrchestratorActionTests.cs) |
-| [OpenCode runtime, pinned to 2.0.18](#opencode-runtime-pinned-to-2018) | works | [OpenCodeClientTests](../../tests/Chargehand.Tests/OpenCodeClientTests.cs), [OpenCodeSpecContractTests](../../tests/Chargehand.Tests/OpenCodeSpecContractTests.cs) |
+| [OpenCode runtime, pinned to 2.0.18](#opencode-runtime-pinned-to-2018) | works | [OpenCodeClientTests](../../tests/Chargehand.Tests/OpenCodeClientTests.cs), [OpenCodeSpecContractTests](../../tests/Chargehand.Repository.Tests/OpenCodeSpecContractTests.cs) |
 | [Claude Code runtime, pinned to 2.1.283](#claude-code-runtime-pinned-to-21283) | works | [ClaudeCodeRuntimeTests](../../tests/Chargehand.Tests/ClaudeCodeRuntimeTests.cs), [ADR 0020](../adr/0020-claude-code-runtime-adapter.md) |
 | [Runtime selection](#runtime-selection) | works | [RuntimeSelectorTests](../../tests/Chargehand.Tests/RuntimeSelectorTests.cs), [ADR 0026](../adr/0026-extension-model.md) |
 | [Presets with per-node token and USD budgets](#presets-with-per-node-token-and-usd-budgets) | works | [ConfigFileTests](../../tests/Chargehand.Tests/ConfigFileTests.cs), [WorkerNodeTests](../../tests/Chargehand.Tests/WorkerNodeTests.cs) |
@@ -30,13 +30,13 @@ The tests call no model. They run the orchestrator on a scripted runtime ([Scrip
 | [MCP over stdio, `chargehand mcp`](#mcp-over-stdio-chargehand-mcp) | works | [StdioMcpTests](../../tests/Chargehand.Tests/StdioMcpTests.cs), [mcp-smoke.py](../../scripts/mcp-smoke.py) |
 | [MCP tasks, `input_required` questions, and the run id before a client timeout](#mcp-tasks-input_required-questions-and-the-run-id-before-a-client-timeout) | works | [McpTests](../../tests/Chargehand.Tests/McpTests.cs), [ADR 0029](../adr/0029-mcp-run-id-before-a-client-timeout.md) |
 | [Server container image](#server-container-image) | partial | [Dockerfile](../../Dockerfile), [release.yml](../../.github/workflows/release.yml) |
-| [Prompt CI on prompt and preset changes](#prompt-ci-on-prompt-and-preset-changes) | partial | [GateTests](../../tests/Chargehand.Tests/GateTests.cs), [PromptCiTests](../../tests/Chargehand.Tests/PromptCiTests.cs) |
+| [Prompt CI on prompt and preset changes](#prompt-ci-on-prompt-and-preset-changes) | partial | [GateTests](../../tests/Chargehand.Tests/GateTests.cs), [PromptCiTests](../../tests/Chargehand.Repository.Tests/PromptCiTests.cs) |
 | [Long-term memory from MCP servers, several at once](#long-term-memory-from-mcp-servers) | partial | [GoalSixTests](../../tests/Chargehand.Tests/GoalSixTests.cs), [MemoryStackTests](../../tests/Chargehand.Tests/MemoryStackTests.cs), [MemoryRunTests](../../tests/Chargehand.Tests/MemoryRunTests.cs), [McpMemoryProviderTests](../../tests/Chargehand.Tests/McpMemoryProviderTests.cs), [ADR 0034](../adr/0034-memory-and-services-over-mcp.md) |
 | [Services: MCP tools for a preset's workers](#services-mcp-tools-for-a-presets-workers) | partial | [GoalSixTests](../../tests/Chargehand.Tests/GoalSixTests.cs), [ServiceResolverTests](../../tests/Chargehand.Tests/ServiceResolverTests.cs), [ClaudeCodeServicesTests](../../tests/Chargehand.Tests/ClaudeCodeServicesTests.cs), [OpenCodeServicesTests](../../tests/Chargehand.Tests/OpenCodeServicesTests.cs), [ADR 0034](../adr/0034-memory-and-services-over-mcp.md) |
 | [Running with no profile file](#running-with-no-profile-file) | partial | [ProfileTests](../../tests/Chargehand.Tests/ProfileTests.cs), [ROADMAP.md](../../ROADMAP.md) |
-| [Claude Code plugin, `/chargehand:change`](#claude-code-plugin-chargehandchange) | partial | [ChangeSkillTests](../../tests/Chargehand.Tests/ChangeSkillTests.cs), [PluginManifestTests](../../tests/Chargehand.Tests/PluginManifestTests.cs) |
+| [Claude Code plugin, `/chargehand:change`](#claude-code-plugin-chargehandchange) | partial | [ChangeSkillTests](../../tests/Chargehand.Tests/ChangeSkillTests.cs), [PluginManifestTests](../../tests/Chargehand.Repository.Tests/PluginManifestTests.cs) |
 | [`Chargehand` and `Chargehand.Contracts` on nuget.org](#chargehand-and-chargehandcontracts-on-nugetorg) | works | [mcp-smoke.py](../../scripts/mcp-smoke.py), [release.yml](../../.github/workflows/release.yml), [MCP page](mcp.md#from-the-package) |
-| [Listing in the MCP Registry](#listing-in-the-mcp-registry) | works | [McpServerJsonTests](../../tests/Chargehand.Tests/McpServerJsonTests.cs), [release.yml](../../.github/workflows/release.yml), [ADR 0027](../adr/0027-dnx-package-and-mcp-registry.md) |
+| [Listing in the MCP Registry](#listing-in-the-mcp-registry) | works | [McpServerJsonTests](../../tests/Chargehand.Repository.Tests/McpServerJsonTests.cs), [release.yml](../../.github/workflows/release.yml), [ADR 0027](../adr/0027-dnx-package-and-mcp-registry.md) |
 | [Writing nodes in worktrees](#writing-nodes-in-worktrees) | works since 0.8.0 | [ChangeRunTests](../../tests/Chargehand.Tests/ChangeRunTests.cs), [SandboxTests](../../tests/Chargehand.Modules.Research.Tests/SandboxTests.cs), [write-e2e.sh](../../scripts/write-e2e.sh), [ADR 0035](../adr/0035-sandboxed-writing-workers.md) |
 | [Checking that the cited text supports each claim](#checking-that-the-cited-text-supports-each-claim) | not yet | [ROADMAP.md](../../ROADMAP.md), [GitEvidenceResolver.cs](../../src/Chargehand/Verification/GitEvidenceResolver.cs) |
 
@@ -63,7 +63,7 @@ Limits: see [Limits of the rows that work](#limits-of-the-rows-that-work) (Split
 
 ### OpenCode runtime, pinned to 2.0.18
 
-- [OpenCodeClientTests](../../tests/Chargehand.Tests/OpenCodeClientTests.cs), [OpenCodeSpecContractTests](../../tests/Chargehand.Tests/OpenCodeSpecContractTests.cs) (against the checked-in spec), [OpenCodeServerProcessTests](../../tests/Chargehand.Tests/OpenCodeServerProcessTests.cs) (stand-in binary).
+- [OpenCodeClientTests](../../tests/Chargehand.Tests/OpenCodeClientTests.cs), [OpenCodeSpecContractTests](../../tests/Chargehand.Repository.Tests/OpenCodeSpecContractTests.cs) (against the checked-in spec), [OpenCodeServerProcessTests](../../tests/Chargehand.Tests/OpenCodeServerProcessTests.cs) (stand-in binary).
 - The phase 3 and 4 benchmarks ran on OpenCode before the pin moved from 2.0.16 to 2.0.18
 - the re-pin note records no live worker session on 2.0.18 ([ADR 0004](../adr/0004-opencode-major-and-runtime-adapter.md#re-pinned-to-2018-2026-09-28)).
 
@@ -153,7 +153,7 @@ What is missing: [Server container image](#server-container-image-1).
 
 ### Prompt CI on prompt and preset changes
 
-- [GateTests](../../tests/Chargehand.Tests/GateTests.cs), [PromptCiTests](../../tests/Chargehand.Tests/PromptCiTests.cs), [prompt-ci.yml](../../.github/workflows/prompt-ci.yml).
+- [GateTests](../../tests/Chargehand.Tests/GateTests.cs), [PromptCiTests](../../tests/Chargehand.Repository.Tests/PromptCiTests.cs), [prompt-ci.yml](../../.github/workflows/prompt-ci.yml).
 - [Phase 5 exit](../benchmarks.md#prompt-ci-blocks-a-real-prompt-regression-met-on-a-rerun): both planted regressions passed the first gate
 - with a completeness score one of them blocks and the other still passes.
 
@@ -190,7 +190,7 @@ What is missing: [Running with no profile file](#running-with-no-profile-file-1)
 
 ### Claude Code plugin, /chargehand:change
 
-- [ChangeSkillTests](../../tests/Chargehand.Tests/ChangeSkillTests.cs), [PluginManifestTests](../../tests/Chargehand.Tests/PluginManifestTests.cs), and `claude plugin validate --strict` in [ci.yml](../../.github/workflows/ci.yml).
+- [ChangeSkillTests](../../tests/Chargehand.Tests/ChangeSkillTests.cs), [PluginManifestTests](../../tests/Chargehand.Repository.Tests/PluginManifestTests.cs), and `claude plugin validate --strict` in [ci.yml](../../.github/workflows/ci.yml).
 - [change-e2e.sh](../../scripts/change-e2e.sh) is an end-to-end check that [change-e2e.yml](../../.github/workflows/change-e2e.yml) runs on demand
 - the repository records no result of it.
 - The plugin's MCP entry runs the `Chargehand` package, which is now on nuget.org ([the change command](change.md)).
@@ -207,7 +207,7 @@ What is missing: [Claude Code plugin](#claude-code-plugin).
 ### Listing in the MCP Registry
 
 - Goal 0.4 in [ROADMAP.md](../../ROADMAP.md) and [ADR 0027](../adr/0027-dnx-package-and-mcp-registry.md).
-- [McpServerJsonTests](../../tests/Chargehand.Tests/McpServerJsonTests.cs) validates `.mcp/server.json` against the pinned schema, and pins its name to the repository owner's spelling and to the package README's ownership line.
+- [McpServerJsonTests](../../tests/Chargehand.Repository.Tests/McpServerJsonTests.cs) validates `.mcp/server.json` against the pinned schema, and pins its name to the repository owner's spelling and to the package README's ownership line.
 - The `mcp-registry` job in [release.yml](../../.github/workflows/release.yml) publishes the entry after a release, when `NUGET_USER` is set. It ran for v0.4.1, and no test covers it.
 - The registry lists `io.github.Egoushka/chargehand` 0.4.1 (checked on 2026-09-29).
 - The `Chargehand` 0.4.0 README has the ownership line in lower case, which the registry does not match to that name, so 0.4.0 is not listed.
@@ -269,7 +269,7 @@ A preset's `services` give workers read-only tools from MCP servers in the profi
 
 ### Claude Code plugin
 
-`/plugin install` works through the marketplace entry, and the plugin's MCP entry runs `dotnet dnx Chargehand@<version> --yes -- mcp` ([.mcp.json](../../plugins/chargehand/.mcp.json)), where [PluginManifestTests](../../tests/Chargehand.Tests/PluginManifestTests.cs) pins `<version>` to `Directory.Build.props`. That package is now on nuget.org ([The change command](change.md)). What remains is goal 0.5 in [ROADMAP.md](../../ROADMAP.md): the command is its first piece.
+`/plugin install` works through the marketplace entry, and the plugin's MCP entry runs `dotnet dnx Chargehand@<version> --yes -- mcp` ([.mcp.json](../../plugins/chargehand/.mcp.json)), where [PluginManifestTests](../../tests/Chargehand.Repository.Tests/PluginManifestTests.cs) pins `<version>` to `Directory.Build.props`. That package is now on nuget.org ([The change command](change.md)). What remains is goal 0.5 in [ROADMAP.md](../../ROADMAP.md): the command is its first piece.
 
 ### Writing nodes
 

@@ -118,7 +118,7 @@ public class GuideClaimsTests(ITestOutputHelper output)
         var all = Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).Order(StringComparer.Ordinal)
             .SelectMany(f => GuideClaims.Uncited(f, File.ReadAllLines(Path.Combine(root, f)))).ToList();
-        var baselinePath = Repo.Path("tests", "Chargehand.Tests", "guide-uncited.baseline.txt");
+        var baselinePath = Repo.Path("tests", "Chargehand.Repository.Tests", "guide-uncited.baseline.txt");
 
         if (Environment.GetEnvironmentVariable("CHARGEHAND_UPDATE_GUIDE_BASELINE") == "1")
         {

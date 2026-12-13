@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Chargehand.Tests\TempDir.cs" Link="TempDir.cs" />
+    <Compile Include="..\Chargehand.Testing\TempDir.cs" Link="TempDir.cs" />
   </ItemGroup>
 
 </Project>

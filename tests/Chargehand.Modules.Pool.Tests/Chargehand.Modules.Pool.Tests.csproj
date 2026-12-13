@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Chargehand.Tests\ManualTimeProvider.cs" Link="ManualTimeProvider.cs" />
+    <Compile Include="..\Chargehand.Testing\ManualTimeProvider.cs" Link="ManualTimeProvider.cs" />
     <ProjectReference Include="..\..\src\Modules\Chargehand.Modules.Pool\Chargehand.Modules.Pool.csproj" />
   </ItemGroup>
 

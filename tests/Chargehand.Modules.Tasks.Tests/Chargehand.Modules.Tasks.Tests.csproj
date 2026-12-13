@@ -22,7 +22,7 @@
 
   <ItemGroup>
     <Compile Include="..\Chargehand.Tests\DrivenFakes.cs" Link="DrivenFakes.cs" />
-    <Compile Include="..\Chargehand.Tests\TempDir.cs" Link="TempDir.cs" />
+    <Compile Include="..\Chargehand.Testing\TempDir.cs" Link="TempDir.cs" />
   </ItemGroup>
 
 </Project>

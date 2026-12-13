@@ -7,7 +7,7 @@ section: "Project"
 
 **Nothing is frozen yet.** This page is Task 6 of [the stability plan](../plans/2026-09-30-stability-1.0.md): a description of what a 1.0
 declaration would freeze and how it would be kept, written ahead of the declaration itself so the guard tests exist before anything is
-promised (`tests/Chargehand.Tests/SchemaCompatTests.cs` is one). The declaration is a separate, later step (the plan's Task 7): the maintainer writes it after 0.9's feedback, in its own pull
+promised (`tests/Chargehand.Repository.Tests/SchemaCompatTests.cs` is one). The declaration is a separate, later step (the plan's Task 7): the maintainer writes it after 0.9's feedback, in its own pull
 request, with its own ADR. Until then every surface below can still change in any release, including a breaking one. ADR 0038, which would record the maintainer's decision on scope, does not exist yet — the ADR
 sequence currently runs 0037, then 0039 (see [Architecture decisions](decisions.md)) — so the scope here is the plan's proposal, not a
 decision.
@@ -31,7 +31,7 @@ only published library, and the interfaces inside the `Chargehand` tool package 
 | Output text of `verify` and `extensions check` | — | **not proposed as frozen**: only their exit codes would be | — |
 
 A frozen surface changes only additively after 1.0: a removal or a change of meaning waits for a 2.0, with its own schema major
-(`schemas/<name>/v2`, a new `$id`; `tests/Chargehand.Tests/SchemaCompatTests.cs` fails an in-place breaking edit). Every row above already has a test that fails on a breaking change, ahead of any declaration — that
+(`schemas/<name>/v2`, a new `$id`; `tests/Chargehand.Repository.Tests/SchemaCompatTests.cs` fails an in-place breaking edit). Every row above already has a test that fails on a breaking change, ahead of any declaration — that
 is deliberate: the plan's rule is that the guard exists before the promise is made, not after.
 
 ## What stays free to change

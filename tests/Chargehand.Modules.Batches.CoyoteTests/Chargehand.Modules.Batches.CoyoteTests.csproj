@@ -24,7 +24,7 @@
   <!-- The fakes the old suite runs one task on; linked rather than copied. -->
   <ItemGroup>
     <Compile Include="..\Chargehand.Tests\DrivenFakes.cs" Link="DrivenFakes.cs" />
-    <Compile Include="..\Chargehand.Tests\TempDir.cs" Link="TempDir.cs" />
+    <Compile Include="..\Chargehand.Testing\TempDir.cs" Link="TempDir.cs" />
   </ItemGroup>
 
   <!-- Coyote controls the scheduling only of assemblies it has rewritten. The rewrite is in place, in the output directory; dotnet-tools.json pins the tool.

@@ -20,7 +20,7 @@
 
   <!-- The test clock the old suite shares; linked rather than copied. -->
   <ItemGroup>
-    <Compile Include="..\Chargehand.Tests\ManualTimeProvider.cs" Link="ManualTimeProvider.cs" />
+    <Compile Include="..\Chargehand.Testing\ManualTimeProvider.cs" Link="ManualTimeProvider.cs" />
   </ItemGroup>
 
 </Project>

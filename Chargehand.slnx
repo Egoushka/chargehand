@@ -88,6 +88,8 @@
     <Project Path="tests/Chargehand.Modules.Watch.Tests/Chargehand.Modules.Watch.Tests.csproj" />
     <Project Path="tests/Chargehand.Modules.Onboarding.Tests/Chargehand.Modules.Onboarding.Tests.csproj" />
     <Project Path="tests/Chargehand.Runtimes.Acp.Tests/Chargehand.Runtimes.Acp.Tests.csproj" />
+    <Project Path="tests/Chargehand.Testing/Chargehand.Testing.csproj" />
+    <Project Path="tests/Chargehand.Repository.Tests/Chargehand.Repository.Tests.csproj" />
     <Project Path="tests/Chargehand.Tests/Chargehand.Tests.csproj" />
   </Folder>
 </Solution>
