@@ -19,7 +19,9 @@ public static class PriceRefreshSchedule
         if (changed)
         {
             var gap = previous.LastChangeAt is { } last && now > last ? now - last : previous.ChangeGap;
-            return new PriceRefreshState(gap is { } g && g > floor ? g : floor, now, gap);
+            // A source that flips between two answers reports a change on every fetch; the wait never falls below half what it was, so that cannot become a loop.
+            var settled = gap is { } g && g > floor ? g : floor;
+            return new PriceRefreshState(settled < previous.Wait / 2 ? previous.Wait / 2 : settled, now, gap);
         }
         var doubled = previous.Wait * 2;
         var wait = previous.ChangeGap is { } known && known < doubled ? known : doubled;

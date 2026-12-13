@@ -92,47 +92,75 @@ public class PriceRefreshTests
     /// <summary>Seed rows whose price the datasheet states differently (the datasheet wins; the seed is only the offline start). Filled from the first run's output.</summary>
     private static readonly string[] KnownDifferences = [];
 
-    [Fact]
-    public async Task A_failed_or_garbled_fetch_keeps_the_previous_prices_and_says_so()
+    [Theory]
+    [InlineData("<html>not json</html>")]
+    [InlineData("{}")]
+    [InlineData("""{"error": "rate limited"}""")]
+    [InlineData("""{"claude-x": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e30, "output_cost_per_token": 1}}""")]
+    public async Task A_failed_or_garbled_fetch_keeps_the_previous_prices_says_so_and_waits_longer(string garbage)
     {
         var dir = Directory.CreateTempSubdirectory("prices").FullName;
         var catalog = Fresh();
         var lines = new List<string>();
         var answer = Sheet;
+        var clock = new MovingClock(Now);
         using var http = new HttpClient(new Stub(() => answer));
-        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new FixedClock(Now));
+        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, clock);
 
         var (state, _) = await refresher.RefreshOnceAsync(null, CancellationToken.None);
         Assert.True(catalog.ContainsKey("claude-test-9"));
         Assert.True(File.Exists(Path.Combine(dir, "prices.json")));
         var at = catalog.RefreshedAt;
 
-        answer = "<html>not json</html>";
+        answer = garbage;
+        clock.Now = Now.AddHours(1);
         var (kept, due) = await refresher.RefreshOnceAsync(state, CancellationToken.None);
         Assert.True(catalog.ContainsKey("claude-test-9"));
         Assert.Equal(at, catalog.RefreshedAt);
         Assert.Contains(lines, l => l.Contains("kept the previous prices"));
-        Assert.Equal(state, kept);
+        Assert.True(kept!.Wait > state!.Wait, "a failure waits longer, it does not retry at once");
+        Assert.Equal(clock.Now + kept.Wait, due);
+    }
+
+    [Fact]
+    public async Task A_failure_of_any_kind_never_escapes_the_refresher()
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        using var http = new HttpClient(new Stub(() => throw new InvalidOperationException("odd")));
+        var refresher = new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now));
+        var (state, due) = await refresher.RefreshOnceAsync(null, CancellationToken.None);
+        Assert.NotNull(state);
         Assert.True(due > Now);
     }
 
     [Fact]
-    public async Task The_last_good_copy_is_restored_at_start_with_its_age()
+    public async Task The_last_good_copy_and_its_schedule_are_restored_at_start()
     {
         var dir = Directory.CreateTempSubdirectory("prices").FullName;
         using var http = new HttpClient(new Stub(() => Sheet));
-        var first = Fresh();
-        await new PriceRefresher(first, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new FixedClock(Now)).RefreshOnceAsync(null, CancellationToken.None);
+        var (saved, due) = await new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now))
+            .RefreshOnceAsync(null, CancellationToken.None);
 
         var restarted = Fresh();
-        using var down = new HttpClient(new Stub(() => throw new HttpRequestException("offline")));
-        var lines = new List<string>();
-        var refresher = new PriceRefresher(restarted, new PriceRefreshSettings("https://datasheet.example/x", dir), down, lines.Add, new FixedClock(Now.AddDays(1)));
-        var (state, due) = refresher.Restore();
-        Assert.NotNull(state);
-        Assert.True(due > Now);
+        var (state, restoredDue) = new PriceRefresher(restarted, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now.AddDays(1))).Restore();
+
         Assert.True(restarted.ContainsKey("claude-test-9"));
         Assert.Equal(Now, restarted.RefreshedAt);
+        Assert.Equal(saved!.Wait, state!.Wait);
+        Assert.Equal(due, restoredDue);
+    }
+
+    [Fact]
+    public async Task An_unreadable_saved_copy_is_a_fresh_start_not_a_crash()
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        File.WriteAllText(Path.Combine(dir, "prices.json"), "{ not json");
+        File.WriteAllText(Path.Combine(dir, "prices-refresh.json"), """{"wait": "x"}""");
+        using var http = new HttpClient(new Stub(() => Sheet));
+        var (state, due) = new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now)).Restore();
+        Assert.Null(state);
+        Assert.Equal(Now, due);
+        await Task.CompletedTask;
     }
 
     [Fact]
@@ -141,12 +169,82 @@ public class PriceRefreshTests
         var dir = Directory.CreateTempSubdirectory("prices").FullName;
         var catalog = Fresh();
         var answer = Sheet;
+        var clock = new MovingClock(Now);
         using var http = new HttpClient(new Stub(() => answer));
-        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new FixedClock(Now));
+        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, clock);
         var (state, _) = await refresher.RefreshOnceAsync(null, CancellationToken.None);
         answer = """{"gpt-test": {"mode": "chat", "source": "https://openai.example/pricing", "input_cost_per_token": 1e-06, "output_cost_per_token": 4e-06}}""";
+        clock.Now = Now.AddDays(3);
         await refresher.RefreshOnceAsync(state, CancellationToken.None);
-        Assert.True(catalog.ContainsKey("claude-test-9"));
+
+        Assert.Equal(2m, catalog["claude-test-9"].Input);
+        using var doc = System.Text.Json.JsonDocument.Parse(catalog.Json);
+        var rows = doc.RootElement.GetProperty("models").EnumerateArray().ToDictionary(m => m.GetProperty("id").GetString()!);
+        Assert.Equal("2026-12-14", rows["claude-test-9"].GetProperty("as_of").GetString());
+        Assert.Equal("2026-12-17", rows["gpt-test"].GetProperty("as_of").GetString());
+    }
+
+    [Fact]
+    public async Task A_zero_price_for_a_model_that_has_one_is_held_back()
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        var catalog = Fresh();
+        var lines = new List<string>();
+        var answer = Sheet;
+        using var http = new HttpClient(new Stub(() => answer));
+        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new MovingClock(Now));
+        var (state, _) = await refresher.RefreshOnceAsync(null, CancellationToken.None);
+        answer = Sheet.Replace("\"input_cost_per_token\": 2e-06, \"output_cost_per_token\": 1e-05", "\"input_cost_per_token\": 0, \"output_cost_per_token\": 0");
+        await refresher.RefreshOnceAsync(state, CancellationToken.None);
+        Assert.Equal(2m, catalog["claude-test-9"].Input);
+        Assert.Contains(lines, l => l.Contains("price-held: claude-test-9"));
+    }
+
+    [Fact]
+    public void A_value_no_price_can_have_skips_that_row_and_never_the_whole_read()
+    {
+        const string odd = """
+            {
+              "huge": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e30, "output_cost_per_token": 1},
+              "overflow": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e23, "output_cost_per_token": 1},
+              "negative": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": -1, "output_cost_per_token": 1},
+              "mode-number": {"mode": 1, "source": "https://v.example/", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06},
+              "tier-overflow": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "input_cost_per_token_above_99999999999999999999k_tokens": 1e-06},
+              "ctrl\u0001id": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06},
+              "fine": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06}
+            }
+            """;
+        var rows = PriceDatasheet.Parse(odd, "2026-12-14");
+        Assert.Equal(["fine", "tier-overflow"], rows.Select(r => r.Id).Order().ToList());
+        Assert.Null(rows.Single(r => r.Id == "tier-overflow").Price.LongPrompt);
+    }
+
+    [Fact]
+    public void A_provider_prefixed_id_and_a_differently_cased_id_find_the_vendors_row()
+    {
+        var catalog = Fresh();
+        catalog.Refresh(PriceDatasheet.Parse(Sheet, "2026-12-14"), Now);
+        Assert.Equal(2m, catalog["openrouter/CLAUDE-TEST-9"].Input);
+        Assert.Equal(2m, catalog["Claude-Test-9"].Input);
+    }
+
+    [Fact]
+    public void A_datasheet_row_for_a_model_the_seed_prices_by_pattern_is_a_change_not_a_new_model()
+    {
+        var catalog = Fresh();
+        var before = catalog["claude-opus-4-6"];
+        const string sheet = """{"claude-opus-4-6": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 6e-06, "output_cost_per_token": 3e-05}}""";
+        var change = Assert.Single(catalog.Refresh(PriceDatasheet.Parse(sheet, "2026-12-14"), Now));
+        Assert.Equal(before, change.Old);
+        Assert.Equal(6m, catalog["claude-opus-4-6"].Input);
+    }
+
+    [Fact]
+    public void A_listener_that_throws_does_not_break_a_price_lookup()
+    {
+        var catalog = Fresh();
+        catalog.Unknown += _ => throw new InvalidOperationException("boom");
+        Assert.False(catalog.ContainsKey("brand-new-model"));
     }
 
     [Fact]
@@ -178,14 +276,26 @@ public class PriceRefreshTests
         Assert.Equal(TimeSpan.FromDays(2), s.Wait);
     }
 
+    [Fact]
+    public void A_source_that_flips_on_every_fetch_cannot_shrink_the_wait_to_nothing()
+    {
+        var took = TimeSpan.FromSeconds(1);
+        var s = new PriceRefreshState(TimeSpan.FromHours(8), Now, TimeSpan.FromHours(8));
+        for (var i = 1; i <= 6; i++)
+            s = PriceRefreshSchedule.Next(s, changed: true, Now.AddSeconds(i), took);
+        Assert.True(s.Wait >= TimeSpan.FromHours(8) / 64);
+    }
+
     private sealed class Stub(Func<string> body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body()) });
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class MovingClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

@@ -14,6 +14,8 @@ public class PriceCatalogTests
         // The route serves the seed rows plus refreshed_at and seed_as_of (null until a refresh): the same rows as the file, in the same order.
         var seed = PriceCatalog.Parse(File.ReadAllText(Repo.Path("prices", "models.json")));
         var served = PriceCatalog.Parse(PriceCatalog.Parse(File.ReadAllText(Repo.Path("prices", "models.json"))).Json);
+        Assert.Equal(seed.Keys, PriceCatalog.Shipped.Keys);
+        Assert.All(seed, kv => Assert.Equal(kv.Value, PriceCatalog.Shipped[kv.Key]));
         Assert.Equal(seed.Keys, served.Keys);
         Assert.All(seed, kv => Assert.Equal(kv.Value, served[kv.Key]));
         using var doc = System.Text.Json.JsonDocument.Parse(seed.Json);

@@ -89,17 +89,23 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
     /// </summary>
     public IReadOnlyList<PriceChange> Refresh(IReadOnlyList<SourcedPrice> offered, DateTimeOffset now)
     {
-        var fresh = offered.GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
-        var before = _now.ById;
+        var fresh = offered.GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase).Select(g => Carry(g.First(), SeedFor(g.Key))).ToList();
+        var before = _now;
         var changes = new List<PriceChange>();
         foreach (var f in fresh)
-            if (!before.TryGetValue(f.Id, out var old) || old.Price != Carry(f, SeedRow(f.Id)).Price)
-                changes.Add(new PriceChange(f.Id, old?.Price, Carry(f, SeedRow(f.Id)).Price));
+            if (Find(before, f.Id) is var old && (old is null || old != f.Price))
+                changes.Add(new PriceChange(f.Id, old, f.Price));
         _now = Build(_seed, now, fresh);
         return changes;
     }
 
-    private Row? SeedRow(string id) => _seed.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+    /// <summary>True for a row that would make a model free which has a price today: a zero is not a price, so the previous one stays.</summary>
+    public bool WouldZero(SourcedPrice row) =>
+        row.Price.Input == 0 && row.Price.Output == 0 && Find(_now, row.Id) is { } old && (old.Input > 0 || old.Output > 0);
+
+    /// <summary>The seed row a model is priced by today: its own id, else the first row whose <c>match</c> finds it.</summary>
+    private Row? SeedFor(string id) =>
+        _seed.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) ?? _seed.FirstOrDefault(r => r.Match.Any(m => m.IsMatch(id)));
 
     private static SourcedPrice Carry(SourcedPrice f, Row? seed) =>
         f.Price.LongPrompt is null && seed?.Price is { LongPrompt: not null } s && s.Input == f.Price.Input && s.Output == f.Price.Output
@@ -111,12 +117,11 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
         var byFresh = fresh.ToDictionary(f => f.Id, StringComparer.OrdinalIgnoreCase);
         var rows = new List<Row>();
         foreach (var s in seed)
-            rows.Add(byFresh.TryGetValue(s.Id, out var f) ? ToRow(Carry(f, s), s.Patterns, s.Match) : s);
+            rows.Add(byFresh.TryGetValue(s.Id, out var f) ? ToRow(f, s.Patterns, s.Match) : s);
         var seedIds = seed.Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         rows.AddRange(fresh.Where(f => !seedIds.Contains(f.Id)).Select(f => ToRow(f, [], [])));
-        var kept = fresh.Select(f => Carry(f, seed.FirstOrDefault(s => string.Equals(s.Id, f.Id, StringComparison.OrdinalIgnoreCase)))).ToList();
         var byId = rows.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
-        return new Snapshot(Serve(rows, at), rows, byId, at, kept);
+        return new Snapshot(Serve(rows, at), rows, byId, at, fresh);
     }
 
     private static Row ToRow(SourcedPrice f, string[] patterns, Regex[] match) => new(f.Id, f.Price, patterns, match, f.SourceUrl, f.AsOf);
@@ -233,22 +238,31 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
 
     public bool TryGetValue(string key, [MaybeNullWhen(false)] out ModelPrice value)
     {
-        var snap = _now;
-        if (snap.ById.TryGetValue(key, out var exact) || (key.LastIndexOf('/') is var slash and >= 0 && snap.ById.TryGetValue(key[(slash + 1)..], out exact)))
-        {
-            value = exact.Price;
+        value = Find(_now, key);
+        if (value is not null)
             return true;
-        }
-        foreach (var row in snap.Rows)
-            if (row.Match.Any(r => r.IsMatch(key)))
-            {
-                value = row.Price;
-                return true;
-            }
-        value = null;
         if (_unknown.TryAdd(key, true))
-            Unknown?.Invoke(key);
+            RaiseUnknown(key);
         return false;
+    }
+
+    private void RaiseUnknown(string key)
+    {
+        try
+        {
+            Unknown?.Invoke(key);
+        }
+        catch (Exception)
+        {
+            // A subscriber that fails must not make a price lookup fail.
+        }
+    }
+
+    private static ModelPrice? Find(Snapshot snap, string key)
+    {
+        if (snap.ById.TryGetValue(key, out var exact) || (key.LastIndexOf('/') is var slash and >= 0 && snap.ById.TryGetValue(key[(slash + 1)..], out exact)))
+            return exact.Price;
+        return snap.Rows.FirstOrDefault(row => row.Match.Any(r => r.IsMatch(key)))?.Price;
     }
 
     public ModelPrice this[string key] => TryGetValue(key, out var v) ? v : throw new KeyNotFoundException(key);

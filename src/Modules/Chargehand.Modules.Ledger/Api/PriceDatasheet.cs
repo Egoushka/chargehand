@@ -29,15 +29,28 @@ public static partial class PriceDatasheet
             throw new InvalidDataException("price datasheet: the top level is not an object");
         var rows = new List<SourcedPrice>();
         foreach (var entry in doc.RootElement.EnumerateObject())
-            if (IsVendorId(entry.Name) && entry.Value.ValueKind == JsonValueKind.Object && Row(entry.Name, entry.Value, asOf) is { } row)
+            if (IsVendorId(entry.Name) && entry.Value.ValueKind == JsonValueKind.Object && SafeRow(entry.Name, entry.Value, asOf) is { } row)
                 rows.Add(row);
         return rows;
+    }
+
+    /// <summary>A row with a value no price can have (out of range, the wrong type) is not a price: it is skipped, never a failure of the whole read.</summary>
+    private static SourcedPrice? SafeRow(string id, JsonElement e, string asOf)
+    {
+        try
+        {
+            return Row(id, e, asOf);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>A bare model id: no <c>/</c>, no <c>:</c> or <c>@</c> (a cloud's version suffix), and no dotted vendor or region prefix before the first dash.</summary>
     internal static bool IsVendorId(string key)
     {
-        if (key.Length == 0 || key.AsSpan().IndexOfAny("/:@") >= 0)
+        if (key.Length == 0 || key.AsSpan().IndexOfAny("/:@") >= 0 || key.Any(char.IsControl))
             return false;
         var dash = key.IndexOf('-');
         var dot = key.IndexOf('.');
@@ -46,7 +59,7 @@ public static partial class PriceDatasheet
 
     private static SourcedPrice? Row(string id, JsonElement e, string asOf)
     {
-        if (e.TryGetProperty("mode", out var mode) && !TokenModes.Contains(mode.GetString()))
+        if (e.TryGetProperty("mode", out var mode) && (mode.ValueKind != JsonValueKind.String || !TokenModes.Contains(mode.GetString())))
             return null;
         if (Text(e, "source") is not { } source || PerToken(e, "input_cost_per_token") is not { } input || PerToken(e, "output_cost_per_token") is not { } output)
             return null;
@@ -61,7 +74,7 @@ public static partial class PriceDatasheet
     private static LongPromptPrice? LongPrompt(JsonElement e, decimal input, decimal output, decimal read, decimal write, decimal? write1h)
     {
         var sizes = e.EnumerateObject().Select(p => Tier().Match(p.Name)).Where(m => m.Success)
-            .Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+            .Select(m => long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n <= long.MaxValue / 1000 ? n : -1).Where(n => n > 0).ToList();
         if (sizes.Count == 0)
             return null;
         var k = sizes.Min();
@@ -72,7 +85,7 @@ public static partial class PriceDatasheet
     }
 
     private static decimal? PerToken(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.GetDecimal() is var d and >= 0 ? decimal.Round(d * PerMillion, 9) : null;
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d) && d >= 0 && d <= decimal.MaxValue / PerMillion ? decimal.Round(d * PerMillion, 9) : null;
 
     private static string? Text(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
