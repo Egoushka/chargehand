@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.43](https://github.com/Egoushka/chargehand/compare/v0.19.42...v0.19.43) (2026-12-13)
+
+
+### Features
+
+* **ledger:** one model price table served at GET /v1/prices (ADR 0110) ([#1214](https://github.com/Egoushka/chargehand/issues/1214)) ([631930a](https://github.com/Egoushka/chargehand/commit/631930afd48480e835029128222ebd0ee1276c14))
+
 ## [0.19.42](https://github.com/Egoushka/chargehand/compare/v0.19.41...v0.19.42) (2026-12-08)
 
 
