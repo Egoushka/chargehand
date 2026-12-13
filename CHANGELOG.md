@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.44](https://github.com/Egoushka/chargehand/compare/v0.19.43...v0.19.44) (2026-12-13)
+
+
+### Features
+
+* **landing:** the service merges onto its own main, checks once per tree and saves to the mirror (ADR 0102) ([#1219](https://github.com/Egoushka/chargehand/issues/1219)) ([9adad6a](https://github.com/Egoushka/chargehand/commit/9adad6a21cb3421969fed612a130944a8098e280))
+* **ledger:** refresh the price table from a live datasheet (ADR 0110) ([#1218](https://github.com/Egoushka/chargehand/issues/1218)) ([6dd7678](https://github.com/Egoushka/chargehand/commit/6dd76784ff133582bc06ffd693fdb81fe73113e7))
+* **ledger:** speech engines in the price table (ADR 0110) ([#1216](https://github.com/Egoushka/chargehand/issues/1216)) ([680cfa9](https://github.com/Egoushka/chargehand/commit/680cfa900c7d0ea525e0166626027911b8ad2468))
+
 ## [0.19.43](https://github.com/Egoushka/chargehand/compare/v0.19.42...v0.19.43) (2026-12-13)
 
 
