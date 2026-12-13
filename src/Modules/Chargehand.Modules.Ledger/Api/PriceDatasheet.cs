@@ -16,6 +16,9 @@ public static partial class PriceDatasheet
 {
     private const decimal PerMillion = 1_000_000m;
 
+    // A cost is later multiplied by a token count (at most long.MaxValue) and a handful of rates, so a rate above this could overflow a decimal.
+    private const decimal MostPerToken = decimal.MaxValue / (4m * long.MaxValue) / PerMillion;
+
     [GeneratedRegex(@"^input_cost_per_token_above_(\d+)k_tokens$")]
     private static partial Regex Tier();
 
@@ -85,7 +88,7 @@ public static partial class PriceDatasheet
     }
 
     private static decimal? PerToken(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d) && d >= 0 && d <= decimal.MaxValue / PerMillion ? decimal.Round(d * PerMillion, 9) : null;
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d) && d >= 0 && d <= MostPerToken ? decimal.Round(d * PerMillion, 9) : null;
 
     private static string? Text(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;

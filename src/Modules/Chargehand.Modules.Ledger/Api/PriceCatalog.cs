@@ -99,9 +99,15 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
         return changes;
     }
 
-    /// <summary>True for a row that would make a model free which has a price today: a zero is not a price, so the previous one stays.</summary>
-    public bool WouldZero(SourcedPrice row) =>
-        row.Price.Input == 0 && row.Price.Output == 0 && Find(_now, row.Id) is { } old && (old.Input > 0 || old.Output > 0);
+    /// <summary>True for a row a refresh must not take: one that makes a rate free which has a price today (a zero is not a price, so the previous one stays), or a model priced at nothing at all that has no price yet (free is stated by an operator, never assumed).</summary>
+    public bool WouldZero(SourcedPrice row)
+    {
+        var p = row.Price;
+        if (Find(_now, row.Id) is not { } old)
+            return p.Input == 0 && p.Output == 0;
+        return (p.Input == 0 && old.Input > 0) || (p.Output == 0 && old.Output > 0)
+            || (p.CacheRead == 0 && old.CacheRead > 0) || (p.CacheWrite == 0 && old.CacheWrite > 0);
+    }
 
     /// <summary>The seed row a model is priced by today: its own id, else the first row whose <c>match</c> finds it.</summary>
     private Row? SeedFor(string id) =>
