@@ -16,6 +16,13 @@ Journal, Forge, Oversight, Gateway, Runners, Sessions, Handover, Tasks, Batches 
 Economics, and the Acp, ClaudeCode and OpenCode runtimes (settings only for OpenCode). Console, Evaluation, Onboarding and
 Watch are empty projects; the four hosts are stubs.
 
+**Re-checked against `c3c732f` (2026-12-13).** No unticked box was already done. Module-to-module references now have a
+ratchet (`ModuleEdgeRatchetTests`, baseline `ModuleEdges.baseline.txt`): a port that removes an edge deletes its baseline
+line. Buildable now, none waiting on an old project: Signing, Workspace, Verification and `ServiceResolver` (all to
+Research), the OpenCode, Acp and ClaudeCode runtimes, Runner (server and CLI to Hosts.Runner, `RunnerSite` to Sessions) and
+Warming (below). Everything else waits on one of those or on the owner decisions at the end. The board goal
+`b-00500c0c` holds the slices.
+
 ## How the order is built
 
 - Layers are `Skeleton.Layers` in `tests/Chargehand.Architecture.Tests/Skeleton.cs`. A project references only lower
@@ -98,8 +105,12 @@ Research is the module the answer pipeline lands in; ADR 0060 names it, and it a
 - [ ] Worker node, results, plans: `src/Chargehand/Nodes/WorkerNode.cs`, `Results/*` (`ResultAssembler`, `ResultMerger`,
   `ReviewReuse`), `Plans/*` (`GraphRunner`, `SplitPlan`), `ChangeRun.cs`.
 - [ ] Orchestrator: `src/Chargehand/Orchestrator.cs` (844 lines; splits under the 400-line and CCN 15 budgets as it moves).
-- [ ] `Chargehand.Server/RunService.cs` (the run admission and lifecycle the server and MCP tools share). Proposal: the
-  service to Research, its routes to Hosts.Server.
+- [ ] `Chargehand.Server/RunService.cs` (the run admission and lifecycle the server and MCP tools share). The earlier
+  proposal (service to Research) does not fit the layers: it uses Batches, which is the same layer as Research. Proposal now:
+  the service to Hosts.Server, with `Caps`, `Approval` and `PublicFree` to Accounts.
+- [ ] Warming (not listed before): `src/Chargehand/Warming/*` (`DotnetProcess`, `NuGetPromoter`, `SandboxedStepRunner`,
+  about 320 lines). Warmer (layer 3) holds the ports; these implement them with the Research sandbox, so they go to
+  Research. Proposal.
 
 Batches, same layer, independent of the Research boxes:
 
@@ -155,7 +166,6 @@ Each needs the Research worker runtime port (section 3) unless it says otherwise
 
 ## Open questions for the owner
 
-1. Research at layer 9 as the home of the sandbox and `IWorkerRuntime`: both are used by the runtimes (layer 10) only,
-   so it fits the layers, but the sandbox is also generic enough for Kernel. Which one?
+1. Settled: the sandbox and `IWorkerRuntime` live in Research (the worker runtime port and the sandbox are done there).
 2. The MCP client (`McpConnectionPool` and its helpers): the separate MIT library now, or Memory's adapters first?
 3. `IncidentCli` and `ReleaseNotesCli` have no module in ADR 0060; the targets above are proposals.
