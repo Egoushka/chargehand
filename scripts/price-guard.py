@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fails when a second model price table appears (ADR 0110).
 
-A price row is a model name and at least two rate fields with numbers, close together in one file:
+A price row is a model name and at least two rate fields with numbers, in one block of lines (no blank line between):
     "sonnet": { "input": 3, "output": 15 }     usd_per_mtok = 3      {"match": /opus/, rates(5, 25, 0.5)}
 The one table is prices/models.json; docs, ADRs and this script are exempt. Pass a repo root (default: cwd).
 Other repos run this same file against themselves; it needs only python3 and git.
@@ -14,12 +14,22 @@ MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|
 RATE = re.compile(r"""["']?\b(input|output|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion)|input_?price|output_?price)\b["']?\s*[:=]\s*\$?\d""", re.I)
 RATES_CALL = re.compile(r"\brates?\(\s*\d")
 EXEMPT = re.compile(r"(^|/)(prices/models\.json|scripts/price-guard\.py|docs/|tests?/|fixtures?/|evals/|__tests__/|CHANGELOG|.*\.md$|.*\.lock$|.*\.snap$|.*\.(test|spec)\.[a-z]+$)")
-WINDOW = 4
 
 
 def tracked(root):
     out = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True).stdout
     return [p for p in out.decode().split("\0") if p and not EXEMPT.search(p)]
+
+
+def block(lines, i):
+    """The run of non-blank lines around line i: one table row or one table, wherever the file puts its blank lines."""
+    a = i
+    while a > 0 and lines[a - 1].strip():
+        a -= 1
+    b = i
+    while b + 1 < len(lines) and lines[b + 1].strip():
+        b += 1
+    return lines[a:b + 1]
 
 
 def scan(root):
@@ -32,7 +42,7 @@ def scan(root):
         for i, line in enumerate(lines):
             if not MODEL.search(line):
                 continue
-            window = "\n".join(lines[max(0, i - WINDOW): i + WINDOW + 1])
+            window = "\n".join(block(lines, i))
             keys = {m.group(1).lower() for m in RATE.finditer(window)}
             if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(line):
                 found.append(f"{path}:{i + 1}: {line.strip()[:100]}")
