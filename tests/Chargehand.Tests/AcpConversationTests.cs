@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Chargehand.Acp;
+using Chargehand.Runtimes.Acp.Core;
 using Chargehand.Modules.Conversations.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.Acp.Api;

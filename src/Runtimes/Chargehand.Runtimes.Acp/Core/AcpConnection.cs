@@ -4,7 +4,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.Acp.Api;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Core;
 
 /// <summary>One agent process and its one ACP session (ADR 0086, decision 8). The process starts inside the sandbox with a private home and
 /// the key in its environment, and is read-only three ways: permission requests are rejected (<see cref="AcpReadOnlyPolicy"/>), the agent's

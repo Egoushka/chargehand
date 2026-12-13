@@ -126,8 +126,9 @@ Each needs the Research worker runtime port (section 3) unless it says otherwise
   `OpenCodeServices`, `OpenCodeWorkerRuntime`).
 - [ ] Runtimes.ClaudeCode: `Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs` (895 lines; splits as it moves),
   `AccountRuntimes.cs`.
-- [ ] Runtimes.Acp: `Chargehand.Acp/*` (`AcpWorkerRuntime`, `AcpConnection`, `AcpNode`, `AcpTranscript`, `AcpGit`,
-  `AcpSandboxLauncher`), folded in as ADR 0086's amendment says; needs the sandbox too.
+- [x] Runtimes.Acp: `Chargehand.Acp/*` is folded into `Runtimes.Acp` as ADR 0086's amendment says (`AcpWorkerRuntime` and
+  `AcpSandboxLauncher` in `Api`; `AcpConnection`, `AcpNode`, `AcpTranscript`, `AcpGit` in `Core`), and the old project is
+  deleted. Its run-level tests stay in `Chargehand.Tests` until the test split moves them.
 - [ ] Intake: GitHub intake `Chargehand.Automation/GitHubIntake.cs` (904 lines; splits), `GitHubIntakeHost.cs`,
   `IntakeHost.cs`, `IntakeGoal.cs`, `IntakeState.cs`, `IntakeSources.cs`, `IntakeBreakers.cs`, `ReviewBacklog.cs`,
   `ScopeOverlap.cs`, `IssueClaim.cs`, `TriggeredStart.cs`, `PullReviews.cs`, `CheckoutSources.cs`, `ManagedClones.cs`,

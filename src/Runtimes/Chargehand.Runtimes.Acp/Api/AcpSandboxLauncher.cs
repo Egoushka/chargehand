@@ -1,7 +1,6 @@
 using Chargehand.Modules.Research.Api;
-using Chargehand.Runtimes.Acp.Api;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Api;
 
 /// <summary>Starts an agent as <see cref="AcpConnection"/> does for a research worker: inside the profile's sandbox, with a private home, the key in its environment, the checkout read-only
 /// and the agent's own read-only mode set.</summary>

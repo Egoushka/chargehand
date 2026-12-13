@@ -3,7 +3,7 @@ using AgentClientProtocol;
 using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Core;
 
 /// <summary>One turn's assistant message, built from the agent's updates: its text, and what its tools were given and returned (the evidence scope).
 /// ACP has no per-call ids, so a turn is one message.</summary>

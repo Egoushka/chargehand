@@ -1,7 +1,7 @@
 using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.Acp.Api;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Core;
 
 /// <summary>One node's state: its messages (oldest first, guarded by a lock on the node), its turn, and the agent connection once the first turn starts it.</summary>
 internal sealed class AcpNode(string id, NodeSpec spec, string? baseCommit)

@@ -5,7 +5,7 @@ order: 25
 section: "Guides"
 ---
 
-`runtime: "acp:codex"` (or `acp:gemini`) runs a research preset on an agent that speaks the [agent client protocol](https://agentclientprotocol.com) (ACP), through [`AgentClientProtocol.Net`](../../src/Shared/AgentClientProtocol.Net/README.md) and the adapter `Chargehand.Acp`. The worker is read-only, runs on an API key or a gateway's key, and its usage is what the agent reports ([ADR 0086](../adr/0086-one-core-doors-in-and-doors-out.md), decisions 8 to 10). It runs research presets: every shipped preset that does not write (`code` is the one that does). A preset that writes is refused `invalid_request` before anything is spent. Claude Code and OpenCode keep their own runtimes.
+`runtime: "acp:codex"` (or `acp:gemini`) runs a research preset on an agent that speaks the [agent client protocol](https://agentclientprotocol.com) (ACP), through [`AgentClientProtocol.Net`](../../src/Shared/AgentClientProtocol.Net/README.md) and the adapter in `Chargehand.Runtimes.Acp`. The worker is read-only, runs on an API key or a gateway's key, and its usage is what the agent reports ([ADR 0086](../adr/0086-one-core-doors-in-and-doors-out.md), decisions 8 to 10). It runs research presets: every shipped preset that does not write (`code` is the one that does). A preset that writes is refused `invalid_request` before anything is spent. Claude Code and OpenCode keep their own runtimes.
 
 ## Set up
 

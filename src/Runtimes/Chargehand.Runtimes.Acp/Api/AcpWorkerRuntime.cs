@@ -4,9 +4,9 @@ using AgentClientProtocol;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
-using Chargehand.Runtimes.Acp.Api;
+using Chargehand.Runtimes.Acp.Core;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Api;
 
 /// <summary>
 /// A research worker on any ACP agent (ADR 0086, decisions 8 to 10): Codex, Gemini CLI and the rest of <c>acp-agents.json</c>. One agent process per node,

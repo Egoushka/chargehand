@@ -1,6 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Chargehand.Acp/Chargehand.Acp.csproj" />
     <Project Path="src/Chargehand.Automation/Chargehand.Automation.csproj" />
     <Project Path="src/Chargehand.Cli/Chargehand.Cli.csproj" />
     <Project Path="src/Chargehand.ClaudeCode/Chargehand.ClaudeCode.csproj" />

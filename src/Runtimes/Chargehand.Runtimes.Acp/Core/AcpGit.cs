@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.Acp;
+namespace Chargehand.Runtimes.Acp.Core;
 
 /// <summary>The checkout's state, for the diff a node leaves. A research worker leaves none; a diff here means a guard failed.</summary>
 internal static class AcpGit
