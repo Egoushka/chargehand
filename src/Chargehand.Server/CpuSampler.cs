@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Chargehand.Kernel;
 using Microsoft.Extensions.Hosting;
 
 namespace Chargehand.Server;
 
 /// <summary>Says where the process's CPU goes: once a <see cref="Period"/> it writes one line with the CPU seconds of the busiest threads (by the kernel's thread name),
-/// the busiest other processes in the container (git and the like), and the garbage collector's counts and pause. Reads <c>/proc</c> only; nothing outside Linux is sampled.</summary>
+/// the busiest other processes in the container (git and the like), the garbage collector's counts and pause, and the work counters (<see cref="WorkCounters"/>) that grew. Reads <c>/proc</c> only; nothing outside Linux is sampled.</summary>
 internal sealed class CpuSampler(Action<string> write, TimeSpan? period = null) : BackgroundService
 {
     public static readonly TimeSpan Default = TimeSpan.FromSeconds(60);
@@ -47,6 +48,8 @@ internal sealed class CpuSampler(Action<string> write, TimeSpan? period = null) 
         sb.Append(CultureInfo.InvariantCulture, $" gc0={gc1.Gen0 - gc0.Gen0} gc1={gc1.Gen1 - gc0.Gen1} gc2={gc1.Gen2 - gc0.Gen2}");
         sb.Append(CultureInfo.InvariantCulture, $" gcpause={(gc1.Pause - gc0.Pause).TotalSeconds:0.00}s alloc={(gc1.Allocated - gc0.Allocated) / 1048576}MB heap={gc1.Heap / 1048576}MB");
         sb.Append(CultureInfo.InvariantCulture, $" tpitems={gc1.PoolItems - gc0.PoolItems} tpthreads={gc1.PoolThreads} lockcont={gc1.Contention - gc0.Contention}");
+        // Which sources did the work in the window (a route served, a log read, a record decoded): the largest first, so a window with 13 GB of allocation names its cause.
+        sb.Append(CultureInfo.InvariantCulture, $" work=[{string.Join(", ", WorkCounters.Growth(gc0.Work ?? [], gc1.Work ?? []).Take(12).Select(w => $"{w.Source}:{w.Count}"))}]");
         var thread = Delta(before.Threads, after.Threads, ticksPerSecond, seconds);
         sb.Append(CultureInfo.InvariantCulture, $" threads_cores={thread.Sum(t => t.Cores):0.00} top_threads=[{string.Join(", ", thread.Take(8).Select(t => $"{t.Name}#{t.Id}:{t.Cores:0.000}"))}]");
         var proc = Delta(before.Processes, after.Processes, ticksPerSecond, seconds);
@@ -70,10 +73,10 @@ internal sealed class CpuSampler(Action<string> write, TimeSpan? period = null) 
 
     internal sealed record Marks(Dictionary<int, (string Name, long Ticks)> Threads, Dictionary<int, (string Name, long Ticks)> Processes);
 
-    internal readonly record struct GcMark(int Gen0, int Gen1, int Gen2, TimeSpan Pause, long Allocated, long Heap, long PoolItems, int PoolThreads, long Contention)
+    internal readonly record struct GcMark(int Gen0, int Gen1, int Gen2, TimeSpan Pause, long Allocated, long Heap, long PoolItems, int PoolThreads, long Contention, Dictionary<string, long>? Work = null)
     {
         public static GcMark Now() => new(GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes(),
-            GC.GetTotalMemory(false), ThreadPool.CompletedWorkItemCount, ThreadPool.ThreadCount, Monitor.LockContentionCount);
+            GC.GetTotalMemory(false), ThreadPool.CompletedWorkItemCount, ThreadPool.ThreadCount, Monitor.LockContentionCount, WorkCounters.Snapshot());
     }
 
     internal static Marks Snapshot(int self)
