@@ -6,7 +6,7 @@
     {
       "id": "claude-fable-5-2",
       "match": [
-        "(fable|mythos)-5-2",
+        "(fable|mythos)-5[-.]2",
         "(^|/)(fable|mythos)(\\[1m\\])?$"
       ],
       "input": 8,
@@ -20,7 +20,7 @@
     {
       "id": "claude-fable-5-1",
       "match": [
-        "(fable|mythos)-5-1"
+        "(fable|mythos)-5[-.]1"
       ],
       "input": 10,
       "output": 50,
@@ -33,7 +33,7 @@
     {
       "id": "claude-fable-5",
       "match": [
-        "(fable|mythos)-5(?!-\\d)"
+        "(fable|mythos)-5(?![-.]\\d)"
       ],
       "input": 10,
       "output": 50,
@@ -46,7 +46,7 @@
     {
       "id": "claude-opus-5-5",
       "match": [
-        "opus-5-5",
+        "opus-5[-.]5",
         "(^|/)opus(\\[1m\\])?$"
       ],
       "input": 4,
@@ -60,7 +60,7 @@
     {
       "id": "claude-opus-5",
       "match": [
-        "opus-5"
+        "opus-5(?![-.]\\d)"
       ],
       "input": 5,
       "output": 25,
@@ -73,7 +73,7 @@
     {
       "id": "claude-opus-4-5-to-4-8",
       "match": [
-        "opus-4-[5-8]"
+        "opus-4[-.][5-8](?!\\d)"
       ],
       "input": 5,
       "output": 25,
@@ -86,7 +86,8 @@
     {
       "id": "claude-opus-4-1-and-4",
       "match": [
-        "opus-4"
+        "opus-4[-.]1(?!\\d)",
+        "opus-4(?![-.]\\d{1,2}(?!\\d))"
       ],
       "input": 15,
       "output": 75,
@@ -99,7 +100,7 @@
     {
       "id": "claude-sonnet-5-5",
       "match": [
-        "sonnet-5-5",
+        "sonnet-5[-.]5",
         "(^|/)sonnet(\\[1m\\])?$"
       ],
       "input": 2,
@@ -113,7 +114,7 @@
     {
       "id": "claude-sonnet-5",
       "match": [
-        "sonnet-5"
+        "sonnet-5(?![-.]\\d)"
       ],
       "input": 2,
       "output": 10,
@@ -139,7 +140,7 @@
     {
       "id": "claude-haiku-5-5",
       "match": [
-        "haiku-5-5",
+        "haiku-5[-.]5",
         "(^|/)haiku(\\[1m\\])?$"
       ],
       "input": 0.1,

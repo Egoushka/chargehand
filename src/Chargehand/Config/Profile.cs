@@ -120,6 +120,8 @@ public sealed record Profile(
             OpenCodeSettingsJsonContext.Default, ClaudeCodeSettingsJsonContext.Default, AcpSettingsJsonContext.Default, PeerCloneSettingsJsonContext.Default, EconomicsSettingsJsonContext.Default, KernelSettingsJsonContext.Default, GatewaySettingsJsonContext.Default, ResearchSettingsJsonContext.Default, ConsoleSettingsJsonContext.Default, ProfileJsonContext.Default),
     };
 
+    private static int _warnedPrices;
+
     /// <summary>Owner-visible defaults (this record's own default values) when the file does not exist.</summary>
     public static Profile Load(string path)
     {
@@ -128,7 +130,7 @@ public sealed record Profile(
         var profile = JsonSerializer.Deserialize(File.ReadAllText(path), (JsonTypeInfo<Profile>)LoadJson.GetTypeInfo(typeof(Profile)))
             ?? throw new InvalidDataException($"{path}: empty profile");
         // ADR 0110: prices come from prices/models.json only. A profile that still carries its own table is told so, once, and the table is ignored.
-        if (profile.Prices is { Count: > 0 })
+        if (profile.Prices is { Count: > 0 } && Interlocked.Exchange(ref _warnedPrices, 1) == 0)
             Console.Error.WriteLine($"{path}: 'prices' is ignored; model prices come from the shared catalog (prices/models.json, ADR 0110). Delete this key.");
         profile = profile with { Prices = null };
         var servers = profile.McpServers ?? new Dictionary<string, McpServerSettings>();

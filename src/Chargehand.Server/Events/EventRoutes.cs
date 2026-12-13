@@ -17,7 +17,7 @@ internal static class EventRoutes
 
     /// <summary>Whether <paramref name="path"/> is one of these routes, the only ones a producer's token opens.</summary>
     public static bool Serves(string path) =>
-        path is "/v1/events" or "/v1/threads" || path.StartsWith("/v1/events/", StringComparison.Ordinal) || path.StartsWith("/v1/threads/", StringComparison.Ordinal);
+        path is "/v1/events" or "/v1/threads" or "/v1/prices" || path.StartsWith("/v1/events/", StringComparison.Ordinal) || path.StartsWith("/v1/threads/", StringComparison.Ordinal);
 
     public static void Map(WebApplication app)
     {

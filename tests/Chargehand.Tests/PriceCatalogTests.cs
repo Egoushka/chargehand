@@ -41,6 +41,33 @@ public class PriceCatalogTests
     }
 
     [Fact]
+    public void A_total_over_many_requests_is_priced_at_base_rates_and_one_long_request_at_the_tier()
+    {
+        var table = new PriceTable(PriceCatalog.Shipped);
+        var total = new TokenCounts(500, 200, 0, 300_000, 0); // 30 requests of 10k each: no request is over the tier
+        Assert.Equal((500 * 0.1m + 200 * 0.5m + 300_000 * 0.01m) / 1_000_000m, table.PriceUsd("claude-haiku-5-5", total));
+        Assert.Equal((500 * 0.5m + 200 * 2.5m + 300_000 * 0.05m) / 1_000_000m, table.PriceRequestUsd("claude-haiku-5-5", total));
+    }
+
+    [Theory]
+    [InlineData("anthropic/claude-opus-4.5", 5)]
+    [InlineData("claude-opus-4-1-20250805", 15)]
+    [InlineData("claude-opus-4-20250514", 15)]
+    [InlineData("anthropic/claude-sonnet-5.5", 2)]
+    [InlineData("claude-haiku-5.5", 0.1)]
+    public void A_dotted_id_finds_the_same_row_as_the_hyphenated_one(string model, decimal input)
+    {
+        Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
+        Assert.Equal(input, p!.Input);
+    }
+
+    [Fact]
+    public void An_opus_4_minor_the_table_does_not_list_is_unknown_not_the_4_1_price()
+    {
+        Assert.False(PriceCatalog.Shipped.TryGetValue("claude-opus-4-10", out _));
+    }
+
+    [Fact]
     public void A_model_with_no_row_is_unknown_not_free()
     {
         Assert.Null(Usd("provider/some-open-model", new TokenCounts(1000, 1000, 0, 0, 0)));
@@ -53,6 +80,6 @@ public class PriceCatalogTests
     [InlineData("claude-haiku-5-5", 150_000, 10_000, 0, 20_000, 10_000, "0.10725")]
     public void Parity_vectors_cost_the_same_number_in_every_consumer(string model, long input, long output, long reasoning, long read, long write, string usd)
     {
-        Assert.Equal(decimal.Parse(usd, System.Globalization.CultureInfo.InvariantCulture), Usd(model, new TokenCounts(input, output, reasoning, read, write)));
+        Assert.Equal(decimal.Parse(usd, System.Globalization.CultureInfo.InvariantCulture), new PriceTable(PriceCatalog.Shipped).PriceRequestUsd(model, new TokenCounts(input, output, reasoning, read, write)));
     }
 }

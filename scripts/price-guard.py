@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|gpt-oss|gemini|grok|llama|mistral|deepseek|qwen|kimi)", re.I)
-RATE = re.compile(r"""["']?\b(input|output|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion)|input_?price|output_?price)\b["']?\s*[:=]\s*\$?\d""", re.I)
+RATE = re.compile(r"""["']?\b((?:input|output|prompt|completion)(?:_?(?:cost|price|per)\w*)?|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion))\b["']?\s*[:=]\s*["']?\$?\d""", re.I)
 RATES_CALL = re.compile(r"\brates?\(\s*\d")
+NUM = r"\d+(?:\.\d+)?(?:e-?\d+)?m?"
+POSITIONAL = re.compile(r"\(\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM)
 EXEMPT = re.compile(r"(^|/)(prices/models\.json|scripts/price-guard\.py|docs/|tests?/|fixtures?/|evals/|__tests__/|CHANGELOG|.*\.md$|.*\.lock$|.*\.snap$|.*\.(test|spec)\.[a-z]+$)")
 
 
@@ -44,7 +46,7 @@ def scan(root):
                 continue
             window = "\n".join(block(lines, i))
             keys = {m.group(1).lower() for m in RATE.finditer(window)}
-            if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(line):
+            if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(line) or POSITIONAL.search(window):
                 found.append(f"{path}:{i + 1}: {line.strip()[:100]}")
                 break
     return found

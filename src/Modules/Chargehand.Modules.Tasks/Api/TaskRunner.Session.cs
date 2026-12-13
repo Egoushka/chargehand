@@ -230,8 +230,8 @@ public sealed partial class TaskRunner
         PhasesOf(task.Id).Restore += Since(restoring);
         // The bare arm (ADR 0080) keeps the limits and the caps, which bound its cost as they bound the other arm's, and drops everything that steers or checks the session.
         await volumes.WriteTaskAsync(runId, Bare
-            ? new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices, CheckRetries: 0, Bare: true)
-            : new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices,
+            ? new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices is PriceCatalog ? null : settings.Prices, CheckRetries: 0, Bare: true)
+            : new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices is PriceCatalog ? null : settings.Prices,
                 Governor: settings.Governor?.ToSession(task.Size, task.BudgetUsd, spentUsd, budget, subscription: !settings.Priced), Environment: settings.Shared?.ForSession(tools), Acceptance: task.Acceptance,
                 CheckRetries: preset.CheckRetries, ReminderMinutes: preset.GoalReminderMinutes > 0 ? preset.GoalReminderMinutes : null, ReminderTurns: preset.GoalReminderTurns,
                 Check: PrePushCheck), ct);
