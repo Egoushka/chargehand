@@ -27,6 +27,18 @@ public static class PriceRefreshSchedule
         return delay < Limit ? delay : Limit;
     }
 
+    /// <summary>
+    /// How long a fetch may run before it counts as failed: twice the delay just waited (that delay is never shorter than the last fetch took, and each failure
+    /// doubles it, so a slow source is given more time every try). The first fetch has nothing to be measured by: only the platform limit bounds it.
+    /// </summary>
+    public static TimeSpan Timeout(PriceRefreshState? state)
+    {
+        if (state is null)
+            return Limit;
+        var delay = Delay(state);
+        return delay > Limit / 2 ? Limit : delay * 2;
+    }
+
     /// <summary>The state after a fetch that was read and applied; <paramref name="changed"/> says whether it changed any price.</summary>
     public static PriceRefreshState Next(PriceRefreshState? previous, bool changed, DateTimeOffset now, TimeSpan fetchTook)
     {

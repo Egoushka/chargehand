@@ -79,7 +79,7 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
         using var doc = JsonDocument.Parse(json);
         Schema(doc.RootElement);
         refreshedAt = Text(doc.RootElement, "refreshed_at") is { } at ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
-        return doc.RootElement.GetProperty("models").EnumerateArray().Select(ReadRow).Select(r => new SourcedPrice(r.Id, r.Price, r.SourceUrl, r.AsOf)).ToList();
+        return doc.RootElement.GetProperty("models").EnumerateArray().Select(ReadRow).Select(r => new SourcedPrice(r.Id, r.Price, r.SourceUrl, r.AsOf)).Where(r => PriceDatasheet.Plausible(r.Price)).ToList();
     }
 
     /// <summary>
@@ -99,15 +99,28 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
         return changes;
     }
 
-    /// <summary>True for a row a refresh must not take: one that makes a rate free which has a price today (a zero is not a price, so the previous one stays), or a model priced at nothing at all that has no price yet (free is stated by an operator, never assumed).</summary>
+    /// <summary>
+    /// True for a row a refresh (or a restore) must not take: one that makes a rate free which has a price today (a zero is not a price, so the previous one
+    /// stays), a long-prompt rate that is free beside a priced base rate, or a new model with a free input or output (free is stated by an operator, never assumed).
+    /// </summary>
     public bool WouldZero(SourcedPrice row)
     {
         var p = row.Price;
+        if (TierFree(p))
+            return true;
         if (Find(_now, row.Id) is not { } old)
-            return p.Input == 0 && p.Output == 0;
-        return (p.Input == 0 && old.Input > 0) || (p.Output == 0 && old.Output > 0)
-            || (p.CacheRead == 0 && old.CacheRead > 0) || (p.CacheWrite == 0 && old.CacheWrite > 0);
+            return p.Input == 0 || p.Output == 0;
+        return Falls(p.Input, old.Input) || Falls(p.Output, old.Output) || Falls(p.CacheRead, old.CacheRead) || Falls(p.CacheWrite, old.CacheWrite)
+            || Falls(p.CacheWrite1h, old.CacheWrite1h)
+            || (p.LongPrompt is { } t && old.LongPrompt is { } o && (Falls(t.Input, o.Input) || Falls(t.Output, o.Output) || Falls(t.CacheRead, o.CacheRead)
+                || Falls(t.CacheWrite, o.CacheWrite) || Falls(t.CacheWrite1h, o.CacheWrite1h)));
     }
+
+    private static bool Falls(decimal? now, decimal? was) => now is 0 && was > 0;
+
+    private static bool TierFree(ModelPrice p) =>
+        p.LongPrompt is { } t && ((t.Input == 0 && p.Input > 0) || (t.Output == 0 && p.Output > 0) || (t.CacheRead == 0 && p.CacheRead > 0)
+            || (t.CacheWrite == 0 && p.CacheWrite > 0) || (t.CacheWrite1h is 0 && p.CacheWrite1h > 0));
 
     /// <summary>The seed row a model is priced by today: its own id, else the first row whose <c>match</c> finds it.</summary>
     private Row? SeedFor(string id) =>

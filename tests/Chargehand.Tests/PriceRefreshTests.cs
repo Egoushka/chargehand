@@ -184,6 +184,88 @@ public class PriceRefreshTests
         Assert.Equal(Now, restoredDue);
     }
 
+    [Theory]
+    [InlineData("""{"wait": "0:00:10", "next_due": "2026-12-14T09:00:10+00:00", "body_bytes": 0}""")]
+    [InlineData("""{"wait": "0:00:10", "next_due": "2026-12-14T09:00:10+00:00", "body_bytes": -5}""")]
+    [InlineData("""{"wait": "0:00:10", "next_due": "2026-12-14T09:00:10+00:00", "failures": -1}""")]
+    public void A_saved_schedule_with_a_size_or_count_no_fetch_could_have_made_is_not_trusted(string saved)
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        File.WriteAllText(Path.Combine(dir, "prices-refresh.json"), saved);
+        using var http = new HttpClient(new Stub(() => Sheet));
+        var (state, _) = new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now)).Restore();
+        Assert.Null(state);
+    }
+
+    [Fact]
+    public async Task A_huge_run_of_failures_in_a_saved_schedule_does_not_spin_the_body_cap()
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        File.WriteAllText(Path.Combine(dir, "prices-refresh.json"), """{"wait": "0:00:10", "next_due": "2026-12-14T09:00:10+00:00", "body_bytes": 9, "failures": 2147483647}""");
+        using var http = new HttpClient(new Stub(() => Sheet));
+        var refresher = new PriceRefresher(Fresh(), new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now));
+        var (state, _) = refresher.Restore();
+        var done = refresher.RefreshOnceAsync(state, CancellationToken.None);
+        Assert.Same(done, await Task.WhenAny(done, Task.Delay(TimeSpan.FromSeconds(20))));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1e-06")]
+    [InlineData("1e20")]
+    public void A_saved_row_with_a_rate_no_price_can_have_is_not_restored(string input)
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        var seed = Fresh();
+        seed.Refresh(PriceDatasheet.Parse(Sheet, "2026-12-14"), Now);
+        File.WriteAllText(Path.Combine(dir, "prices.json"), seed.RefreshedJson().Replace("\"input\": 2", $"\"input\": {(input == "0" ? "0" : input == "1e20" ? "100000000000000000000" : "-0.000001")}"));
+        using var http = new HttpClient(new Stub(() => Sheet));
+        var restarted = Fresh();
+        var before = restarted["claude-opus-4-6"].Input;
+        new PriceRefresher(restarted, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now)).Restore();
+        Assert.Equal(before, restarted["claude-opus-4-6"].Input);
+        var price = restarted.TryGetValue("claude-test-9", out var p) ? p.Input : (decimal?)null;
+        Assert.True(price is null or > 0 and < 1_000_000m, $"restored input {price}");
+    }
+
+    [Fact]
+    public void A_key_that_is_not_valid_text_skips_its_row_and_never_the_read()
+    {
+        const string sheet = "{\"bad\\ud800id\": {\"mode\": \"chat\", \"source\": \"https://v.example/\", \"input_cost_per_token\": 1e-06, \"output_cost_per_token\": 1e-06}, \"fine\": {\"mode\": \"chat\", \"source\": \"https://v.example/\", \"input_cost_per_token\": 1e-06, \"output_cost_per_token\": 1e-06}}";
+        Assert.Equal(["fine"], PriceDatasheet.Parse(sheet, "2026-12-14").Select(r => r.Id));
+    }
+
+    [Theory]
+    [InlineData("\"input_cost_per_token_above_100k_tokens\": 0")]
+    [InlineData("\"cache_creation_input_token_cost_above_1hr\": 0")]
+    [InlineData("\"output_cost_per_token_above_100k_tokens\": 0")]
+    public async Task A_free_long_prompt_or_hour_rate_beside_a_priced_base_is_held_back(string zeroed)
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        var catalog = Fresh();
+        var lines = new List<string>();
+        var answer = Sheet;
+        using var http = new HttpClient(new Stub(() => answer));
+        var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new MovingClock(Now));
+        var (state, _) = await refresher.RefreshOnceAsync(null, CancellationToken.None);
+        var key = zeroed[..zeroed.IndexOf(':')];
+        var priced = key.Contains("above_1hr") ? "\"cache_creation_input_token_cost_above_1hr\": 4e-06" : key.Contains("output") ? "\"output_cost_per_token_above_100k_tokens\": 2e-05" : "\"input_cost_per_token_above_100k_tokens\": 4e-06";
+        answer = Sheet.Replace(priced, zeroed);
+        await refresher.RefreshOnceAsync(state, CancellationToken.None);
+        Assert.Contains(lines, l => l.Contains("price-held: claude-test-9"));
+        Assert.Equal(2m, catalog["claude-test-9"].Input);
+    }
+
+    [Fact]
+    public async Task A_new_model_with_a_free_output_is_held_back_not_assumed_free()
+    {
+        var dir = Directory.CreateTempSubdirectory("prices").FullName;
+        var catalog = Fresh();
+        using var http = new HttpClient(new Stub(() => """{"half-free": {"mode": "chat", "source": "https://v.example/", "input_cost_per_token": 1e-06, "output_cost_per_token": 0}}"""));
+        await new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, _ => { }, new MovingClock(Now)).RefreshOnceAsync(null, CancellationToken.None);
+        Assert.False(catalog.ContainsKey("half-free"));
+    }
+
     [Fact]
     public async Task The_service_fetches_at_start_then_waits_for_its_due_time_until_stopped()
     {
@@ -191,7 +273,7 @@ public class PriceRefreshTests
         var catalog = Fresh();
         var lines = new List<string>();
         using var http = new HttpClient(new Stub(() => Sheet));
-        using var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new MovingClock(Now) { Quiet = true });
+        using var refresher = new PriceRefresher(catalog, new PriceRefreshSettings("https://datasheet.example/x", dir), http, lines.Add, new MovingClock(Now));
         await refresher.StartAsync(CancellationToken.None);
         for (var i = 0; i < 2000 && !File.Exists(Path.Combine(dir, "prices-refresh.json")); i++)
             await Task.Delay(5);
@@ -394,6 +476,16 @@ public class PriceRefreshTests
     }
 
     [Fact]
+    public void A_fetch_is_given_twice_the_delay_just_waited_and_the_first_only_the_platform_limit()
+    {
+        Assert.Equal(PriceRefreshSchedule.Limit, PriceRefreshSchedule.Timeout(null));
+        var s = new PriceRefreshState(TimeSpan.FromSeconds(5), null, null);
+        Assert.Equal(TimeSpan.FromSeconds(10), PriceRefreshSchedule.Timeout(s));
+        Assert.Equal(TimeSpan.FromSeconds(20), PriceRefreshSchedule.Timeout(s with { Failures = 1 }));
+        Assert.Equal(PriceRefreshSchedule.Limit, PriceRefreshSchedule.Timeout(s with { Wait = PriceRefreshSchedule.Limit }));
+    }
+
+    [Fact]
     public void A_failure_keeps_the_rhythm_and_doubles_the_delay_and_a_success_ends_the_run_of_failures()
     {
         var took = TimeSpan.FromSeconds(2);
@@ -436,8 +528,8 @@ public class PriceRefreshTests
     {
         public DateTimeOffset Now { get; set; } = now;
 
-        /// <summary>When set, no timer ever fires: a wait ends only when its token is cancelled.</summary>
-        public bool Quiet { get; init; }
+        /// <summary>By default no timer ever fires (a wait or a fetch timeout ends only when its token is cancelled), so a test never races a real timer.</summary>
+        public bool Quiet { get; init; } = true;
 
         public override DateTimeOffset GetUtcNow() => Now;
 

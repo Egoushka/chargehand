@@ -72,9 +72,8 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
         {
             if (state is null)
                 log($"price-refresh: first fetch from {new Uri(settings.Url).Host}");
-            // A fetch may take as long as the delay the schedule has just waited, and each failure doubles it, so a slow source is given more time every try.
-            // The first fetch has nothing to be measured by.
-            using var timeout = state is null ? new CancellationTokenSource() : new CancellationTokenSource(PriceRefreshSchedule.Delay(state), _clock);
+            // How long a fetch may take is derived from the delay just waited (PriceRefreshSchedule.Timeout); the first fetch is bounded only by the platform limit.
+            using var timeout = new CancellationTokenSource(PriceRefreshSchedule.Timeout(state), _clock);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
             string body;
             (body, bytes) = await FetchAsync(state, limit.Token).ConfigureAwait(false);
@@ -132,8 +131,8 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
         if (state?.BodyBytes is not { } last)
             return ceiling;
         var cap = last;
-        for (var i = 0; i <= state.Failures && cap < long.MaxValue / 2; i++)
-            cap *= 2;
+        for (var i = 0; i <= state.Failures && cap < ceiling; i++)
+            cap = cap > long.MaxValue / 2 ? long.MaxValue : cap * 2;
         return Math.Min(cap, ceiling);
     }
 
@@ -153,7 +152,9 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
         {
             if (File.Exists(RowsFile))
             {
-                var rows = PriceCatalog.ReadSourced(File.ReadAllText(RowsFile), out var at);
+                var read = PriceCatalog.ReadSourced(File.ReadAllText(RowsFile), out var at);
+                // A saved row meets the same tests as a fetched one: a file that was damaged or edited cannot make a model free.
+                var rows = read.Where(r => !catalog.WouldZero(r)).ToList();
                 catalog.Refresh(rows, at ?? now);
                 log($"price-refresh: restored {rows.Count} prices from {at:u}");
             }
@@ -166,7 +167,8 @@ public sealed class PriceRefresher(PriceCatalog catalog, PriceRefreshSettings se
         try
         {
             if (File.Exists(StateFile) && ReadState(File.ReadAllText(StateFile)) is var (state, due)
-                && state.Wait > TimeSpan.Zero && state.Wait <= PriceRefreshSchedule.Limit && due - now <= PriceRefreshSchedule.Limit)
+                && state.Wait > TimeSpan.Zero && state.Wait <= PriceRefreshSchedule.Limit && due - now <= PriceRefreshSchedule.Limit
+                && state.Failures >= 0 && state.BodyBytes is null or > 0)
                 return (state, due);
         }
         catch (Exception e)

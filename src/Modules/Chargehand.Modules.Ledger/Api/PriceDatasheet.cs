@@ -32,9 +32,30 @@ public static partial class PriceDatasheet
             throw new InvalidDataException("price datasheet: the top level is not an object");
         var rows = new List<SourcedPrice>();
         foreach (var entry in doc.RootElement.EnumerateObject())
-            if (IsVendorId(entry.Name) && entry.Value.ValueKind == JsonValueKind.Object && SafeRow(entry.Name, entry.Value, asOf) is { } row)
+            if (NameOf(entry) is { } name && IsVendorId(name) && entry.Value.ValueKind == JsonValueKind.Object && SafeRow(name, entry.Value, asOf) is { } row)
                 rows.Add(row);
         return rows;
+    }
+
+    /// <summary>A key that is not valid text (a lone surrogate) names no model: its row is skipped, not the whole read.</summary>
+    private static string? NameOf(JsonProperty entry)
+    {
+        try
+        {
+            return entry.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>True when every rate is a price a token can have: not negative, and small enough that a cost cannot overflow (used for rows read back from disk too).</summary>
+    public static bool Plausible(ModelPrice p)
+    {
+        static bool Ok(decimal? d) => d is null || (d >= 0 && d <= MostPerToken * PerMillion);
+        return Ok(p.Input) && Ok(p.Output) && Ok(p.CacheRead) && Ok(p.CacheWrite) && Ok(p.CacheWrite1h)
+            && (p.LongPrompt is not { } t || (t.OverTokens > 0 && Ok(t.Input) && Ok(t.Output) && Ok(t.CacheRead) && Ok(t.CacheWrite) && Ok(t.CacheWrite1h)));
     }
 
     /// <summary>A row with a value no price can have (out of range, the wrong type) is not a price: it is skipped, never a failure of the whole read.</summary>
