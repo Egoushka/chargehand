@@ -746,6 +746,21 @@ Chargehand.Automation.PhoneAnswers? PhoneAnswers() => profile.Automation?.Notify
     : null;
 
 // The console's account view says whether a credential's secret item resolves, never its value.
+// ADR 0110 (amendment): CHARGEHAND_PRICE_DATASHEET names another datasheet; "off" keeps only the prices shipped in the build.
+PriceRefreshSettings? PriceRefreshFor(string runLogPath)
+{
+    var named = Environment.GetEnvironmentVariable("CHARGEHAND_PRICE_DATASHEET");
+    if (string.Equals(named?.Trim(), "off", StringComparison.OrdinalIgnoreCase))
+        return null;
+    var url = string.IsNullOrWhiteSpace(named) ? PriceRefresher.DefaultDatasheet : named.Trim();
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+    {
+        Console.Error.WriteLine("chargehand serve: CHARGEHAND_PRICE_DATASHEET is not an http(s) URL; only the prices shipped in this build apply");
+        return null;
+    }
+    return new PriceRefreshSettings(url, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "prices"));
+}
+
 bool SecretResolves(string item)
 {
     try
@@ -893,6 +908,7 @@ async Task<int> Serve()
         InboxDismissalsPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "inbox", "dismissed.json"), DailyWarningPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "daily-warning.json"), RunApprovalPath: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "limits", "run-approval.json"), Access: http.CloudflareAccess, ProxySignIn: http.ProxySignIn, Probes: HealthProbes(),
         Conversations: http.Conversations, ConversationsDirectory: Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "conversations"),
         ConversationRuntime: ConversationRuntime(http.Conversations, orchestrator), Events: events, Warmer: CacheWarmerFor(events), Signals: SignalWatcherFor(http.Events, events, orchestrator),
+        PriceRefresh: PriceRefreshFor(runLogPath),
         Pool: http.Pool is { } pool ? pool with { Database = pool.Database ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "pool.db") } : null),
         orchestrator, runLog, drivenRun, GitHubIntake(drivenRun, runtime), Schedules(drivenRun), PhoneAnswers(), sweepParts, BoardIntake());
     await app.StartAsync(ct);

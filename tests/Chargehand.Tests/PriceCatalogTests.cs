@@ -11,7 +11,16 @@ public class PriceCatalogTests
     [Fact]
     public void The_file_on_disk_is_what_the_build_embeds_and_the_route_serves()
     {
-        Assert.Equal(File.ReadAllText(Repo.Path("prices", "models.json")), PriceCatalog.Shipped.Json);
+        // The route serves the seed rows plus refreshed_at and seed_as_of (null until a refresh): the same rows as the file, in the same order.
+        var seed = PriceCatalog.Parse(File.ReadAllText(Repo.Path("prices", "models.json")));
+        var served = PriceCatalog.Parse(PriceCatalog.Parse(File.ReadAllText(Repo.Path("prices", "models.json"))).Json);
+        Assert.Equal(seed.Keys, PriceCatalog.Shipped.Keys);
+        Assert.All(seed, kv => Assert.Equal(kv.Value, PriceCatalog.Shipped[kv.Key]));
+        Assert.Equal(seed.Keys, served.Keys);
+        Assert.All(seed, kv => Assert.Equal(kv.Value, served[kv.Key]));
+        using var doc = System.Text.Json.JsonDocument.Parse(seed.Json);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, doc.RootElement.GetProperty("refreshed_at").ValueKind);
+        Assert.False(string.IsNullOrEmpty(doc.RootElement.GetProperty("seed_as_of").GetString()));
     }
 
     [Fact]

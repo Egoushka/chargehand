@@ -58,6 +58,7 @@ namespace Chargehand.Server;
 /// <param name="Signals">Checks each thread that closes against the owner's signals (P06); null: none is.</param>
 /// <param name="Warmer">Restores each checkout the event log announces (ADR 0090); null: none is warmed.</param>
 /// <param name="Pool">The profile's <c>http.pool</c> with its database path (ADR 0099); null: the pool is off and the <c>enqueue</c> tool refuses.</param>
+/// <param name="PriceRefresh">Where the live price datasheet is read and its last good copy kept (ADR 0110); null: only the shipped seed prices apply.</param>
 public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirectory, string Listen = "127.0.0.1",
     IReadOnlyList<string>? AllowedHosts = null, int? MaxConcurrentRuns = null, int? MaxSessionCalls = null, string? StateDirectory = null,
     IReadOnlyList<AccountSettings>? Accounts = null, string? AccountKeysFile = null, TimeProvider? Clock = null, bool Ui = false,
@@ -65,7 +66,8 @@ public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirec
     CloudflareAccessSettings? Access = null, Func<CancellationToken, Task<string>>? AccessCerts = null,
     ProxySignInSettings? ProxySignIn = null, Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? ProxyResolver = null,
     IReadOnlyList<DependencyProbe>? Probes = null, ConversationSettings? Conversations = null, string? ConversationsDirectory = null, IConversationRuntime? ConversationRuntime = null,
-    EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null, SignalWatcher? Signals = null);
+    EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null, SignalWatcher? Signals = null,
+    PriceRefreshSettings? PriceRefresh = null);
 
 /// <summary>
 /// The v1 HTTP interface and MCP server (ADR 0014, ADR 0018), on 127.0.0.1 unless the profile opens it (ADR 0024): POST /v1/runs, GET /v1/runs/{id},
@@ -122,6 +124,8 @@ public static partial class ChargehandServer
 
         // Before the listener opens: interrupted batches are taken up and leftovers swept, so no new batch can be mistaken for one.
         builder.Services.AddHostedService(_ => new CpuSampler(line => Console.Error.WriteLine($"chargehand serve: {line}")));
+        if (settings.PriceRefresh is { } priceRefresh)
+            builder.Services.AddHostedService(_ => new PriceRefresher(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped, priceRefresh, PriceRefresher.Http, line => Console.Error.WriteLine($"chargehand serve: {line}")));
         builder.Services.AddHostedService(sp => new BatchResumer(sp.GetRequiredService<RunService>(), log));
         builder.Services.AddHostedService(sp => new CredentialProbe(sp.GetRequiredService<RunService>(),
             (actor, ct) => orchestrator.ProbeAsync(CredentialProbe.Timeout, ct, actor), settings.Clock));
