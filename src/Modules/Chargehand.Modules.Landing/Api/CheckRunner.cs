@@ -39,7 +39,16 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             p.StandardInput.Close();
             var stdout = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
             var stderr = p.StandardError.ReadToEndAsync(CancellationToken.None);
-            await p.WaitForExitAsync(ct);
+            try
+            {
+                await p.WaitForExitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // The service is stopping: take the whole check down with it rather than leave the tests running unowned on the box.
+                try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw;
+            }
             var text = await stdout + "\n" + await stderr;
             return Judge(p.ExitCode, text, clock.Elapsed);
         }

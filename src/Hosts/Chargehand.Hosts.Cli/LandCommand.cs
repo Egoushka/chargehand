@@ -38,6 +38,12 @@ internal static class LandCommand
             e.Cancel = true;
             stop.Cancel();
         };
+        // SIGTERM (the supervisor rolling the service onto a new build, a stop) cancels like ctrl-C: in-flight checks are cut and record nothing.
+        using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx =>
+        {
+            ctx.Cancel = true;
+            stop.Cancel();
+        });
         Console.WriteLine($"land: serving {socket} (root {root})");
         await new LandingSocketServer(service, socket).RunAsync(stop.Token);
         return 0;

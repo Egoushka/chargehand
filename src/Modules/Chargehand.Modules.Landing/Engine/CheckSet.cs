@@ -94,6 +94,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         {
             _runs++;
             var run = await runner.RunAsync(dir, check, env, ct);
+            ct.ThrowIfCancellationRequested();   // the service is stopping: a run cut short by that says nothing about the tree, so no verdict is stored for it
             if (run.Infra is null || run.Infra == last)
                 return run;
             ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra] });

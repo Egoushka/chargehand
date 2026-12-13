@@ -164,6 +164,25 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_check_cut_short_by_the_service_stopping_stores_no_verdict_for_the_tree()
+    {
+        var change = Change("cut", ("c.txt", "c\n"));
+        var tree = Git(_svc.DirOf(Repo), "rev-parse", change.Head + "^{tree}");
+        using var stopping = new CancellationTokenSource();
+        _runner.OnRun = stopping.Cancel;
+        _runner.FailWith = ["unit.Killed_midway"];
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _svc.SubmitAsync(change, stopping.Token));
+
+        Assert.Null(_svc.Verdicts.Get(Repo, tree, Unit));
+        _runner.OnRun = null;
+        _runner.FailWith = [];
+        var again = await _svc.SubmitAsync(change);
+        Assert.Equal(LandOutcome.Landed, again.Outcome);
+        Assert.Equal(2, _runner.Calls);   // run again: the cut run was not remembered as red
+    }
+
+    [Fact]
     public async Task A_tree_proven_green_before_is_landed_without_a_run()
     {
         var change = Change("pre", ("c.txt", "c\n"));
@@ -365,9 +384,12 @@ public sealed class LandingServiceTests : IDisposable
 
         public int InfraTimes { get; set; }
 
+        public Action? OnRun { get; set; }
+
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
             Calls++;
+            OnRun?.Invoke();
             if (InfraTimes > 0)
             {
                 InfraTimes--;
