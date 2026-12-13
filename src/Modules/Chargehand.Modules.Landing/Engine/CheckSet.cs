@@ -88,7 +88,13 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
     private async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
     {
-        var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
+        // One build output per repository, shared by the merged and the baseline checkout (they are siblings under work/<repo>/): two cargo target dirs per repo
+        // doubled the service's disk (periscope 2 x 1.3 GB). Cargo keys its fingerprints by source path and profile, so sharing is safe.
+        var env = new Dictionary<string, string>
+        {
+            ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree,
+            ["CARGO_TARGET_DIR"] = Path.Combine(Path.GetDirectoryName(dir.TrimEnd('/'))!, "target"),
+        };
         string? last = null;
         for (; ; )
         {

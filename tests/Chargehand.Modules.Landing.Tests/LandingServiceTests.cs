@@ -164,6 +164,19 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_merged_and_the_baseline_checkout_share_one_build_output_dir()
+    {
+        _runner.FailWith = ["unit.Red_one"];
+        var change = Change("shared", ("c.txt", "c\n"));
+
+        await _svc.SubmitAsync(change);   // red: the baseline run on main follows
+
+        Assert.True(_runner.Calls >= 2, "the baseline did not run");
+        Assert.All(_runner.TargetDirs, d => Assert.False(string.IsNullOrEmpty(d)));
+        Assert.Single(_runner.TargetDirs.Distinct());
+    }
+
+    [Fact]
     public async Task A_tree_proven_green_before_is_landed_without_a_run()
     {
         var change = Change("pre", ("c.txt", "c\n"));
@@ -359,6 +372,8 @@ public sealed class LandingServiceTests : IDisposable
     {
         public int Calls { get; private set; }
 
+        public List<string?> TargetDirs { get; } = [];
+
         public string[] FailWith { get; set; } = [];
 
         public string? RedFile { get; set; }
@@ -368,6 +383,7 @@ public sealed class LandingServiceTests : IDisposable
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
             Calls++;
+            TargetDirs.Add(env.GetValueOrDefault("CARGO_TARGET_DIR"));
             if (InfraTimes > 0)
             {
                 InfraTimes--;
