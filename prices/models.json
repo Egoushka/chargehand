@@ -1,7 +1,7 @@
 {
   "schema": "prices/v1",
   "unit": "usd_per_million_tokens",
-  "about": "The one model price table (ADR 0110). A row without a source_url and as_of is not allowed: a model with no row is UNKNOWN cost. First matching row wins; match is a case-insensitive regex searched in the model id.",
+  "about": "The one model price table (ADR 0110). A row without a source_url and as_of is not allowed: a model with no row is UNKNOWN cost. First matching row wins; match is a case-insensitive regex searched in the model id. `engines` holds speech vendors (per hour and per million audio/text tokens); the C# price table reads `models` only.",
   "models": [
     {
       "id": "claude-fable-5-2",
@@ -170,6 +170,34 @@
       "cache_write_1h": 2,
       "cache_read": 0.1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "as_of": "2026-12-13"
+    }
+  ],
+  "engines": [
+    {
+      "id": "soniox",
+      "match": [
+        "soniox"
+      ],
+      "kind": "speech",
+      "stt_async": {
+        "usd_per_hour": 0.1,
+        "audio_input_per_million": 1.5,
+        "text_input_per_million": 3.5,
+        "text_output_per_million": 3.5
+      },
+      "stt_realtime": {
+        "usd_per_hour": 0.12,
+        "audio_input_per_million": 2.0,
+        "text_input_per_million": 4.0,
+        "text_output_per_million": 4.0
+      },
+      "tts": {
+        "usd_per_hour": 0.7,
+        "text_input_per_million": 4.0,
+        "audio_output_per_million": 21.5
+      },
+      "source_url": "https://soniox.com/pricing",
       "as_of": "2026-12-13"
     }
   ]

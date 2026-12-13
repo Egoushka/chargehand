@@ -3,6 +3,7 @@
 
 A price row is a model name and at least two rate fields with numbers, in one block of lines (no blank line between):
     "sonnet": { "input": 3, "output": 15 }     usd_per_mtok = 3      {"match": /opus/, rates(5, 25, 0.5)}
+    "soniox": { "audio_input_per_million": N, "text_input_per_million": N }     (speech engines: audio_/text_ rates, usd_per_hour)
 The one table is prices/models.json; docs, ADRs and this script are exempt. Pass a repo root (default: cwd).
 Other repos run this same file against themselves; it needs only python3 and git.
 """
@@ -10,11 +11,11 @@ import re
 import subprocess
 import sys
 
-MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|gpt-oss|gemini|grok|llama|mistral|deepseek|qwen|kimi)", re.I)
-RATE = re.compile(r"""["']?\b((?:input|output|prompt|completion)(?:_?(?:cost|price|per)\w*)?|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion))\b["']?\s*[:=]\s*["']?\$?\d""", re.I)
+MODEL = re.compile(r"\b(opus|sonnet|haiku|fable|mythos|claude-[a-z]+-\d|gpt-?\d|gpt-oss|gemini|grok|llama|mistral|deepseek|qwen|kimi|soniox)", re.I)
+RATE = re.compile(r"""["']?\b((?:input|output|prompt|completion)(?:_?(?:cost|price|per)\w*)?|cache_?read|cache_?write(?:_?(?:5m|1h))?|cache_creation|(?:audio|text)_?(?:input|output)_?per_?m(?:tok|illion)?|usd_?per_?hour|usd_?per_?m(?:tok|illion)?|per_?m(?:tok|illion))\b["']?\s*[:=]\s*["']?\$?(?!0(?![.\d]))\d""", re.I)
 RATES_CALL = re.compile(r"\brates?\(\s*\d")
 NUM = r"\d+(?:\.\d+)?(?:e-?\d+)?m?"
-POSITIONAL = re.compile(r"\(\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM)
+POSITIONAL = re.compile(r"(?<!rgb)(?<!rgba)(?<!hsl)(?<!hsla)(?<!oklch)(?<!oklab)(?<!lab)(?<!lch)(?<!hwb)\(\s*(?!0\s*,\s*0\s*,\s*0\s*,\s*0)" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM + r"\s*,\s*" + NUM)
 EXEMPT = re.compile(r"(^|/)(prices/models\.json|scripts/price-guard\.py|docs/|tests?/|fixtures?/|evals/|__tests__/|CHANGELOG|.*\.md$|.*\.lock$|.*\.snap$|.*\.(test|spec)\.[a-z]+$)")
 
 
