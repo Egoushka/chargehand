@@ -1,3 +1,4 @@
+using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
 
 namespace Chargehand.Modules.Landing.Engine;
@@ -17,31 +18,23 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         if (sub.Checks.Count == 0)
             return new CheckOutcome(null, [], 0);
         string? dir = null;
-        try
+        foreach (var check in sub.Checks)
         {
-            foreach (var check in sub.Checks)
+            var known = verdicts.Get(sub.Repo, tree, check);
+            string tail = "(a verdict for this tree was already recorded)";
+            if (known is null)
             {
-                var known = verdicts.Get(sub.Repo, tree, check);
-                string tail = "(a verdict for this tree was already recorded)";
-                if (known is null)
-                {
-                    dir ??= await CheckoutAsync(repo, sub, commit, "merged", ct);
-                    var run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
-                    if (run.Infra is not null)
-                        return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
-                    verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
-                    (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
-                }
-                if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, known, ct) is { Count: > 0 } real)
-                    return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
+                dir ??= await CheckoutAsync(repo, sub, commit, "merged", ct);
+                var run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                if (run.Infra is not null)
+                    return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
+                verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
+                (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
             }
-            return Done(null);
+            if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, known, ct) is { Count: > 0 } real)
+                return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
         }
-        finally
-        {
-            if (dir is not null)
-                await repo.WorktreeRemoveAsync(dir, CancellationToken.None);
-        }
+        return Done(null);
     }
 
     private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs);
@@ -66,18 +59,11 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         if (known is null)
         {
             var dir = await CheckoutAsync(repo, sub, main, "main", ct);
-            try
-            {
-                var run = await RunStableAsync(dir, check, sub, main, main, mainTree, ct);
-                if (run.Infra is not null)
-                    return [];
-                verdicts.Record(sub.Repo, mainTree, check, run.Passed, run.Failed);
-                known = new StoredVerdict(run.Passed, run.Failed);
-            }
-            finally
-            {
-                await repo.WorktreeRemoveAsync(dir, CancellationToken.None);
-            }
+            var run = await RunStableAsync(dir, check, sub, main, main, mainTree, ct);
+            if (run.Infra is not null)
+                return [];
+            verdicts.Record(sub.Repo, mainTree, check, run.Passed, run.Failed);
+            known = new StoredVerdict(run.Passed, run.Failed);
         }
         return known.Passed ? [] : known.Failed.Count > 0 ? known.Failed : [check.Id];
     }
@@ -116,9 +102,20 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         }
     }
 
+    /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>): landings of one
+    /// repository are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
+    /// the second check of a repository incremental. Tracked files are reset and untracked, non-ignored files removed.</summary>
     private async Task<string> CheckoutAsync(ServiceRepo repo, LandSubmission sub, string commit, string label, CancellationToken ct)
     {
-        var dir = Path.Combine(options.Root, "work", $"{label}-{Guid.NewGuid():N}");
+        var dir = Path.Combine(options.Root, "work", sub.Repo.Replace('/', '_'), label);
+        if (File.Exists(Path.Combine(dir, ".git")))
+        {
+            await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
+            await GitRunner.RunAsync(dir, ["clean", "-fdq"], ct);
+            return dir;
+        }
+        if (Directory.Exists(dir))
+            Directory.Delete(dir, recursive: true);
         Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
         await repo.WorktreeAddAsync(dir, commit, ct);
         return dir;

@@ -13,6 +13,7 @@ public sealed class LandingService
     private readonly ILandingMirror? _mirror;
     private readonly LandingRun _run;
     private readonly Dictionary<string, RepoQueue> _queues = [];
+    private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly object _lock = new();
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
@@ -50,9 +51,15 @@ public sealed class LandingService
     /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
     public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default)
     {
+        if (Recorded(sub.Id) is { Outcome: not LandOutcome.Held } done)
+            return Task.FromResult(done);
         var pending = new Pending(sub, new TaskCompletionSource<LandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         lock (_lock)
         {
+            // The same id again (a client that lost its connection asks again) is the same landing: it gets the same verdict, no second run.
+            if (_known.TryGetValue(sub.Id, out var existing))
+                return existing.WaitAsync(ct);
+            _known[sub.Id] = pending.Done.Task;
             if (!_queues.TryGetValue(sub.Repo, out var q))
                 _queues[sub.Repo] = q = new RepoQueue();
             if (sub.Incident || sub.IsRevert)
@@ -70,6 +77,18 @@ public sealed class LandingService
     }
 
     public string? Report(string id) => Ledger.Report(id);
+
+    /// <summary>The verdict a landing already has in the ledger (also from before a restart), or null.</summary>
+    public LandResult? Recorded(string id) => Ledger.Rows("verdict", id) is { Count: > 0 } rows ? FromRow(id, rows[^1]) : null;
+
+    private static LandResult FromRow(string id, Dictionary<string, string[]> r)
+    {
+        string One(string k) => r.TryGetValue(k, out var v) ? v[0] : "";
+        string[] Many(string k) => r.TryGetValue(k, out var v) ? [.. v.Where(x => x.Length > 0)] : [];
+        var commit = One("commit");
+        return new LandResult(id, Enum.Parse<LandOutcome>(One("outcome"), ignoreCase: true), One("reason"), commit.Length > 0 ? commit : null, Many("files"), One("other_change"),
+            Many("failed_tests"), Many("excluded"), One("detail"), int.Parse(One("test_runs"), System.Globalization.CultureInfo.InvariantCulture), One("mirror"));
+    }
 
     private async Task DrainAsync(string repo, RepoQueue q)
     {
