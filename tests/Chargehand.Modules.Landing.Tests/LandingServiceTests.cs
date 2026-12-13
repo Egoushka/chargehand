@@ -91,6 +91,18 @@ public sealed class LandingServiceTests : IDisposable
     private string ServiceMain() => Git(_svc.DirOf(Repo), "rev-parse", "refs/heads/main");
 
     [Fact]
+    public async Task Two_submitters_initialising_the_same_new_repository_both_find_a_complete_store()
+    {
+        // The second caller used to get "ok" while the first was still running `git init`, and pushed into a directory that was not a repository yet.
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(async () =>
+        {
+            await _svc.InitRepoAsync("o/fresh", _remote);
+            return GitRunner.RunAsync(_svc.DirOf("o/fresh"), ["rev-parse", "--verify", "refs/heads/main"], CancellationToken.None).GetAwaiter().GetResult().ExitCode;
+        })));
+        Assert.All(results, code => Assert.Equal(0, code));
+    }
+
+    [Fact]
     public async Task Two_changes_against_the_same_main_both_land_and_the_mirror_equals_the_service_main()
     {
         var one = Change("c1", ("a.txt", "ONE\ntwo\nthree\n"));
