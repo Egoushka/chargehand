@@ -1,0 +1,47 @@
+# Module-to-module ProjectReference edges that exist today ("From -> To"), the ratchet's baseline.
+# ModuleEdgeRatchetTests fails on an edge that is not listed here, and on a line here whose reference is gone:
+# the list only shrinks. Delete the line in the same PR that removes the reference; never add one.
+Chargehand.Modules.Accounts -> Chargehand.Modules.Ledger
+Chargehand.Modules.Batches -> Chargehand.Modules.Journal
+Chargehand.Modules.Batches -> Chargehand.Modules.Ledger
+Chargehand.Modules.Batches -> Chargehand.Modules.Oversight
+Chargehand.Modules.Batches -> Chargehand.Modules.Runners
+Chargehand.Modules.Batches -> Chargehand.Modules.Sessions
+Chargehand.Modules.Batches -> Chargehand.Modules.Tasks
+Chargehand.Modules.Conversations -> Chargehand.Modules.Accounts
+Chargehand.Modules.Conversations -> Chargehand.Modules.Ledger
+Chargehand.Modules.Economics -> Chargehand.Modules.Forge
+Chargehand.Modules.Economics -> Chargehand.Modules.Ledger
+Chargehand.Modules.Economics -> Chargehand.Modules.Oversight
+Chargehand.Modules.Evaluation -> Chargehand.Modules.Sessions
+Chargehand.Modules.Evaluation -> Chargehand.Modules.Tasks
+Chargehand.Modules.Handover -> Chargehand.Modules.Forge
+Chargehand.Modules.Handover -> Chargehand.Modules.Journal
+Chargehand.Modules.Handover -> Chargehand.Modules.Runners
+Chargehand.Modules.Handover -> Chargehand.Modules.Sessions
+Chargehand.Modules.Intake -> Chargehand.Modules.Handover
+Chargehand.Modules.Oversight -> Chargehand.Modules.Forge
+Chargehand.Modules.Research -> Chargehand.Modules.Handover
+Chargehand.Modules.Research -> Chargehand.Modules.Ledger
+Chargehand.Modules.Research -> Chargehand.Modules.Memory
+Chargehand.Modules.Research -> Chargehand.Modules.Runners
+Chargehand.Modules.Research -> Chargehand.Modules.Sessions
+Chargehand.Modules.Research -> Chargehand.Modules.Tasks
+Chargehand.Modules.Runners -> Chargehand.Modules.Gateway
+Chargehand.Modules.Runners -> Chargehand.Modules.Journal
+Chargehand.Modules.Runners -> Chargehand.Modules.Oversight
+Chargehand.Modules.Sessions -> Chargehand.Modules.Forge
+Chargehand.Modules.Sessions -> Chargehand.Modules.Gateway
+Chargehand.Modules.Sessions -> Chargehand.Modules.Journal
+Chargehand.Modules.Sessions -> Chargehand.Modules.Ledger
+Chargehand.Modules.Sessions -> Chargehand.Modules.Oversight
+Chargehand.Modules.Sessions -> Chargehand.Modules.Runners
+Chargehand.Modules.Tasks -> Chargehand.Modules.Forge
+Chargehand.Modules.Tasks -> Chargehand.Modules.Gateway
+Chargehand.Modules.Tasks -> Chargehand.Modules.Handover
+Chargehand.Modules.Tasks -> Chargehand.Modules.Journal
+Chargehand.Modules.Tasks -> Chargehand.Modules.Ledger
+Chargehand.Modules.Tasks -> Chargehand.Modules.Oversight
+Chargehand.Modules.Tasks -> Chargehand.Modules.Runners
+Chargehand.Modules.Tasks -> Chargehand.Modules.Sessions
+Chargehand.Modules.Warmer -> Chargehand.Modules.Events

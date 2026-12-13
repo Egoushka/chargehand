@@ -26,6 +26,7 @@ The rewrite (ADR 0060) ports features into `src/Shared`, `src/Modules`, `src/Run
 per feature module, references point down `Skeleton.Layers` (`tests/Chargehand.Architecture.Tests`), public types only in
 the module's `.Api` namespace, files under 400 lines, methods under complexity 16, no reflection-based JSON (hosts publish
 with Native AOT: `scripts/aot-smoke.sh`). New code never references the old `src/Chargehand*` projects.
+A module references another module only through the edges listed in `tests/Chargehand.Architecture.Tests/ModuleEdges.baseline.txt` (`ModuleEdgeRatchetTests`): a new edge fails, so go through an interface in Contracts or Kernel; remove a reference and delete its baseline line in the same PR.
 
 `src/Chargehand` (Core) never references `src/Chargehand.Driven` (containers, egress, runner, sessions, batches, integrator); `ArchitectureTests` fails if it does (ADR 0047). `src/Chargehand.Automation` (intake) references Driven; Core and Driven never reference it. Server and Cli reference all.
 
