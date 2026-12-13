@@ -1,0 +1,85 @@
+using Chargehand.Kernel;
+using Chargehand.Modules.Ledger.Api;
+
+namespace Chargehand.Tests;
+
+/// <summary>The one price table (ADR 0110): <c>prices/models.json</c>.</summary>
+public class PriceCatalogTests
+{
+    private static decimal? Usd(string model, TokenCounts t) => new PriceTable(PriceCatalog.Shipped).PriceUsd(model, t);
+
+    [Fact]
+    public void The_file_on_disk_is_what_the_build_embeds_and_the_route_serves()
+    {
+        Assert.Equal(File.ReadAllText(Repo.Path("prices", "models.json")), PriceCatalog.Shipped.Json);
+    }
+
+    [Fact]
+    public void Every_row_has_a_source_and_a_date_and_a_row_without_either_is_refused()
+    {
+        Assert.NotEmpty(PriceCatalog.Shipped);
+        const string row = """{"id":"x","match":["x"],"input":1,"output":2,"cache_write":1,"cache_read":0.1""";
+        Assert.Throws<InvalidDataException>(() => PriceCatalog.Parse("""{"schema":"prices/v1","models":[""" + row + "}]}"));
+        Assert.Throws<InvalidDataException>(() => PriceCatalog.Parse("""{"schema":"prices/v1","models":[""" + row + ""","source_url":"https://x.example"}]}"""));
+        Assert.Single(PriceCatalog.Parse("""{"schema":"prices/v1","models":[""" + row + ""","source_url":"https://x.example","as_of":"2026-01-01"}]}"""));
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-5", 4, 20)]
+    [InlineData("anthropic/claude-sonnet-5-5", 2, 10)]
+    [InlineData("sonnet[1m]", 2, 10)]
+    [InlineData("opus", 4, 20)]
+    [InlineData("claude-opus-4-8", 5, 25)]
+    [InlineData("claude-opus-4-1-20250805", 15, 75)]
+    [InlineData("claude-sonnet-4-6", 3, 15)]
+    [InlineData("claude-haiku-4-5", 1, 5)]
+    [InlineData("claude-fable-5-2", 8, 40)]
+    public void A_model_id_or_alias_finds_the_first_matching_row(string model, decimal input, decimal output)
+    {
+        Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
+        Assert.Equal((input, output), (p!.Input, p.Output));
+    }
+
+    [Fact]
+    public void A_total_over_many_requests_is_priced_at_base_rates_and_one_long_request_at_the_tier()
+    {
+        var table = new PriceTable(PriceCatalog.Shipped);
+        var total = new TokenCounts(500, 200, 0, 300_000, 0); // 30 requests of 10k each: no request is over the tier
+        Assert.Equal((500 * 0.1m + 200 * 0.5m + 300_000 * 0.01m) / 1_000_000m, table.PriceUsd("claude-haiku-5-5", total));
+        Assert.Equal((500 * 0.5m + 200 * 2.5m + 300_000 * 0.05m) / 1_000_000m, table.PriceRequestUsd("claude-haiku-5-5", total));
+    }
+
+    [Theory]
+    [InlineData("anthropic/claude-opus-4.5", 5)]
+    [InlineData("claude-opus-4-1-20250805", 15)]
+    [InlineData("claude-opus-4-20250514", 15)]
+    [InlineData("anthropic/claude-sonnet-5.5", 2)]
+    [InlineData("claude-haiku-5.5", 0.1)]
+    public void A_dotted_id_finds_the_same_row_as_the_hyphenated_one(string model, decimal input)
+    {
+        Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
+        Assert.Equal(input, p!.Input);
+    }
+
+    [Fact]
+    public void An_opus_4_minor_the_table_does_not_list_is_unknown_not_the_4_1_price()
+    {
+        Assert.False(PriceCatalog.Shipped.TryGetValue("claude-opus-4-10", out _));
+    }
+
+    [Fact]
+    public void A_model_with_no_row_is_unknown_not_free()
+    {
+        Assert.Null(Usd("provider/some-open-model", new TokenCounts(1000, 1000, 0, 0, 0)));
+    }
+
+    /// <summary>The same usage priced by wheelhouse's daemon must give the same number: the vectors are also in wheelhouse's tests (docs/adr/0110).</summary>
+    [Theory]
+    [InlineData("claude-sonnet-5-5", 1_000_000, 100_000, 0, 500_000, 200_000, "3.55")]
+    [InlineData("claude-haiku-5-5", 50_000, 10_000, 0, 20_000, 10_000, "0.01145")]
+    [InlineData("claude-haiku-5-5", 150_000, 10_000, 0, 20_000, 10_000, "0.10725")]
+    public void Parity_vectors_cost_the_same_number_in_every_consumer(string model, long input, long output, long reasoning, long read, long write, string usd)
+    {
+        Assert.Equal(decimal.Parse(usd, System.Globalization.CultureInfo.InvariantCulture), new PriceTable(PriceCatalog.Shipped).PriceRequestUsd(model, new TokenCounts(input, output, reasoning, read, write)));
+    }
+}

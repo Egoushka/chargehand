@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Chargehand.Config;
+using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.Runners.Api;
@@ -54,7 +55,7 @@ public class GoldenProfileTests
 
         Assert.Equal("https://otel.chargehand.example.internal", profile.Telemetry!.OtlpEndpoint);
         Assert.True(profile.Telemetry.UsageOnSpans);
-        Assert.Equal(3, profile.Prices!["provider/worker-model"].Input);
+        Assert.Null(profile.Prices); Assert.Same(PriceCatalog.Shipped, profile.PriceList); // the file's own "prices" is ignored (ADR 0110)
         Assert.Equal("anthropic/claude-sonnet-5", profile.Models!["provider/worker-model"]);
 
         Assert.Equal("chargehand-api-key", profile.Http!.ApiKeySecret);

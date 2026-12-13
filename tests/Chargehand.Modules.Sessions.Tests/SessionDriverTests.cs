@@ -405,13 +405,13 @@ public class SessionDriverTests
     }
 
     [Fact]
-    public async Task Without_prices_or_with_an_unpriced_model_the_estimate_is_null_not_zero()
+    public async Task With_no_table_given_the_shared_catalog_prices_it_and_an_unpriced_model_is_null_not_zero()
     {
         using var w = new Workspace();
         var message = Sonnet("m1", """{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":700}""");
-        var unpriced = await UsageSeen(w, Task(), "cache_read.: 700", message);
-        Assert.Equal(700, unpriced.GetProperty("cache_read").GetInt64());
-        Assert.Equal(JsonValueKind.Null, unpriced.GetProperty("usd_estimate").ValueKind);
+        var catalog = await UsageSeen(w, Task(), "cache_read.: 700", message);
+        Assert.Equal(700, catalog.GetProperty("cache_read").GetInt64());
+        Assert.Equal(JsonValueKind.Number, catalog.GetProperty("usd_estimate").ValueKind); // ADR 0110: no table given, the shared catalog
         using var other = new Workspace();
         var unknown = await UsageSeen(other, Task() with { Prices = new Dictionary<string, ModelPrice> { ["p/other"] = new(1m, 1m, 1m, 1m) } }, "cache_read.: 700", message);
         Assert.Equal(JsonValueKind.Null, unknown.GetProperty("usd_estimate").ValueKind);

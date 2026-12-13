@@ -29,7 +29,7 @@ public class ProfileTests
         Assert.Equal(Profile.DefaultWorkerRoot, profile.WorkerRoot);
         Assert.Equal("cheap", profile.DefaultPreset);
         Assert.Null(profile.IntakeModel);
-        Assert.Null(profile.Prices);
+        Assert.Same(PriceCatalog.Shipped, profile.PriceList);
         Assert.Null(profile.Secrets);
         Assert.Equal(1.00m, profile.RunCapUsd);
     }
@@ -244,7 +244,7 @@ public class ProfileTests
         Assert.Equal(price, profile.PriceOf("provider/worker-model"));
         Assert.Equal(price, profile.PriceOf("anthropic/sonnet"));
         Assert.Null(profile.PriceOf("provider/small-model"));
-        Assert.Null(new Profile("profile/v1").PriceOf("anthropic/sonnet"));
+        Assert.Equal(PriceCatalog.Shipped["anthropic/sonnet"], new Profile("profile/v1").PriceOf("anthropic/sonnet"));
     }
 
     [Fact]

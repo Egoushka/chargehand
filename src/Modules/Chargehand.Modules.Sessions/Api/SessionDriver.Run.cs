@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Oversight.Api;
 
 namespace Chargehand.Modules.Sessions.Api;
@@ -18,7 +19,7 @@ public static partial class SessionDriver
         private int? _exitCode;
         private bool _checksFailed;
         private readonly SessionTask _task = options.Task;
-        private readonly Tally _tally = new(options.Task.Prices, options.Task.Model);
+        private readonly Tally _tally = new(options.Task.Prices ?? PriceCatalog.Shipped, options.Task.Model);
         private readonly SessionTrace _trace = new();
         private readonly SessionActions _actions = new(options.Task.RunId, options.Secrets);
         private readonly StopCause _stoppedBy = new();

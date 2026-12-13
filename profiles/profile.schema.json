@@ -853,7 +853,8 @@
     },
     "prices": {
       "type": "object",
-      "description": "USD per 1M tokens, keyed by provider/model. cache_write includes the provider's surcharge. Default (ADR 0026): empty — every PriceUsd lookup is unknown cost until a model is priced here.",
+      "description": "Deprecated and ignored (ADR 0110): model prices come from the shared catalog prices/models.json, served at GET /v1/prices. A profile that still has this key gets a warning.",
+      "deprecated": true,
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -879,6 +880,18 @@
           "cache_write": {
             "type": "number",
             "minimum": 0
+          },
+          "cache_write1h": {
+            "type": "number",
+            "minimum": 0
+          },
+          "long_prompt": {
+            "type": "object",
+            "description": "Rates above a prompt size; only the shared catalog uses it.",
+            "properties": {
+              "over_tokens": { "type": "integer", "minimum": 0 },
+              "input": { "type": "number", "minimum": 0 }, "output": { "type": "number", "minimum": 0 }, "cache_read": { "type": "number", "minimum": 0 }, "cache_write": { "type": "number", "minimum": 0 }, "cache_write1h": { "type": "number", "minimum": 0 }
+            }
           }
         }
       }

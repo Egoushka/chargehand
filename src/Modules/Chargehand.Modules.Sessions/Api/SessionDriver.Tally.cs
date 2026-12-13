@@ -137,11 +137,17 @@ public static partial class SessionDriver
             var partial = false;
             foreach (var group in _perMessage.Values.GroupBy(v => v.Model ?? Model))
             {
-                var sum = new TokenCounts(group.Sum(v => v.Tokens.Input), group.Sum(v => v.Tokens.Output), 0, group.Sum(v => v.Tokens.CacheRead), group.Sum(v => v.Tokens.CacheWrite));
-                if (group.Key is { } model && DrivenTelemetry.Find(prices, model) is { } key && table.PriceUsd(key, sum) is { } usd)
+                if (group.Key is { } model && DrivenTelemetry.Find(prices, model) is { } key)
                 {
-                    total += usd;
-                    any = true;
+                    // each message on its own: a long-prompt tier is chosen by one request's prompt, not by the session's total
+                    foreach (var message in group)
+                        if (table.PriceRequestUsd(key, new TokenCounts(message.Tokens.Input, message.Tokens.Output, 0, message.Tokens.CacheRead, message.Tokens.CacheWrite)) is { } usd)
+                        {
+                            total += usd;
+                            any = true;
+                        }
+                        else
+                            partial = true;
                 }
                 else
                     partial = true;

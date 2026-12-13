@@ -103,7 +103,7 @@ public sealed partial class TaskRunner
         if (session.Status == SessionStatus.NeedsInput && !reread)
             Publish(task.Id, RunEventKind.Question, session.Questions.Count > 0 ? $"the session asked:\n{string.Join('\n', session.Questions.Select(q => $"- {q}"))}" : "the session asked for input but named no question");
         using var call = Telemetry.Source.StartActivity(DrivenTelemetry.SessionSpan, ActivityKind.Client, run.Span?.Context ?? default, startTime: run.SessionStarted);
-        DrivenTelemetry.TagSession(call, session, settings.Prices ?? new Dictionary<string, ModelPrice>(), settings.UsageOnSpans);
+        DrivenTelemetry.TagSession(call, session, settings.Prices ?? PriceCatalog.Shipped, settings.UsageOnSpans);
         call?.SetEndTime(sessionEnded.UtcDateTime);
     }
 
@@ -230,8 +230,8 @@ public sealed partial class TaskRunner
         PhasesOf(task.Id).Restore += Since(restoring);
         // The bare arm (ADR 0080) keeps the limits and the caps, which bound its cost as they bound the other arm's, and drops everything that steers or checks the session.
         await volumes.WriteTaskAsync(runId, Bare
-            ? new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices, CheckRetries: 0, Bare: true)
-            : new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices,
+            ? new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices is PriceCatalog ? null : settings.Prices, CheckRetries: 0, Bare: true)
+            : new SessionTask(runId, goal, branch, maxTurns, maxMinutes, preset.NoProgressMinutes * 60, left.Tokens, SessionModel(ModelOf(runId)), left.Usd, Prices: settings.Prices is PriceCatalog ? null : settings.Prices,
                 Governor: settings.Governor?.ToSession(task.Size, task.BudgetUsd, spentUsd, budget, subscription: !settings.Priced), Environment: settings.Shared?.ForSession(tools), Acceptance: task.Acceptance,
                 CheckRetries: preset.CheckRetries, ReminderMinutes: preset.GoalReminderMinutes > 0 ? preset.GoalReminderMinutes : null, ReminderTurns: preset.GoalReminderTurns,
                 Check: PrePushCheck), ct);
