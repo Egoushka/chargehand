@@ -15,6 +15,7 @@ public sealed class LandingService
     private readonly Dictionary<string, RepoQueue> _queues = [];
     private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly object _lock = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new();
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
     {
@@ -32,18 +33,42 @@ public sealed class LandingService
     /// <summary>The store of one repository, created from its remote the first time (the saved copy), with the service's main at the remote's branch.</summary>
     public async Task InitRepoAsync(string repo, string? remoteUrl, string branch = "main", CancellationToken ct = default)
     {
-        var dir = DirOf(repo);
-        if (Directory.Exists(dir))
-            return;
-        Directory.CreateDirectory(dir);
-        var git = new ServiceRepo(dir, branch);
-        await git.GitAsync(ct, "init", "--bare", "-q", "-b", branch);
-        await git.GitAsync(ct, "config", "landing.branch", branch);
-        if (remoteUrl is null)
-            return;
-        await git.GitAsync(ct, "remote", "add", "origin", remoteUrl);
-        var saved = await _mirror!.FetchAsync(dir, branch, ct) ?? throw new InvalidOperationException($"no branch {branch} at the remote of {repo}");
-        await git.SetRefAsync(git.MainRef, saved, ct);
+        // One init per repository at a time, and "the directory exists" is not "ready": two submitters racing on a new repository used to get an ok from
+        // the second while the first was still running `git init`, and then pushed into a directory that was not yet a repository.
+        var gate = _initLocks.GetOrAdd(repo, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var dir = DirOf(repo);
+            if (await IsReadyAsync(dir, branch, remoteUrl is not null, ct))
+                return;
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+            Directory.CreateDirectory(dir);
+            var git = new ServiceRepo(dir, branch);
+            await git.GitAsync(ct, "init", "--bare", "-q", "-b", branch);
+            if (remoteUrl is not null)
+            {
+                await git.GitAsync(ct, "remote", "add", "origin", remoteUrl);
+                var saved = await _mirror!.FetchAsync(dir, branch, ct) ?? throw new InvalidOperationException($"no branch {branch} at the remote of {repo}");
+                await git.SetRefAsync(git.MainRef, saved, ct);
+            }
+            await git.GitAsync(ct, "config", "landing.branch", branch);   // last: its presence is what says the store is complete
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static async Task<bool> IsReadyAsync(string dir, string branch, bool needsMain, CancellationToken ct)
+    {
+        if (!Directory.Exists(dir))
+            return false;
+        var configured = await GitRunner.RunAsync(dir, ["config", "landing.branch"], ct);
+        if (configured.ExitCode != 0 || configured.Stdout.Trim() != branch)
+            return false;
+        return !needsMain || (await GitRunner.RunAsync(dir, ["rev-parse", "--verify", "-q", $"refs/heads/{branch}"], ct)).ExitCode == 0;
     }
 
     public string DirOf(string repo) => Path.Combine(_options.Root, "repos", repo + ".git");
