@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.51](https://github.com/Egoushka/chargehand/compare/v0.19.50...v0.19.51) (2026-12-14)
+
+
+### Features
+
+* **server:** POST /v1/admit/plan answers whether a start may spend plan window ([#1251](https://github.com/Egoushka/chargehand/issues/1251)) ([0adb684](https://github.com/Egoushka/chargehand/commit/0adb68446876af208b05338f607dd9e1f1886857))
+
 ## [0.19.50](https://github.com/Egoushka/chargehand/compare/v0.19.49...v0.19.50) (2026-12-14)
 
 
