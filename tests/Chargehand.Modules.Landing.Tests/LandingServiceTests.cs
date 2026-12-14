@@ -193,6 +193,23 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal(1, _reporter.Filed.Count - before);
     }
 
+    /// <summary>A check that picks its tests from the diff between LAND_BASE and LAND_HEAD selects none when both name main, so it passes on main whatever is red there.</summary>
+    [Fact]
+    public async Task The_baseline_run_on_main_is_given_the_change_as_its_scope()
+    {
+        PlantRedOnMain();
+        _runner.RedFile = "red.txt";
+
+        var landed = await _svc.SubmitAsync(Change("scope1", ("c.txt", "c\n")));
+
+        Assert.Equal(LandOutcome.Landed, landed.Outcome);
+        var onMain = Assert.Single(_runner.Runs, r => r.Dir.EndsWith("main", StringComparison.Ordinal));
+        var onChange = Assert.Single(_runner.Runs, r => r.Dir.EndsWith("merged", StringComparison.Ordinal));
+        Assert.NotEqual(onMain.Env["LAND_BASE"], onMain.Env["LAND_HEAD"]);
+        Assert.Equal(onChange.Env["LAND_HEAD"], onMain.Env["LAND_HEAD"]);
+        Assert.Equal(onChange.Env["LAND_BASE"], onMain.Env["LAND_BASE"]);
+    }
+
     [Fact]
     public async Task A_red_test_the_change_touches_still_blocks_it()
     {
@@ -565,9 +582,12 @@ public sealed class LandingServiceTests : IDisposable
 
         public List<string> Commands { get; } = [];
 
+        public List<(string Dir, IReadOnlyDictionary<string, string> Env)> Runs { get; } = [];
+
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
             Calls++;
+            Runs.Add((dir, env));
             Commands.Add(check.Command);
             if (ThrowOnce is { } thrown)
             {

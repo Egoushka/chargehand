@@ -31,7 +31,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
                 verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
                 (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
             }
-            if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, known, ct) is { Count: > 0 } real)
+            if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, tree, known, ct) is { Count: > 0 } real)
                 return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
         }
         return Done(null);
@@ -40,10 +40,10 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs);
 
     /// <summary>The failing tests that are this change's own: those not already red on main, plus any test whose path the change touches.</summary>
-    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, StoredVerdict mine, CancellationToken ct)
+    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct)
     {
         var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
-        var baseline = await BaselineAsync(repo, sub, check, main, ct);
+        var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, ct);
         var changed = await repo.ChangedAsync(main, commit, ct);
         var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal))).ToList();
         if (excluded.Count > 0)
@@ -52,17 +52,21 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         return [.. failed.Except(excluded)];
     }
 
-    private async Task<IReadOnlyList<string>> BaselineAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, CancellationToken ct)
+    /// <summary>The check run on main with the change's own scope: LAND_HEAD names the change's commit, so a check that picks its tests from the diff between
+    /// LAND_BASE and LAND_HEAD runs on main the tests the change selects (with LAND_HEAD = main it would select none and pass, and a test red on main would
+    /// count against the change). The verdict is kept under main's tree and the change's tree together, since another change selects other tests.</summary>
+    private async Task<IReadOnlyList<string>> BaselineAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, CancellationToken ct)
     {
         var mainTree = await repo.TreeAsync(main, ct);
-        var known = verdicts.Get(sub.Repo, mainTree, check);
+        var scoped = $"{mainTree}+{tree}";
+        var known = verdicts.Get(sub.Repo, scoped, check);
         if (known is null)
         {
             var dir = await CheckoutAsync(repo, sub, main, "main", ct);
-            var run = await RunStableAsync(dir, check, sub, main, main, mainTree, ct);
+            var run = await RunStableAsync(dir, check, sub, main, commit, mainTree, ct);
             if (run.Infra is not null)
                 return [];
-            verdicts.Record(sub.Repo, mainTree, check, run.Passed, run.Failed);
+            verdicts.Record(sub.Repo, scoped, check, run.Passed, run.Failed);
             known = new StoredVerdict(run.Passed, run.Failed);
         }
         return known.Passed ? [] : known.Failed.Count > 0 ? known.Failed : [check.Id];
