@@ -21,4 +21,4 @@ show = "46-58"
 cols = 84
 
 [quickstart]
-image = "mcr.microsoft.com/dotnet/sdk:10.0"
+image = "mcr.microsoft.com/dotnet/sdk:11.0"
