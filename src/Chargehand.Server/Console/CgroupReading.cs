@@ -23,5 +23,22 @@ internal sealed record CgroupReading(long UsedBytes, long MaxBytes)
         return null;
     }
 
+    /// <summary>The reading of a peek, from <c>cgroup_used</c> and <c>cgroup_max</c> (bytes) in the query: null with no problem when neither is given, a problem text when one is missing or not a number.</summary>
+    public static string? FromQuery(Microsoft.AspNetCore.Http.IQueryCollection query, out CgroupReading? reading)
+    {
+        reading = null;
+        var hasUsed = query.TryGetValue("cgroup_used", out var used);
+        var hasMax = query.TryGetValue("cgroup_max", out var max);
+        if (!hasUsed && !hasMax)
+            return null;
+        if (long.TryParse(used.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var u)
+            && long.TryParse(max.ToString(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var m) && m > 0)
+        {
+            reading = new CgroupReading(u, m);
+            return null;
+        }
+        return "cgroup_used and cgroup_max are both whole numbers of bytes, and cgroup_max is above 0";
+    }
+
     private static long? Bytes(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
 }

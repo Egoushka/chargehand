@@ -120,7 +120,7 @@ internal static class ConsoleRoutes
         // ADR 0110: the one price table, as stored, for every process that prices tokens (wheelhouse, feed-eater, scripts).
         app.MapGet("/v1/prices", () => Microsoft.AspNetCore.Http.Results.Text(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped.Json, "application/json"));
 
-        // One admission answer for every agent launcher on the box (peek: nothing is counted); the shape is the homelab governor's, so callers change only the URL and add the key.
+        // One admission answer for every agent launcher on the box (peek: nothing is counted; cgroup_used and cgroup_max, in bytes, add the caller's own container: bound and cgroup_room_mb); the shape is the homelab governor's, so callers change only the URL and add the key.
         app.MapGet("/v1/admit", async (HttpContext ctx) =>
         {
             var mem = ctx.Request.Query.TryGetValue("mem", out var raw) ? raw.ToString() : null;
@@ -132,7 +132,15 @@ internal static class ConsoleRoutes
                 bytes = parsed;
             }
             var kind = ctx.Request.Query.TryGetValue("class", out var k) ? k.ToString() : null;
-            return ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted));
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            if (CgroupReading.FromQuery(ctx.Request.Query, out var cgroup) is { } bad)
+                return Json(ChargehandServer.Problem(bad), StatusCodes.Status400BadRequest);
+            if (cgroup is null)
+                return Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted));
+            // A read-only look at the caller's own container: the same bound a lease ask gets, no lease taken and no width promised.
+            var peek = await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted, new LeaseAsk(1, 1, null, cgroup));
+            return Json(peek with { GrantedCores = null });
         });
 
         app.MapGet("/v1/router", async (HttpContext ctx) =>
