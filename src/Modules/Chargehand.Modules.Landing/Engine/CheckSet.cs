@@ -96,7 +96,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             var run = await runner.RunAsync(dir, check, env, ct);
             if (run.Infra is null || run.Infra == last)
                 return run;
-            ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra] });
+            ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra], ["tail"] = [run.Tail] });   // the output is the only way to tell why
             last = run.Infra;
             await Task.Delay(run.Elapsed, ct);
         }

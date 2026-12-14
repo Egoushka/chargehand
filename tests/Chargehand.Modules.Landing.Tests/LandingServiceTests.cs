@@ -325,6 +325,22 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_resource_phrase_in_the_output_is_infra_only_when_no_failed_test_is_named()
+    {
+        // a passing test's own made-up error line, then a real failure in node's spec form: a verdict, not a retry
+        _dir.Write("red.sh", "echo 'mirror append failed: ENOSPC: no space left on device'\nprintf '\\342\\234\\226 the cap stops the session (12.5ms)\\n'\nexit 1\n");
+        _dir.Write("full.sh", "echo 'write failed: No space left on device'\nexit 1\n");
+        var runner = new ProcessCheckRunner();
+
+        var red = await runner.RunAsync(_dir.Path, new LandingCheck("units", "sh red.sh"), new Dictionary<string, string>(), CancellationToken.None);
+        var full = await runner.RunAsync(_dir.Path, new LandingCheck("units", "sh full.sh"), new Dictionary<string, string>(), CancellationToken.None);
+
+        Assert.Null(red.Infra);
+        Assert.Equal(["the cap stops the session"], red.Failed);
+        Assert.Equal("resource: No space left on device", full.Infra);
+    }
+
+    [Fact]
     public async Task Each_landing_has_exactly_one_verdict_event_and_a_report_from_the_ledger()
     {
         await Task.WhenAll(_svc.SubmitAsync(Change("v1", ("c.txt", "c\n"))), _svc.SubmitAsync(Change("v2", ("d.txt", "d\n"))));
