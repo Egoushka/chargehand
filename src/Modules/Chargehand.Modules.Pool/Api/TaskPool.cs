@@ -86,7 +86,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
         }
         catch (Exception e) when (e is not OutOfMemoryException && (e is not OperationCanceledException || !ct.IsCancellationRequested))
         {
-            tick = new PoolTick(scope, null, "starter", $"the starter failed: {e.GetType().Name}");
+            // The repository is in the words: a starter that throws says nothing about any other repository, so two broken checkouts never read as one cause
+            // that is no scope's and never stop the tick before the healthy scopes behind them.
+            tick = new PoolTick(scope, null, "starter", $"the starter failed for {scope.Repository}: {e.GetType().Name}");
         }
         if (tick.Worker is null)
             await store.HoldAsync(scope, "starter", ct).ConfigureAwait(false);
@@ -134,12 +136,39 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>Marks items done, with a reason when they ended without completing.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
 
+    /// <summary>Closes an item the caller's own session ran (<see cref="PoolItem.SessionKind"/>).</summary>
+    public Task<PoolFinish> FinishSessionAsync(string key, string? reason, CancellationToken ct) => store.FinishSessionAsync(key, reason, time.GetUtcNow(), ct);
+
     /// <summary>On start: claims whose worker is not in <paramref name="live"/> go back to the queue with reason <c>lost</c>.</summary>
     public Task<int> ReleaseLostAsync(IReadOnlySet<string> live, CancellationToken ct) => store.ReleaseLostAsync(live, time.GetUtcNow(), ct);
 
     public Task<IReadOnlyList<PoolItem>> ItemsAsync(PoolScope? scope, CancellationToken ct) => store.ItemsAsync(scope, ct);
 
     public Task<IReadOnlyList<PoolWorker>> WorkersAsync(CancellationToken ct) => store.WorkersAsync(ct);
+
+    /// <summary>Every open item and the items finished since <paramref name="doneSince"/>, in enqueue order; no cap.</summary>
+    public Task<IReadOnlyList<PoolItem>> OpenAndDoneSinceAsync(DateTimeOffset doneSince, CancellationToken ct) => store.OpenAndDoneSinceAsync(doneSince, ct);
+
+    /// <summary>One item by key in any state, or null.</summary>
+    public Task<PoolItem?> ItemAsync(string key, CancellationToken ct) => store.ItemAsync(key, ct);
+
+    /// <summary>Takes a queued item out of the line (done, reason <c>cancelled</c>); see <see cref="SqlitePoolStore.CancelAsync"/>.</summary>
+    public Task<PoolCancel> CancelAsync(string key, CancellationToken ct) => store.CancelAsync(key, time.GetUtcNow(), ct);
+
+    /// <summary>Records the session an item ran on; false when there is no such item.</summary>
+    public Task<bool> SetSessionAsync(string key, string session, CancellationToken ct) => store.SetSessionAsync(key, session, ct);
+
+    /// <summary>The recorded session of each of the items, by key.</summary>
+    public Task<IReadOnlyDictionary<string, string>> SessionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct) => store.SessionsAsync(keys, ct);
+
+    /// <summary>The item's place among its scope's queued items (1 = next); 0 when it is not queued.</summary>
+    public async Task<int> PositionAsync(PoolItem item, CancellationToken ct) => item.Status == PoolStatus.Queued ? await store.PositionAsync(item, ct).ConfigureAwait(false) : 0;
+
+    /// <summary>The pool's clock, so a read says what "today" is the way the writes stamp it.</summary>
+    public DateTimeOffset Now => time.GetUtcNow();
+
+    /// <summary>The unreleased workers with the count of items each holds; no cap.</summary>
+    public Task<IReadOnlyList<PoolLiveWorker>> AllLiveWorkersAsync(CancellationToken ct) => store.LiveWorkersAsync(int.MaxValue, ct);
 
     /// <summary>The first queued items, without bodies.</summary>
     public Task<IReadOnlyList<PoolQueuedRow>> QueuedAsync(int limit, CancellationToken ct) => store.QueuedAsync(limit, ct);
@@ -156,4 +185,14 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     public Task<PoolWorker?> WorkerAsync(string worker, CancellationToken ct) => store.WorkerAsync(worker, ct);
 
     public Task<ResumeCard?> CardAsync(PoolScope scope, CancellationToken ct) => store.CardAsync(scope, ct);
+
+    /// <summary>The worker ends its turn on <paramref name="condition"/>: its item waits, the card is written, no model is kept (ADR 0106). False when the worker does not hold the item.</summary>
+    public Task<bool> WaitAsync(string worker, string itemKey, WaitCondition condition, ResumeCard card, CancellationToken ct) =>
+        store.WaitAsync(worker, itemKey, condition, card, time.GetUtcNow(), ct);
+
+    public Task<IReadOnlyList<PoolWait>> WaitingAsync(CancellationToken ct) => store.WaitingAsync(ct);
+
+    /// <summary>Ends one wait and queues its continuation item; null when the item is not waiting (already resolved).</summary>
+    public Task<PoolItem?> ResolveWaitAsync(string itemKey, string brief, CancellationToken ct) =>
+        store.ResolveWaitAsync(itemKey, brief, time.GetUtcNow(), ct);
 }

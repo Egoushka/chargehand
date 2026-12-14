@@ -6,7 +6,7 @@ namespace Chargehand.Server;
 /// <summary>The pool's governor loop (ADR 0099): on start, workers whose batch the run service took up again are adopted and every other claim goes
 /// back to the queue; then one tick every <see cref="Period"/>, each starting at most one worker.</summary>
 /// <param name="adopt">Returns the workers still live after a restart and watches their end; runs after <see cref="BatchResumer"/>, which is registered first.</param>
-internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null) : IHostedService, IDisposable
+internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null, PoolWaiter? waiter = null) : IHostedService, IDisposable
 {
     public static readonly TimeSpan Period = TimeSpan.FromSeconds(30);
 
@@ -43,6 +43,9 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
         {
             try
             {
+                if (waiter is not null)
+                    foreach (var continued in await waiter.CheckAsync(ct).ConfigureAwait(false))
+                        log($"pool: a wait ended; queued {continued.Key} for {continued.Repository} {continued.Area}");
                 var tick = await pool.TickAsync(ct).ConfigureAwait(false);
                 var line = tick.Worker is not null ? $"pool: started worker {tick.Worker} for {tick.Scope!.Repository} {tick.Scope.Area}"
                     : tick.Reason is not "empty" ? $"pool: held {tick.Scope?.Repository} {tick.Scope?.Area}: {tick.Reason}" : null;

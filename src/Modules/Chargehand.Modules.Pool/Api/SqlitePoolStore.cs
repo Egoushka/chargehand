@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 2;
+    public const int Version = 5;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -54,10 +54,10 @@ public sealed partial class SqlitePoolStore : IDisposable
 
     // Not in Schema: a file already at this version gets them on the next open. items_issue needs the issue column, which a v1 file only has after the version 2 step.
     private const string DoneIndex = "CREATE INDEX IF NOT EXISTS items_done ON items (status, done_at);"
-        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);";
+        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);" + IdempotencyIndex;
 
     private const string Columns =
-        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size";
+        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size, kind";
 
     private readonly string connection;
     private readonly SemaphoreSlim writer = new(1, 1);
@@ -77,7 +77,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + (version < 5 ? AddKind : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -88,35 +88,13 @@ public sealed partial class SqlitePoolStore : IDisposable
         SqliteConnection.ClearPool(pooled);
     }
 
-    /// <summary>Writes one queued item, or nothing (null) when <paramref name="maxQueued"/> items already wait; the request must already be valid.</summary>
-    public Task<Enqueued?> EnqueueAsync(EnqueueRequest request, int maxQueued, DateTimeOffset now, CancellationToken ct) =>
-        WriteAsync<Enqueued?>((db, tx) =>
-        {
-            using (var queued = Command(db, tx, "SELECT COUNT(*) FROM items WHERE status = 'queued';"))
-            {
-                if (Convert.ToInt64(queued.ExecuteScalar(), CultureInfo.InvariantCulture) >= maxQueued)
-                    return null;
-            }
-            var key = "p-" + Guid.NewGuid().ToString("N");
-            Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, $source, $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size);",
-                ("$key", key), ("$source", request.Source), ("$repo", request.Repository), ("$area", request.Area),
-                ("$title", request.Title), ("$body", request.Body), ("$priority", request.Priority),
-                ("$pr", request.PullRequest), ("$at", Stamp(now)), ("$issue", request.Issue), ("$size", request.Size)).ExecuteNonQuery();
-            using var count = Command(db, tx, "SELECT COUNT(*) FROM items WHERE repository = $repo AND area = $area AND status = 'queued';",
-                ("$repo", request.Repository), ("$area", request.Area));
-            var position = Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture);
-            var item = new PoolItem(key, request.Source, request.Repository!, request.Area!, request.Title!, request.Body!,
-                request.Priority, request.PullRequest, now, PoolStatus.Queued, null, null, null, null, request.Issue, request.Size);
-            return new Enqueued(item, position);
-        }, ct);
-
     /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
     {
         using var db = Connect(connection);
         using var cmd = Command(db, null, """
             SELECT i.repository, i.area FROM items i
-            WHERE i.status = 'queued' AND NOT EXISTS (
+            WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (
                 SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.area = i.area AND w.released_at IS NULL)
             GROUP BY i.repository, i.area
             ORDER BY MAX(i.pull_request IS NOT NULL) DESC, MAX(i.priority) DESC, MIN(i.enqueued_at), MIN(i.rowid);
@@ -132,7 +110,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND area = $area AND status = 'queued';",
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL;",
                 ("$reason", reason), ("$repo", scope.Repository), ("$area", scope.Area));
             return cmd.ExecuteNonQuery();
         }, ct);
@@ -219,7 +197,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         {
             foreach (var key in keys)
             {
-                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done';",
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done'; DELETE FROM waits WHERE item_key = $key;",
                     ("$reason", reason), ("$at", Stamp(now)), ("$key", key));
                 cmd.ExecuteNonQuery();
             }
@@ -295,7 +273,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     private static List<PoolItem> ClaimQueued(SqliteConnection db, SqliteTransaction tx, PoolScope scope, string worker, long maxBytes, DateTimeOffset now)
     {
         List<PoolItem> queued;
-        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' ORDER BY enqueued_at, rowid;",
+        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL ORDER BY enqueued_at, rowid;",
             ("$repo", scope.Repository), ("$area", scope.Area)))
             queued = ReadItems(select);
         long bytes = 0;
@@ -330,7 +308,7 @@ public sealed partial class SqlitePoolStore : IDisposable
                 reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetInt32(7), Parse(reader.GetString(8)), ParseStatus(reader.GetString(9)),
                 reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.IsDBNull(12) ? null : Parse(reader.GetString(12)), reader.IsDBNull(13) ? null : Parse(reader.GetString(13)),
-                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15)));
+                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15), reader.IsDBNull(16) ? null : reader.GetString(16)));
         return items;
     }
 
@@ -338,6 +316,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     {
         "queued" => PoolStatus.Queued,
         "claimed" => PoolStatus.Claimed,
+        "waiting" => PoolStatus.Waiting,
         "done" => PoolStatus.Done,
         _ => throw new InvalidOperationException($"unknown item status '{s}'"),
     };

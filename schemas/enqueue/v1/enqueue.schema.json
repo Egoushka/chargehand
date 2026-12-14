@@ -42,6 +42,19 @@
       "type": "integer",
       "minimum": 1,
       "description": "The pull request this task changes, when there is one"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The caller's own key for this task; the same key again writes nothing and answers the first item"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "session"
+      ],
+      "description": "Absent: a pool worker runs the task. session: the caller's own named session runs it; the pool never starts it, it shows in the line, and the caller closes it with POST /v1/pool/items/{key}/done"
     }
   }
 }

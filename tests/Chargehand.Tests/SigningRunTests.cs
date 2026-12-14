@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Modules.Ledger.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Signing;
 
 namespace Chargehand.Tests;

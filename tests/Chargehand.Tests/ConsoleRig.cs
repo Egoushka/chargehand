@@ -58,7 +58,7 @@ internal sealed class ConsoleRig : IAsyncDisposable
     /// <param name="hold">The scripted runtime holds every run unfinished.</param>
     public static async Task<ConsoleRig> StartAsync(IReadOnlyList<AccountSettings>? accounts = null, Func<string, Profile>? profile = null, Func<string, bool>? secretPresent = null,
         Func<string, DrivenServices>? services = null, Func<string, IReadOnlyList<AccountSettings>>? accountsFor = null, bool hold = false, Chargehand.Automation.PhoneAnswers? phone = null,
-        Func<string, TaskPoolSettings?>? pool = null)
+        Func<string, TaskPoolSettings?>? pool = null, bool stateDirectory = false)
     {
         var clock = new ManualTimeProvider();
         clock.Advance(Now - clock.GetUtcNow());
@@ -87,6 +87,7 @@ internal sealed class ConsoleRig : IAsyncDisposable
                     Profile = built,
                     SecretPresent = secretPresent,
                     Pool = pool?.Invoke(dir),
+                    StateDirectory = stateDirectory ? Path.Combine(dir, "state") : settings.StateDirectory,
                     IntakeStatePath = intake,
                     Accounts = accountsFor?.Invoke(dir) ?? settings.Accounts,
                     InboxDismissalsPath = Path.Combine(dir, "inbox", "dismissed.json"),

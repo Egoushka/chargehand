@@ -1,0 +1,167 @@
+using System.Text.Json;
+using Chargehand.Modules.Runners.Api;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using HttpResults = Microsoft.AspNetCore.Http.Results;
+
+namespace Chargehand.Server;
+
+/// <summary>The claim behind admission. <c>GET /v1/admit</c> only peeks, so several callers asking at once were all told yes. <c>POST /v1/admit/leases</c> asks and, when the answer is yes, takes the claim in
+/// the same step: cores (a width the caller is pinned to) and memory, counted for the next asker until <c>DELETE /v1/admit/leases/{id}</c> or until the lease expires without a sign of its holder
+/// (<c>POST /v1/admit/leases/{id}/renew</c> is that sign, and carries a fresh <c>rss_mb</c>). Owner only. Answers <c>201</c> with the lease when admitted and <c>200</c> with <c>admit: false</c>, the limit and the
+/// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart: ask again).</summary>
+internal static class ConsoleLease
+{
+    public static readonly IReadOnlyList<string> Classes = ["interactive", "build", "test", "heavy"];
+
+    public static void Map(WebApplication app, Func<HttpContext, ConsoleContext> context)
+    {
+        // Block bodies: an expression body would convert to RequestDelegate and answer 200 with no body (see ConsoleRoutes).
+        app.MapPost("/v1/admit/leases", async (HttpContext ctx) =>
+        {
+            return ChargehandServer.OwnerOnly(ctx) ?? await TakeAsync(context(ctx), ctx);
+        });
+        app.MapGet("/v1/admit/leases", (HttpContext ctx) =>
+        {
+            return ChargehandServer.OwnerOnly(ctx) ?? Json(new { leases = context(ctx).Runs.Leases.Live().Select(Shown) }, StatusCodes.Status200OK);
+        });
+        app.MapPost("/v1/admit/leases/{id}/renew", async (HttpContext ctx, string id) =>
+        {
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            var read = await ReadAsync(ctx);
+            if (read.Problem is not null && read.Present)
+                return Json(ChargehandServer.Problem(read.Problem), StatusCodes.Status400BadRequest);
+            var lease = context(ctx).Runs.Leases.Renew(id, read.Value?.RssMb);
+            return lease is null ? HttpResults.NotFound() : Json(Shown(lease), StatusCodes.Status200OK);
+        });
+        app.MapDelete("/v1/admit/leases/{id}", (HttpContext ctx, string id) =>
+        {
+            return ChargehandServer.OwnerOnly(ctx) ?? (context(ctx).Runs.Leases.Release(id) ? (IResult)HttpResults.NoContent() : HttpResults.NotFound());
+        });
+    }
+
+    private static IResult Json(object body, int status) => ChargehandServer.Json(body, status);
+
+    private static object Shown(AdmitLease l) => new
+    {
+        lease_id = l.Id,
+        @class = l.Class,
+        holder = l.Holder,
+        granted_cores = l.Cores,
+        request_mb = l.RequestMb,
+        rss_mb = l.RssMb,
+        pid = l.Pid,
+        acquired_at = l.Acquired,
+        expires_at = l.ExpiresAt,
+        parent_lease_id = l.ParentId,
+    };
+
+    private static async Task<IResult> TakeAsync(ConsoleContext c, HttpContext ctx)
+    {
+        var read = await ReadAsync(ctx);
+        if (read.Problem is not null || read.Value is not { } ask)
+            return Json(ChargehandServer.Problem(read.Problem ?? "the body must be a JSON object"), StatusCodes.Status400BadRequest);
+        var store = c.Runs.Leases;
+        await store.Claiming.WaitAsync(ctx.RequestAborted);
+        try
+        {
+            if (ask.ParentId is not null)
+                return TakeInside(c, ask);
+            var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup));
+            if (!answer.Admit)
+                return Json(answer, StatusCodes.Status200OK);
+            var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), inCgroup: ask.Cgroup is not null);
+            return Json(answer with { Leases = answer.Leases + 1, LeasedCores = answer.LeasedCores + lease.Cores, LeasedMb = answer.LeasedMb + lease.PendingMb, LeaseId = lease.Id, ExpiresAt = lease.ExpiresAt },
+                StatusCodes.Status201Created);
+        }
+        finally
+        {
+            store.Claiming.Release();
+        }
+    }
+
+    /// <summary>A lease inside another: it runs on cores the parent already holds, so the box is not asked again. It gets what is left of the parent's width after the leases already taken inside it, and is refused
+    /// (<c>cpu</c>, with the parent's figures) when that is less than its minimum. An unknown parent (released, expired, lost with a restart) is a <c>404</c>: the caller asks the box again.</summary>
+    private static IResult TakeInside(ConsoleContext c, Ask ask)
+    {
+        var store = c.Runs.Leases;
+        var live = store.Live();
+        if (live.FirstOrDefault(l => l.Id == ask.ParentId) is not { } parent)
+            return Json(ChargehandServer.Problem($"parent lease {ask.ParentId} is not held: released, expired, or lost with a restart"), StatusCodes.Status404NotFound);
+        var siblings = live.Where(l => l.ParentId == parent.Id).ToList();
+        var held = siblings.Sum(l => l.Cores);
+        var room = Math.Max(0, parent.Cores - held);
+        var running = c.Runs.Running;
+        var requestMb = ask.RequestMb ?? 0;
+        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null, int? retry = null, string? bound = null, long? cgroupRoom = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
+            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id, RetryAfterSeconds: retry, Bound: bound, CgroupRoomMb: cgroupRoom);
+        if (c.Runs.Halted)
+            return Json(Answer(false, "halt", RunService.HaltedMessage), StatusCodes.Status200OK);
+        var wanted = Math.Max(ask.Cores, ask.MinCores);
+        if (room < ask.MinCores)
+        {
+            var lapse = siblings.Min(l => l.ExpiresAt) - store.Now;
+            return Json(Answer(false, "cpu", $"the parent lease holds {parent.Cores} cores and {held} are taken inside it by {siblings.Count} lease(s), {ask.MinCores} asked; a caller running inside one of them asks under that lease",
+                retry: (int)Math.Ceiling(Math.Max(0, lapse.TotalSeconds))), StatusCodes.Status200OK);
+        }
+        var granted = Math.Min(wanted, room);
+        // The parent's cores are the box's already; its memory is the caller's container's, so a child lease asks the container the same question a top lease does.
+        var reserveMb = (c.Profile?.Driven?.Admission ?? new DrivenAdmission()).ReserveMb;
+        long? cgroupRoom = ask.Cgroup?.RoomMb(reserveMb, live.Where(l => l.InCgroup).Sum(l => l.PendingMb));
+        if (cgroupRoom is { } left && left < requestMb)
+            return Json(Answer(false, "memory", $"the caller's cgroup has {left} MiB left of its maximum after the {reserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", bound: "cgroup", cgroupRoom: cgroupRoom), StatusCodes.Status200OK);
+        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id, inCgroup: ask.Cgroup is not null);
+        return Json(Answer(true, "none", null, granted, lease, cgroupRoom: cgroupRoom), StatusCodes.Status201Created);
+    }
+
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null);
+
+    private sealed record Read(Ask? Value, string? Problem, bool Present);
+
+    private static async Task<Read> ReadAsync(HttpContext ctx)
+    {
+        try
+        {
+            if (ctx.Request.ContentLength is 0 && !ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
+                return new(new Ask("interactive", null, 1, 1, null, null, null, null), null, false);
+            using var doc = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new(null, "the body must be a JSON object", true);
+            var kind = Text(root, "class") ?? "interactive";
+            if (!Classes.Contains(kind, StringComparer.Ordinal))
+                return new(null, $"class must be one of {string.Join(", ", Classes)}", true);
+            var problems = new List<string>();
+            var cores = Whole(root, "width_cores", problems) ?? 1;
+            var min = Whole(root, "min_cores", problems) ?? 1;
+            var request = Whole(root, "request_mb", problems);
+            var rss = Whole(root, "rss_mb", problems);
+            var ttl = Whole(root, "ttl_seconds", problems);
+            long? pid = root.TryGetProperty("pid", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out var id) && id > 0 ? id : null;
+            if (cores < 1 || min < 1 || min > cores)
+                problems.Add("width_cores and min_cores must be at least 1, and min_cores no more than width_cores");
+            if (ttl is <= 0)
+                problems.Add("ttl_seconds must be above 0");
+            var cgroup = CgroupReading.Read(root, problems);
+            return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup), null, true);
+        }
+        catch (JsonException)
+        {
+            return new(null, "the body is not valid JSON", true);
+        }
+    }
+
+    private static string? Text(JsonElement root, string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static int? Whole(JsonElement root, string name, List<string> problems)
+    {
+        if (!root.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null)
+            return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= 0)
+            return n;
+        problems.Add($"{name} must be a whole number of at least 0");
+        return null;
+    }
+}

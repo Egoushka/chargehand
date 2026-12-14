@@ -208,6 +208,18 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
 
     public void Resume() => Halted = false;
 
+    /// <summary>The claims callers hold on the box through <c>POST /v1/admit/leases</c>.</summary>
+    internal AdmitLeases Leases { get; } = new(clock);
+
+    /// <summary>The plan-window hold: the samples and the rule table behind <c>POST /v1/admit/plan</c>.</summary>
+    internal PlanHold Plan { get; } = PlanHold.Open(clock, stateDirectory);
+
+    /// <summary>Runs the main governor counts as started and not yet ended.</summary>
+    public int Running => _gate.Running;
+
+    /// <summary>Whether the box has room for one more run now, from the same live probes that gate a start; nothing is counted or started (<c>GET /v1/admit</c>).</summary>
+    public Task<LoadVerdict> PeekAsync(CancellationToken ct) => _gate.PeekAsync(false, ct);
+
     /// <summary>request/v1 schema, a known preset, and caller blocks whose sha256 matches their text.</summary>
     public (RunRequest? Request, IReadOnlyList<string> Errors) Validate(JsonElement json)
     {

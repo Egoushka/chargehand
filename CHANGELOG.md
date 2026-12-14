@@ -5,6 +5,107 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.55](https://github.com/Egoushka/chargehand/compare/v0.19.54...v0.19.55) (2026-12-14)
+
+
+### Bug Fixes
+
+* **images:** a Dockerfile build stage on an older SDK than global.json pins fails a test, not the release ([#1266](https://github.com/Egoushka/chargehand/issues/1266)) ([4010b0b](https://github.com/Egoushka/chargehand/commit/4010b0b1885352b1bb27c89fc4ed3afc373ea4fc))
+
+## [0.19.54](https://github.com/Egoushka/chargehand/compare/v0.19.53...v0.19.54) (2026-12-14)
+
+
+### Features
+
+* **pool:** items a named session runs and a done route ([#1261](https://github.com/Egoushka/chargehand/issues/1261)) ([3aa5707](https://github.com/Egoushka/chargehand/commit/3aa5707147565459d2d3962a00172d64227cd9fd))
+* **server:** read-only cgroup answer on the admit peek and the cgroup bound on a child lease ([#1263](https://github.com/Egoushka/chargehand/issues/1263)) ([52e787d](https://github.com/Egoushka/chargehand/commit/52e787dcd9ed2e48194433f5c9f5064ccd3ee8a7))
+
+## [0.19.53](https://github.com/Egoushka/chargehand/compare/v0.19.52...v0.19.53) (2026-12-14)
+
+
+### Features
+
+* **server:** keep the plan reading and rung data across a restart, with the reading's age ([#1259](https://github.com/Egoushka/chargehand/issues/1259)) ([51255a2](https://github.com/Egoushka/chargehand/commit/51255a288f60444ffb552e7be81f5a34fb3f4e85))
+
+## [0.19.52](https://github.com/Egoushka/chargehand/compare/v0.19.51...v0.19.52) (2026-12-14)
+
+
+### Features
+
+* **admit:** a child refused inside a full parent is told when the earliest sibling lapses ([#1256](https://github.com/Egoushka/chargehand/issues/1256)) ([503a63c](https://github.com/Egoushka/chargehand/commit/503a63c73196e3921e25953685f7243bc9c99542))
+* **admit:** caller cgroup reading and a bound field on the lease ask ([#1255](https://github.com/Egoushka/chargehand/issues/1255)) ([acfb872](https://github.com/Egoushka/chargehand/commit/acfb8728ec899e45a7abea5c520cf42fdf0ced61))
+* **pool:** idempotency key, cancel and session on the queue door ([#1253](https://github.com/Egoushka/chargehand/issues/1253)) ([6de1b3c](https://github.com/Egoushka/chargehand/commit/6de1b3ce840b8c75969489b1dfc694693d959d97))
+* **route:** the uploaded rung data decides every class, with a model share and engines beyond the ladder ([#1257](https://github.com/Egoushka/chargehand/issues/1257)) ([5016be5](https://github.com/Egoushka/chargehand/commit/5016be50eed49b081df8083d758e9da904c97152))
+
+
+### Bug Fixes
+
+* **gateway:** the dead-target test keeps its port bound so a parallel listener cannot take it ([#1258](https://github.com/Egoushka/chargehand/issues/1258)) ([c9fed1b](https://github.com/Egoushka/chargehand/commit/c9fed1b96988e15c5ae9950f3f9c70363060bffd))
+
+## [0.19.51](https://github.com/Egoushka/chargehand/compare/v0.19.50...v0.19.51) (2026-12-14)
+
+
+### Features
+
+* **server:** POST /v1/admit/plan answers whether a start may spend plan window ([#1251](https://github.com/Egoushka/chargehand/issues/1251)) ([0adb684](https://github.com/Egoushka/chargehand/commit/0adb68446876af208b05338f607dd9e1f1886857))
+
+## [0.19.50](https://github.com/Egoushka/chargehand/compare/v0.19.49...v0.19.50) (2026-12-14)
+
+
+### Features
+
+* **admit:** room from measured CPU time and leases inside a lease ([#1249](https://github.com/Egoushka/chargehand/issues/1249)) ([1874914](https://github.com/Egoushka/chargehand/commit/1874914af1fda9dc5b78f9e172865cfd0b1a1a83))
+
+## [0.19.49](https://github.com/Egoushka/chargehand/compare/v0.19.48...v0.19.49) (2026-12-14)
+
+
+### Features
+
+* **pool:** read the line and a finished signal per item ([#1245](https://github.com/Egoushka/chargehand/issues/1245)) ([29810ad](https://github.com/Egoushka/chargehand/commit/29810ad7da23fb30ca0b932d7d7f302168c992e6))
+* **route:** decide the engine rung in chargehand ([#1247](https://github.com/Egoushka/chargehand/issues/1247)) ([eecf82a](https://github.com/Egoushka/chargehand/commit/eecf82a86598433891bf640d7a29a3e7fbbd1e12))
+
+
+### Bug Fixes
+
+* **pool:** answer a task the pool refuses as invalid with 400, not 409 ([#1248](https://github.com/Egoushka/chargehand/issues/1248)) ([ffe907e](https://github.com/Egoushka/chargehand/commit/ffe907ec69fce627a8770dffbb9175a0e97bf257))
+
+## [0.19.48](https://github.com/Egoushka/chargehand/compare/v0.19.47...v0.19.48) (2026-12-14)
+
+
+### Features
+
+* **server:** POST /v1/admit/leases, admission takes a claim ([#1243](https://github.com/Egoushka/chargehand/issues/1243)) ([53a2763](https://github.com/Egoushka/chargehand/commit/53a2763416c82d9b13dbf3eeae9c2707a573beee))
+
+## [0.19.47](https://github.com/Egoushka/chargehand/compare/v0.19.46...v0.19.47) (2026-12-14)
+
+
+### Features
+
+* **server:** GET /v1/ledger, a door to the pool ledger ([#1242](https://github.com/Egoushka/chargehand/issues/1242)) ([f09bf34](https://github.com/Egoushka/chargehand/commit/f09bf3498180c470d7b39018fc81083c7718f416))
+* **server:** GET /v1/route, a door to the budget router ([#1241](https://github.com/Egoushka/chargehand/issues/1241)) ([d1af0d9](https://github.com/Egoushka/chargehand/commit/d1af0d92e43ddc9c1eb16c400fc388a93e3bb8ce))
+* **server:** POST /v1/pool/items, a door to the task pool ([#1239](https://github.com/Egoushka/chargehand/issues/1239)) ([326793f](https://github.com/Egoushka/chargehand/commit/326793f5ca2d8f4e5e5121ce77eb6237c45c9555))
+
+## [0.19.46](https://github.com/Egoushka/chargehand/compare/v0.19.45...v0.19.46) (2026-12-14)
+
+
+### Features
+
+* **landing:** leases with heartbeats and a snapshot-verified worktree reaper (ADR 0102) ([#1158](https://github.com/Egoushka/chargehand/issues/1158)) ([7759ea6](https://github.com/Egoushka/chargehand/commit/7759ea6ef7772803402b65649d331fd300ac5102))
+* **pool:** items wait on a result and a no-model waiter queues one continuation (ADR 0106) ([#1236](https://github.com/Egoushka/chargehand/issues/1236)) ([57241a2](https://github.com/Egoushka/chargehand/commit/57241a2dd625886d33af2e5fb576f5fd0a6ef459))
+* **server:** GET /v1/admit, one admission answer from the live probes ([#1235](https://github.com/Egoushka/chargehand/issues/1235)) ([d0b2a41](https://github.com/Egoushka/chargehand/commit/d0b2a41c3fe6a289c2bd4fd7a363ebb99a71ffd5))
+
+
+### Bug Fixes
+
+* **landing:** a thrown landing holds one change, required checks are the service's, a check cannot hang the queue ([#1234](https://github.com/Egoushka/chargehand/issues/1234)) ([e2c1811](https://github.com/Egoushka/chargehand/commit/e2c181181d23f6fe27efc8eeec69c6a13971dba0))
+* **ledger:** serve every price row with match and cache_write_1h (ADR 0110) ([#1238](https://github.com/Egoushka/chargehand/issues/1238)) ([20bdcc6](https://github.com/Egoushka/chargehand/commit/20bdcc6192cc7fbed47048f005c0329e13a23d8a))
+* **server:** parse the admit mem bytes with the invariant culture ([#1237](https://github.com/Egoushka/chargehand/issues/1237)) ([a310d78](https://github.com/Egoushka/chargehand/commit/a310d7819fee1b84def4f22128283fe14456de7c))
+
+
+### Performance Improvements
+
+* **build:** skip analyzers in dev builds, keep them in the gate ([#1231](https://github.com/Egoushka/chargehand/issues/1231)) ([e64cc85](https://github.com/Egoushka/chargehand/commit/e64cc857a3e5b1e6dc79b48d912a71b0c24ee289))
+
 ## [0.19.45](https://github.com/Egoushka/chargehand/compare/v0.19.44...v0.19.45) (2026-12-13)
 
 

@@ -28,6 +28,9 @@ public interface ILoadGovernor
     /// <summary>Asks once. <paramref name="serving"/>: the start serves a parent that already runs and waits for it, so one such start is never held (no deadlock).</summary>
     Task<LoadVerdict> TryStartAsync(bool serving, CancellationToken ct);
 
+    /// <summary>Asks without starting: the verdict <see cref="TryStartAsync"/> would give now, with nothing counted and no state moved. For callers that only need to know whether the box has room.</summary>
+    Task<LoadVerdict> PeekAsync(bool serving, CancellationToken ct);
+
     /// <summary>A start admitted by <see cref="TryStartAsync"/> has ended; waiters ask again at once.</summary>
     void Ended();
 
@@ -93,6 +96,20 @@ public sealed class LoadGovernor(IReadOnlyList<ILoadProbe> probes, int? ceiling 
         }
     }
 
+    public async Task<LoadVerdict> PeekAsync(bool serving, CancellationToken ct)
+    {
+        var readings = await ReadAllAsync(ct);
+        lock (_lock)
+        {
+            if (ceiling is { } cap && _running >= cap)
+                return new LoadVerdict(false, TimeSpan.Zero, $"{_running} running, the operator's ceiling");
+            if (readings.Count == 0 && _running > 0)
+                return new LoadVerdict(false, TimeSpan.Zero, "no load probe answers: one start at a time");
+            var (full, _) = Assess(readings, commit: false);
+            return full is not null && _running > 0 ? new LoadVerdict(false, TimeSpan.Zero, full) : new LoadVerdict(true, TimeSpan.Zero);
+        }
+    }
+
     public void Ended()
     {
         TaskCompletionSource old;
@@ -142,23 +159,29 @@ public sealed class LoadGovernor(IReadOnlyList<ILoadProbe> probes, int? ceiling 
     }
 
     /// <summary>What is full (null when nothing is) and the highest pressure, the share of capacity in use, among the probes.</summary>
-    private (string? Full, double? Pressure) Assess(List<(string Name, LoadReading Reading)> readings)
+    private (string? Full, double? Pressure) Assess(List<(string Name, LoadReading Reading)> readings, bool commit = true)
     {
         var moved = false;
         foreach (var (name, reading) in readings)
         {
             if (!_lastUsed.TryGetValue(name, out var before) || before != reading.Used)
                 moved = true;
-            _lastUsed[name] = reading.Used;
+            if (commit)
+                _lastUsed[name] = reading.Used;
         }
         // A start shows in the next changed reading; until then it is counted at its own weight.
+        var unsettled = _unsettled;
         if (moved)
-            _unsettled = 0;
+        {
+            unsettled = 0;
+            if (commit)
+                _unsettled = 0;
+        }
         string? full = null;
         double? worst = null;
         foreach (var (name, reading) in readings)
         {
-            var projected = reading.Used + _unsettled * reading.PerStart;
+            var projected = reading.Used + unsettled * reading.PerStart;
             var pressure = projected / reading.Capacity;
             worst = Math.Max(worst ?? pressure, pressure);
             if (projected >= reading.Capacity)

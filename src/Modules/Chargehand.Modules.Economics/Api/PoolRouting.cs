@@ -56,10 +56,7 @@ public sealed class PoolRouting(PoolsSettings? settings, IRunLog log, TimeProvid
     {
         if (_router is null)
             return new(unrouted, null);
-        var now = _time.GetUtcNow();
-        var runs = (await log.ReadRunsAsync(ct)).Runs;
-        var weekly = _weekly = WeeklyOf(runs);
-        return _router.Choose(_router.TierFor(kind, size), dataClass, SpendOf(runs), now, Exhausted(now), weekly) switch
+        return await DecideAsync(kind, size, dataClass, ct) switch
         {
             RouteChoice choice => new(choice.Model, new RunRoute(choice.Pool, choice.Tier, choice.Model, DataClassName(dataClass)), choice.Warning is { } w ? $"pool '{choice.Pool}': {w}" : null),
             RouteWait wait => throw new PoolsWaitException(wait),
@@ -68,6 +65,17 @@ public sealed class PoolRouting(PoolsSettings? settings, IRunLog log, TimeProvid
                 "List the models whose provider does not train on prompts in a pool's no_training_models, or name the repository in owner_private_repos if it holds no personal or employer data."),
             _ => throw new InvalidOperationException("unknown route decision"),
         };
+    }
+
+    /// <summary>What the router would decide for one call now, without taking anything: the choice, a wait, or a block. Null with the router off. The one read the HTTP door and the call sites share.</summary>
+    public async Task<RouteDecision?> DecideAsync(string kind, string? size, DataClass dataClass, CancellationToken ct)
+    {
+        if (_router is null)
+            return null;
+        var now = _time.GetUtcNow();
+        var runs = (await log.ReadRunsAsync(ct)).Runs;
+        var weekly = _weekly = WeeklyOf(runs);
+        return _router.Choose(_router.TierFor(kind, size), dataClass, SpendOf(runs), now, Exhausted(now), weekly);
     }
 
     /// <summary>When a call of <paramref name="kind"/> could run again: null when one may run now, or the router is off. For a caller that holds a start rather than fails it.</summary>

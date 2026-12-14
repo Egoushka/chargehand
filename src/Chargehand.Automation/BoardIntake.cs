@@ -2,6 +2,7 @@ using System.Globalization;
 using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Driven;
+using Chargehand.Kernel;
 using Chargehand.Modules.Intake.Api;
 using Chargehand.Modules.Ledger.Api;
 
@@ -12,14 +13,14 @@ namespace Chargehand.Automation;
 /// becomes this key's and <c>active</c>), then a batch of one task starts with the item's checks as its acceptance. When the batch ends the item gets a post with the pull request (or why there is none)
 /// and, on a finished pull request, moves to <c>review</c>. A failed or lost batch leaves the item <c>active</c> with the reason posted, because the intake key can move an item to review only. A claimed
 /// item whose batch did not start is started again at the next poll. What it acted on is saved in <see cref="BoardState"/> before the post about it.</summary>
-public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunLog log, IRepositoryHeads heads, BoardState state, Func<double>? load = null, TimeProvider? clock = null,
+public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunLog log, IRepositoryHeads heads, BoardState state, Func<double?>? load = null, TimeProvider? clock = null,
     Action<string>? warn = null, ManagedClones? clones = null, Func<string, bool>? exists = null)
 {
     private const int MaxDetail = 600;
 
     private readonly TimeProvider _time = clock ?? TimeProvider.System;
     private readonly Action<string> _warn = warn ?? Warned;
-    private readonly Func<double> _load = load ?? LoadPerCpu;
+    private readonly Func<double?> _load = load ?? LoadPerCpu;
     private readonly CheckoutSources _checkouts = new(heads, clones, "board intake", warn ?? Warned, warn ?? Warned);
 
     private readonly Func<string, bool> _exists = exists ?? Directory.Exists;
@@ -28,19 +29,10 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
 
     private static void Warned(string message) => Console.Error.WriteLine($"chargehand: {message}");
 
-    /// <summary>The 1-minute load average over the CPU count; 0 where the host does not say.</summary>
-    public static double LoadPerCpu()
-    {
-        try
-        {
-            var first = File.ReadAllText("/proc/loadavg").Split(' ')[0];
-            return double.Parse(first, CultureInfo.InvariantCulture) / Environment.ProcessorCount;
-        }
-        catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException)
-        {
-            return 0;
-        }
-    }
+    /// <summary>The 1-minute load average over the CPU count, from the one reader every load gate uses (<see cref="ProcLoadProbe"/>); null where the host
+    /// does not say. Unknown is not idle: it used to read as 0, so a host with no <c>/proc/loadavg</c> admitted every item whatever its load.</summary>
+    public static double? LoadPerCpu() =>
+        new ProcLoadProbe().ReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult() is { Capacity: > 0 } reading ? reading.Used / reading.Capacity : null;
 
     /// <summary>Polls until <paramref name="ct"/> ends. A failed poll is reported and tried again at the next one.</summary>
     public async Task RunAsync(IBatchStarter starter, CancellationToken ct)
@@ -104,7 +96,10 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
             return $"{settings.MaxConcurrent.ToString(CultureInfo.InvariantCulture)} board batches are running";
         if (state.Starts.Count(s => s > now - TimeSpan.FromHours(1)) >= settings.MaxStartsPerHour)
             return $"{settings.MaxStartsPerHour.ToString(CultureInfo.InvariantCulture)} board batches started in the last hour";
-        var current = _load();
+        if (settings.MaxLoadPerCpu <= 0)
+            return null;
+        if (_load() is not { } current)
+            return "the load of this host cannot be read";
         return current > settings.MaxLoadPerCpu ? $"load is {current.ToString("0.00", CultureInfo.InvariantCulture)} per CPU, above {settings.MaxLoadPerCpu.ToString("0.00", CultureInfo.InvariantCulture)}" : null;
     }
 

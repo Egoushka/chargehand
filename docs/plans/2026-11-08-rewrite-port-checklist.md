@@ -100,8 +100,8 @@ Research is the module the answer pipeline lands in; ADR 0060 names it, and it a
 - [ ] Workspace: `src/Chargehand/Workspace/*` (`DrivenCheckout`, `RepositoryNames`, `ReviewedChange`, `RunWorkspace`).
 - [ ] Verification and support check: `src/Chargehand/Verification/*` (`Verifier`, `CitedText`, `GitEvidenceResolver`,
   `SupportCheck`, `SupportJudge`).
-- [ ] Signing: `src/Chargehand/Signing/ResultSigner.cs` (P4 signs a task's result in Research). `VerifyCli.cs` goes to
-  Hosts.Cli (section 5).
+- [x] Signing: `src/Chargehand/Signing/ResultSigner.cs` (with `SigningSettings`) is in `Modules.Research.Api`. `VerifyCli.cs` goes to
+  Hosts.Cli (section 5). The run-level tests (`SigningRunTests`) stay in `Chargehand.Tests` beside the orchestrator; `ResultSignerTests` in the Research tests cover the loader.
 - [ ] Worker node, results, plans: `src/Chargehand/Nodes/WorkerNode.cs`, `Results/*` (`ResultAssembler`, `ResultMerger`,
   `ReviewReuse`), `Plans/*` (`GraphRunner`, `SplitPlan`), `ChangeRun.cs`.
 - [ ] Orchestrator: `src/Chargehand/Orchestrator.cs` (844 lines; splits under the 400-line and CCN 15 budgets as it moves).

@@ -1,0 +1,2 @@
+<!-- The fixture stands alone, as the implementer sees it (scripts/blind-seed-batch.sh copies it out): none of the repo-wide build settings apply. -->
+<Project />

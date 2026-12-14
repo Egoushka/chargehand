@@ -14,6 +14,22 @@ public class LoadGovernorTests
 
     private static LoadReading Load(double used, double cores = 8) => new(used, cores, 1);
 
+    [Theory]
+    [InlineData("1.20 0.80 0.60 2/345 6789", 1.2)]
+    [InlineData("{ 2.50 1.10 0.90 }", 2.5)]
+    public async Task The_load_probe_reads_the_linux_file_and_the_macos_sysctl_shape(string text, double load)
+    {
+        var reading = await new ProcLoadProbe(() => text, 4).ReadAsync(CancellationToken.None);
+        Assert.Equal((load, 4), (reading!.Value.Used, reading.Value.Capacity));
+    }
+
+    [Fact]
+    public async Task A_load_the_host_does_not_say_is_unknown_not_idle()
+    {
+        Assert.Null(await new ProcLoadProbe(() => throw new FileNotFoundException("/proc/loadavg"), 4).ReadAsync(CancellationToken.None));
+        Assert.Null(await new ProcLoadProbe(() => null, 4).ReadAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task Low_load_admits_every_start_the_box_has_room_for_and_holds_the_rest()
     {
@@ -27,6 +43,34 @@ public class LoadGovernorTests
         }
         // Eight processors and a load of 0.5: eight starts fit while the ones not yet visible in the load count at one each.
         Assert.Equal(8, admitted);
+    }
+
+    [Fact]
+    public async Task A_peek_answers_as_a_start_would_and_counts_nothing()
+    {
+        var load = new Dial("load", Load(8));
+        var governor = new LoadGovernor([load]);
+        for (var i = 0; i < 5; i++)
+            Assert.True((await governor.PeekAsync(false, CancellationToken.None)).Admit, "with nothing running a peek admits, however often it is asked");
+        Assert.Equal(0, governor.Running);
+        Assert.True((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
+        var held = await governor.PeekAsync(false, CancellationToken.None);
+        Assert.False(held.Admit);
+        Assert.Contains("load", held.Detail);
+        Assert.Equal(1, governor.Running);
+        load.Value = Load(2);
+        Assert.True((await governor.PeekAsync(false, CancellationToken.None)).Admit);
+        Assert.Equal(1, governor.Running);
+    }
+
+    [Fact]
+    public async Task Peeks_leave_the_unsettled_starts_for_the_next_real_start_to_count()
+    {
+        var governor = new LoadGovernor([new Dial("load", Load(7))]);
+        Assert.True((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
+        for (var i = 0; i < 3; i++)
+            Assert.False((await governor.PeekAsync(false, CancellationToken.None)).Admit);
+        Assert.False((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
     }
 
     [Fact]

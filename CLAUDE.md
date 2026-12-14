@@ -50,6 +50,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Schemas: `schemas/<name>/v<major>/`; `$id` carries the major.
 - One version source: `Directory.Build.props`. Contract package versions by schema major.
 - Commits: Conventional Commits.
+- Dev builds skip the Roslyn analyzers when `DOTNET_FAST_COMPILE=1` (the devbox `dotnet` shim sets it outside CI); `DOTNET_FAST_COMPILE=0 dotnet build` runs them locally. CI and `scripts/check.sh` always run them (`FastBuildSwitchTests`).
 - Faster local builds: a gitignored `Directory.Build.local.props` next to `Directory.Build.props` is imported for local builds only (never when `CI=true`, `GITHUB_ACTIONS=true`, or under `scripts/check.sh`). Turning the analyzers off there cut a cold build to 18.5 s of CPU from 44 s (2026-12-08, issue #1200). `FastBuildSwitchTests` guards the import.
 
 ## Working rules
@@ -63,7 +64,6 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - `.claude/settings.json` asks before edits under `schemas/<name>/v<N>/`: published majors take additive changes only.
   `SchemaCompatTests` fails `scripts/check.sh` and CI on a breaking change since the latest `v*` tag.
 - Public text says "citations checked", not "claims verified", until the support check ships (ROADMAP.md, 0.8).
-- On the devbox `scripts/check.sh` stops at the Coyote rewrite step of `Chargehand.Modules.Batches.CoyoteTests` (`dotnet tool run coyote` exits 1) before any test runs. Run `dotnet test tests/Chargehand.Tests --filter ...` and `dotnet format --verify-no-changes` for the project you touched, and say so in the PR.
 - A new sentence in `docs/guide` needs a citation in its paragraph (a backticked path into `src/` or `tests/`, or `<!-- cites: path -->`), or `GuideClaimsTests` fails; a `cites:` marker must be the last thing on its line, one per line, or `chargehand claims check` (CI) calls it malformed. Run both locally after a docs change.
 - The `events` MCP tool and `GET /v1/events` share one filter set (`EventQuery`); a new filter goes into `EventFilter`, `SqliteEventLog.Select`, `EventRoutes.Query` and the tool's schema together. The tool list is asserted in `McpTests` and `StdioMcpTests`.
 - The CLI flag that should stop pnpm switching to the `packageManager` version does not work; set the environment
@@ -72,6 +72,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - `gh pr checks` fails with the devbox token: use `gh run list --commit <sha>` or `ws wait`.
 - `free_first` (ADR 0103): the deployed list is a copy kept in the deployment's own repository, so a grade change reaches the server by a pull request there. A free model's answer "Free usage limit reached" arrives as a failed result and falls through to the next model, which is the point; test fall-through with `ScriptedRuntime.GenerateFailures`. The fence (`FreeFence`) splits paths on `/` only (a backslash is part of a name on Linux) and follows links inside links; keep both when you touch it.
 - Never `pkill -f` or `pgrep -f` with a pattern that appears in your own command line; it matches your own shell.
+- Run `DOTNET_FAST_COMPILE=0 dotnet build` before shipping a `src/` change: the fast build skips the analyzers and CI runs them with warnings as errors (a CA1305 broke main on 2026-12-14).
 
 - `.claude/worktrees/agent-*` in a checkout come from Claude Code subagents, not from chargehand, and pile up (about 4 GB/day on nickel). `scripts/sweep-worktrees.sh [--apply] [repo]` removes the clean ones already in origin/main (ancestor or patch-id match); squash-merged ones it keeps, remove those by hand.
 - `prompt-ci` `gate` runs on the self-hosted `chargehand-eval` runner; a runner that is off used to leave the required status pending for up to a day. `gate-watchdog` in `prompt-ci.yml` now fails the status after 30 minutes unqueued and cancels the run: push or relabel to retry once the runner is back.

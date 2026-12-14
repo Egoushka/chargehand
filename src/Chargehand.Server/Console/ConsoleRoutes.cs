@@ -120,8 +120,64 @@ internal static class ConsoleRoutes
         // ADR 0110: the one price table, as stored, for every process that prices tokens (wheelhouse, feed-eater, scripts).
         app.MapGet("/v1/prices", () => Microsoft.AspNetCore.Http.Results.Text(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped.Json, "application/json"));
 
+        // One admission answer for every agent launcher on the box (peek: nothing is counted; cgroup_used and cgroup_max, in bytes, add the caller's own container: bound and cgroup_room_mb); the shape is the homelab governor's, so callers change only the URL and add the key.
+        app.MapGet("/v1/admit", async (HttpContext ctx) =>
+        {
+            var mem = ctx.Request.Query.TryGetValue("mem", out var raw) ? raw.ToString() : null;
+            long? bytes = null;
+            if (mem is not null)
+            {
+                if (!long.TryParse(mem, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                    return Json(ChargehandServer.Problem("mem must be a number of bytes"), StatusCodes.Status400BadRequest);
+                bytes = parsed;
+            }
+            var kind = ctx.Request.Query.TryGetValue("class", out var k) ? k.ToString() : null;
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            if (CgroupReading.FromQuery(ctx.Request.Query, out var cgroup) is { } bad)
+                return Json(ChargehandServer.Problem(bad), StatusCodes.Status400BadRequest);
+            if (cgroup is null)
+                return Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted));
+            // A read-only look at the caller's own container: the same bound a lease ask gets, no lease taken and no width promised.
+            var peek = await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted, new LeaseAsk(1, 1, null, cgroup));
+            return Json(peek with { GrantedCores = null });
+        });
+
         app.MapGet("/v1/router", async (HttpContext ctx) =>
             ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleRouter.BuildAsync(Context(ctx), ctx.RequestAborted)));
+
+        // What the pools did over a span: per run, per hour, per pool lane (the wheelhouse Pools tab reads this instead of keeping its own ledger).
+        app.MapGet("/v1/ledger", async (HttpContext ctx) =>
+        {
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            var c = Context(ctx);
+            var to = c.Now;
+            var from = to.AddDays(-1);
+            if (ctx.Request.Query.TryGetValue("to", out var rawTo) && !DateTimeOffset.TryParse(rawTo, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out to))
+                return Json(ChargehandServer.Problem("to is an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            from = to.AddDays(-1);
+            if (ctx.Request.Query.TryGetValue("from", out var rawFrom) && !DateTimeOffset.TryParse(rawFrom, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out from))
+                return Json(ChargehandServer.Problem("from is an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            if (from >= to)
+                return Json(ChargehandServer.Problem("from is before to"), StatusCodes.Status400BadRequest);
+            var data = (await c.IndexAsync(ctx.RequestAborted)).Data;
+            return Json(Chargehand.Modules.Economics.Api.LedgerReportBuilder.Build(data, c.Profile?.Pools, new Chargehand.Modules.Ledger.Api.PriceTable(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped), from, to, c.Now));
+        });
+
+        // The one door to the budget router: what it would decide for a call of this kind, size and data class (a peek; nothing is taken).
+        app.MapGet("/v1/route", async (HttpContext ctx) =>
+        {
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            var kind = ctx.Request.Query.TryGetValue("kind", out var k) ? k.ToString() : "";
+            if (kind.Length == 0)
+                return Json(ChargehandServer.Problem("kind is required: the route key (a preset name, or intake)"), StatusCodes.Status400BadRequest);
+            var size = ctx.Request.Query.TryGetValue("size", out var z) ? z.ToString() : null;
+            if (!ConsoleRoute.TryClass(ctx.Request.Query.TryGetValue("data_class", out var d) ? d.ToString() : null, out var dataClass))
+                return Json(ChargehandServer.Problem("data_class is restricted, public or owner_private"), StatusCodes.Status400BadRequest);
+            return Json(await ConsoleRoute.BuildAsync(Context(ctx), kind, size, dataClass, ctx.RequestAborted));
+        });
 
         app.MapGet("/v1/repositories", async (HttpContext ctx) =>
         {
@@ -135,6 +191,8 @@ internal static class ConsoleRoutes
 
         ConsoleActions.Map(app, Context);
         ConsoleDismissals.Map(app, Context);
+        ConsoleLease.Map(app, Context);
+        ConsolePlan.Map(app, Context);
         ConsoleLearnedHosts.Map(app, Context);
 
         app.MapGet("/v1/intake", (HttpContext ctx) => OwnerOnly(ctx) ?? Json(ConsoleIntake.Build(Context(ctx))));

@@ -5,6 +5,8 @@ public enum PoolStatus
 {
     Queued,
     Claimed,
+    /// <summary>The worker ended its turn on a result it does not hold; the pool waiter resolves it (ADR 0106).</summary>
+    Waiting,
     Done,
 }
 
@@ -21,6 +23,7 @@ public sealed record PoolScope(string Repository, string Area);
 /// <param name="Worker">The live worker holding a claimed item.</param>
 /// <param name="Issue">The GitHub issue this item fixes, when it is one; the worker's goal says <c>Fixes #n</c>.</param>
 /// <param name="Size"><c>S</c>, <c>M</c> or <c>L</c>; scales how many workers may hand over to each other. Null counts as <c>M</c>.</param>
+/// <param name="Kind">Null: a chargehand worker runs it. <see cref="SessionKind"/>: a named session of the caller runs it, so the starter never claims it and the caller closes it with the done route.</param>
 /// <param name="Reason">For a queued item, the check (or <c>starter</c>, <c>lost</c>, <c>ceiling</c>) that last held or released it.</param>
 public sealed record PoolItem(
     string Key,
@@ -38,8 +41,12 @@ public sealed record PoolItem(
     DateTimeOffset? ClaimedAt,
     DateTimeOffset? DoneAt,
     int? Issue = null,
-    string? Size = null)
+    string? Size = null,
+    string? Kind = null)
 {
+    /// <summary>The kind of an item a caller's own session runs.</summary>
+    public const string SessionKind = "session";
+
     public PoolScope Scope => new(Repository, Area);
 }
 
@@ -53,4 +60,10 @@ public sealed record PoolWorker(string Id, PoolScope Scope, long Tokens, DateTim
 public sealed record PoolRefusal(int Status, string Code, string Message);
 
 /// <summary>The written item and where it sits among its scope's queued items (1 = next).</summary>
-public sealed record Enqueued(PoolItem Item, int Position);
+public sealed record Enqueued(PoolItem Item, int Position, bool Replayed = false);
+
+/// <summary>Something a pool item can end its turn on: the kind says how to look, the key says what to look at (ADR 0106).</summary>
+public sealed record WaitCondition(string Kind, string Key);
+
+/// <summary>An item waiting on a condition, and the worker that handed it over.</summary>
+public sealed record PoolWait(PoolItem Item, WaitCondition Condition, string Worker, DateTimeOffset WaitedAt);

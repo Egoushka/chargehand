@@ -1,6 +1,13 @@
 GET /v1/accounts
 GET /v1/accounts/identity
 GET /v1/accounts/me
+GET /v1/admit
+GET /v1/admit/leases
+POST /v1/admit/leases
+DELETE /v1/admit/leases/{id}
+POST /v1/admit/leases/{id}/renew
+GET /v1/admit/plan
+POST /v1/admit/plan
 GET /v1/analytics
 POST /v1/approvals/{id}/approve
 POST /v1/approvals/{id}/decline
@@ -37,6 +44,7 @@ POST /v1/intake/rank
 GET /v1/intake/sources
 PUT /v1/intake/sources
 GET /v1/learn
+GET /v1/ledger
 GET /v1/limits/daily-warning
 PUT /v1/limits/daily-warning
 GET /v1/limits/run-approval
@@ -45,6 +53,12 @@ DELETE /v1/mcp/
 GET /v1/mcp/
 POST /v1/mcp/
 GET /v1/overview
+GET /v1/pool/items
+POST /v1/pool/items
+GET /v1/pool/items/{key}
+DELETE /v1/pool/items/{key}
+POST /v1/pool/items/{key}/done
+PUT /v1/pool/items/{key}/session
 GET /v1/prices
 GET /v1/pulls
 POST /v1/pulls/{owner}/{repo}/{number:int}/checks/rerun
@@ -53,6 +67,11 @@ GET /v1/pulls/conflicts
 GET /v1/pulls/train
 GET /v1/repositories
 POST /v1/resume
+GET /v1/route
+POST /v1/route/rung
+GET /v1/route/rungs
+PUT /v1/route/rungs
+POST /v1/route/rungs/up
 GET /v1/router
 GET /v1/runs
 POST /v1/runs
