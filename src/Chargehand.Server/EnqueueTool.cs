@@ -56,7 +56,8 @@ public static class EnqueueTool
         var request = Read(arguments);
         if (request is null)
             return new(null, "invalid: priority and pull_request are integers; the other arguments are strings", EnqueueFailure.Invalid);
-        if (request.Repository is { } repository && services.GetService<PoolRunStarter>() is { } starter && !starter.Knows(repository))
+        // An item the caller's own session runs is never started here, so its repository is a label and need not be one a worker can start on.
+        if (request.Kind is null && request.Repository is { } repository && services.GetService<PoolRunStarter>() is { } starter && !starter.Knows(repository))
             return new(null, "invalid: repository is not one of automation.github.repositories", EnqueueFailure.Invalid);
         var result = await pool.EnqueueAsync(request, ct).ConfigureAwait(false);
         if (result.Refusal is { } refusal)
