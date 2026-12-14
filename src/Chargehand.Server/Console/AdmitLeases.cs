@@ -7,7 +7,8 @@ namespace Chargehand.Server;
 /// <param name="Class">The caller's own class (interactive, build, test, heavy); echoed, and the key of the observed silences that set its expiry.</param>
 /// <param name="RssMb">Measured resident memory the caller reported; null until it reports one.</param>
 /// <param name="ParentId">The lease this one runs inside: its cores are part of the parent's, so it is not counted against the box a second time.</param>
-internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null)
+/// <param name="InCgroup">The caller sent a cgroup reading with it, so its memory is held against that cgroup and the next asker with one sees it.</param>
+internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null, bool InCgroup = false)
 {
     public DateTimeOffset ExpiresAt => Seen + Ttl;
 
@@ -74,10 +75,10 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         }
     }
 
-    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null)
+    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false)
     {
         var now = Now;
-        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId);
+        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId, inCgroup);
         lock (_lock)
             _held[lease.Id] = lease;
         return lease;

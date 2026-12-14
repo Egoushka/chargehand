@@ -67,10 +67,10 @@ internal static class ConsoleLease
         {
             if (ask.ParentId is not null)
                 return TakeInside(c, ask);
-            var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb));
+            var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup));
             if (!answer.Admit)
                 return Json(answer, StatusCodes.Status200OK);
-            var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl));
+            var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), inCgroup: ask.Cgroup is not null);
             return Json(answer with { Leases = answer.Leases + 1, LeasedCores = answer.LeasedCores + lease.Cores, LeasedMb = answer.LeasedMb + lease.PendingMb, LeaseId = lease.Id, ExpiresAt = lease.ExpiresAt },
                 StatusCodes.Status201Created);
         }
@@ -104,7 +104,7 @@ internal static class ConsoleLease
         return Json(Answer(true, "none", null, granted, lease), StatusCodes.Status201Created);
     }
 
-    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null);
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null);
 
     private sealed record Read(Ask? Value, string? Problem, bool Present);
 
@@ -132,8 +132,9 @@ internal static class ConsoleLease
                 problems.Add("width_cores and min_cores must be at least 1, and min_cores no more than width_cores");
             if (ttl is <= 0)
                 problems.Add("ttl_seconds must be above 0");
+            var cgroup = CgroupReading.Read(root, problems);
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
-                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id")), null, true);
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup), null, true);
         }
         catch (JsonException)
         {

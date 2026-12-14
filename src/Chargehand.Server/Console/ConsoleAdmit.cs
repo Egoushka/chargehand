@@ -13,8 +13,10 @@ namespace Chargehand.Server;
 /// <param name="UnseenCores">Measured: cores of leases that the window cannot show yet, <c>width * (1 - age / window)</c> for each lease younger than it.</param>
 /// <param name="WindowSeconds">Measured: how long the CPU window is.</param>
 /// <param name="ParentLeaseId">On a lease taken inside another: that one; it asked against its parent's cores and not the box's.</param>
+/// <param name="Bound">On a refusal: which bound refused, on a memory refusal, <c>host</c> (the box's own reading) or <c>cgroup</c> (the reading the caller sent for its own container).</param>
+/// <param name="CgroupRoomMb">When the caller sent a cgroup reading: MiB left in it before this request, its maximum less the reserve, what it uses and what the leases taken against it still have to grow into.</param>
 public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Running, string? Class, int RequestMb, HostBody? Host, int Leases = 0, int LeasedCores = 0, int LeasedMb = 0, int? RoomCores = null,
-    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null);
+    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null);
 
 /// <summary>The room on the box and how it was worked out.</summary>
 internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null)
@@ -25,7 +27,7 @@ internal sealed record RoomReading(int? Cores, string From, double? Free = null,
 }
 
 /// <summary>What a caller wants from a lease: a width in cores (at least <paramref name="MinCores"/> or it is refused) and, when it knows, its memory request in MiB.</summary>
-internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb);
+internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null);
 
 /// <summary>One answer to "may one more agent start on this box now?" from the live probes chargehand already uses to admit its own runs (ADR 0099, 0103), so a second implementation of admission is not needed. It peeks: nothing is counted as started.</summary>
 internal static class ConsoleAdmit
@@ -45,7 +47,8 @@ internal static class ConsoleAdmit
         var (leasedCores, leasedMb) = (leases.Sum(l => l.Cores), leases.Sum(l => l.PendingMb));
         var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
         var room = measure.Cores;
-        AdmitBody Refuse(string limit, string? detail) => Shown(new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room), measure);
+        long? cgroupRoom = ask?.Cgroup is { } reading ? reading.RoomMb(settings.ReserveMb, leases.Where(l => l.InCgroup).Sum(l => l.PendingMb)) : null;
+        AdmitBody Refuse(string limit, string? detail, string? bound = null) => Shown(new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, Bound: bound, CgroupRoomMb: cgroupRoom), measure);
         if (c.Runs.Halted)
             return Refuse("halt", RunService.HaltedMessage);
         var load = await c.Runs.PeekAsync(ct);
@@ -54,16 +57,21 @@ internal static class ConsoleAdmit
         using var admission = new HostAdmission(new HostProbe(), settings);
         var fit = admission.Assess(snapshot, requestMb);
         if (!fit.Fits)
-            return Refuse(fit.Detail?.Contains("memory", StringComparison.Ordinal) == true ? "memory" : "cpu", fit.Detail);
+        {
+            var memory = fit.Detail?.Contains("memory", StringComparison.Ordinal) == true;
+            return Refuse(memory ? "memory" : "cpu", fit.Detail, memory ? "host" : null);
+        }
         var wantCores = Math.Max(1, ask?.MinCores ?? 1);
         if (room is null && leases.Count > 0)
             return Refuse("cpu", "no host reading: one lease at a time");
         if (room < wantCores)
             return Refuse("cpu", measure.Detail(snapshot?.Cpus, leasedCores, running));
         if (host?.FreeAfterReserveMb is { } free && free - leasedMb < requestMb)
-            return Refuse("memory", $"{free - leasedMb} MiB free after the reserve and {leasedMb} MiB leased, {requestMb} MiB asked");
+            return Refuse("memory", $"{free - leasedMb} MiB free after the reserve and {leasedMb} MiB leased, {requestMb} MiB asked", "host");
+        if (cgroupRoom is { } left && left < requestMb)
+            return Refuse("memory", $"the caller's cgroup has {left} MiB left of its maximum after the {settings.ReserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", "cgroup");
         var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Max(ask.Cores, wantCores), room.Value);
-        return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted), measure);
+        return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted, CgroupRoomMb: cgroupRoom), measure);
     }
 
     internal static AdmitBody Shown(AdmitBody body, RoomReading measure) =>
