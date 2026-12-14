@@ -34,15 +34,19 @@ Option 2.
   session (its own transcript, live prices, the cache lifetime from its calls) against a fresh session with a brief, over the fleet's own median turns after a wake.
   This repository holds no threshold. The advice goes into the continuation's brief. When the tool is missing or fails, there is no advice and the successor is a
   fresh worker, which is what the pool always did.
-- The probes are `PoolWaitProbe`: `merge` (`gh pr view`) and `run` (`gh run view`), keys `owner/repo#number`, checked against that shape before they reach `gh`.
+- The probes are `PoolWaitProbe`: `merge` (`gh pr view`) and `run` (`gh run view`), keys `owner/repo#number`. `IWaitProbe.Problem` checks kind and key shape when the
+  wait is declared (refused `no_probe`, 422), so a malformed key never sits waiting. A tick looks at all waits at once; each look ends by the governor's period and
+  kills its child process when it does not.
+- The entry point is the MCP tool `wait` (owner only, listed with the pool, like `enqueue`): worker, item, kind, key, and the resume card's done and left. The pool
+  items table is not touched by a worker directly; `DoneAsync` removes a wait with its item.
 
 ## Consequences
 
 - Idle time of a waiting item costs no tokens: no model is started between the wait and its result (tested: the planner is not called while the wait is open).
 - Kinds without a probe (a landing, a deploy, a child session, a background task) are refused at declaration and stay in the worker's own session until a probe for
   them is added to `PoolWaitProbe`; the port needs no change for that.
-- A `resume` advice is recorded in the brief; waking the old session is the starter's step and is not built here (the pool's worker id is not yet mapped to a
-  wheelhouse session id).
+- A `resume` advice is recorded in the brief; waking the old session is deferred: the pool's worker id is not yet mapped to a wheelhouse session id, so the
+  planner is asked about the worker id and answers only when the workspace tool knows that id. Until the mapping exists the successor is a fresh worker.
 - Store version 3; an older binary refuses the file (existing rule for a newer version).
 
 ## Reopen if

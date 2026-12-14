@@ -49,12 +49,6 @@ public sealed partial class SqlitePoolStore : IDisposable
             stopped_note TEXT NOT NULL,
             written_at TEXT NOT NULL,
             taken_by TEXT NULL);
-        CREATE TABLE IF NOT EXISTS waits (
-            item_key TEXT PRIMARY KEY,
-            kind TEXT NOT NULL,
-            wait_key TEXT NOT NULL,
-            worker TEXT NOT NULL,
-            waited_at TEXT NOT NULL);
 
         """;
 
@@ -83,7 +77,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -225,7 +219,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         {
             foreach (var key in keys)
             {
-                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done';",
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done'; DELETE FROM waits WHERE item_key = $key;",
                     ("$reason", reason), ("$at", Stamp(now)), ("$key", key));
                 cmd.ExecuteNonQuery();
             }

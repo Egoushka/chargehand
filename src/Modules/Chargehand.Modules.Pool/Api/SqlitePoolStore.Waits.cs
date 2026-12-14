@@ -2,6 +2,17 @@ namespace Chargehand.Modules.Pool.Api;
 
 public sealed partial class SqlitePoolStore
 {
+    /// <summary>Added in store version 3 (ADR 0106); a table of its own, so no column of an older file changes.</summary>
+    private const string WaitsSchema = """
+        CREATE TABLE IF NOT EXISTS waits (
+            item_key TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            wait_key TEXT NOT NULL,
+            worker TEXT NOT NULL,
+            waited_at TEXT NOT NULL);
+
+        """;
+
     /// <summary>Moves a claimed item to waiting on <paramref name="condition"/> and writes the scope's resume card; false when the worker does not hold the item.</summary>
     public Task<bool> WaitAsync(string worker, string itemKey, WaitCondition condition, ResumeCard card, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync((db, tx) =>

@@ -210,6 +210,35 @@ public class PoolServerTests
     }
 
     [Fact]
+    public async Task The_wait_tool_is_listed_with_the_pool_and_refuses_a_worker_that_holds_nothing()
+    {
+        await using var s = await StartWithPool();
+        await using var client = await Connect(s, TestServer.Key);
+        Assert.Contains(WaitTool.Name, (await client.ListToolsAsync()).Select(t => t.Name));
+
+        var stranger = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "merge", ["key"] = "owner/repo#7", ["done"] = "d", ["left"] = "l" });
+        var unwatched = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "deploy", ["key"] = "x", ["done"] = "d", ["left"] = "l" });
+        var incomplete = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none" });
+
+        Assert.StartsWith("not_held:", Text(stranger), StringComparison.Ordinal);
+        Assert.StartsWith("no_probe:", Text(unwatched), StringComparison.Ordinal);
+        Assert.StartsWith("invalid:", Text(incomplete), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_sessions_run_token_may_not_put_items_to_wait()
+    {
+        await using var s = await StartWithPool();
+        var token = s.Tokens.Issue(new RunTokenClaims("run-parent", s.WorkerRoot, "0000000", null, null, DateTimeOffset.UtcNow.AddHours(1)), DateTimeOffset.UtcNow);
+        await using var client = await Connect(s, token);
+
+        var call = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w", ["item"] = "k", ["kind"] = "merge", ["key"] = "owner/repo#7", ["done"] = "d", ["left"] = "l" });
+
+        Assert.True(call.IsError);
+        Assert.StartsWith("forbidden:", Text(call), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_repository_the_server_does_not_work_on_is_refused_without_quoting_it()
     {
         await using var s = await StartWithPool();

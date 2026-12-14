@@ -110,10 +110,27 @@ public sealed class PoolWaitTests
 
         var refusal = await waiter.DeclareAsync(worker, item.Key, new WaitCondition("deploy", "x"), Card, None);
         var stranger = await waiter.DeclareAsync("w-other", item.Key, Merge, Card, None);
+        var malformed = await waiter.DeclareAsync(worker, item.Key, new WaitCondition("merge", "not a key"), Card, None);
 
         Assert.Equal("no_probe", refusal?.Code);
+        Assert.Equal("no_probe", malformed?.Code);
         Assert.Equal("not_held", stranger?.Code);
         Assert.Equal(PoolStatus.Claimed, Assert.Single(await kit.Pool.ItemsAsync(null, None)).Status);
+    }
+
+    [Fact]
+    public async Task An_item_marked_done_while_waiting_loses_its_wait()
+    {
+        using var kit = new PoolKit();
+        var (waiter, probe, _) = Waiter(kit);
+        var (worker, item) = await StartAsync(kit);
+        Assert.Null(await waiter.DeclareAsync(worker, item.Key, Merge, Card, None));
+
+        await kit.Pool.DoneAsync([item.Key], "withdrawn", None);
+        probe.Outcome = "merged";
+
+        Assert.Empty(await kit.Pool.WaitingAsync(None));
+        Assert.Empty(await waiter.CheckAsync(None));
     }
 
     [Fact]
@@ -167,7 +184,8 @@ public sealed class PoolWaitTests
 
         public bool Throw { get; set; }
 
-        public bool Handles(string kind) => kind is "merge" or "run";
+        public string? Problem(WaitCondition condition) =>
+            condition.Kind is not ("merge" or "run") ? "no probe watches this kind of wait" : condition.Key.Contains('#', StringComparison.Ordinal) ? null : "a wait key is owner/repo#number";
 
         public Task<string?> OutcomeAsync(WaitCondition condition, CancellationToken ct)
         {

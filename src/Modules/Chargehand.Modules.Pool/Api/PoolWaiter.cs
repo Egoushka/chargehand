@@ -3,8 +3,8 @@ namespace Chargehand.Modules.Pool.Api;
 /// <summary>How the waiter looks at one kind of wait (ADR 0106). The host supplies it; the pool holds no knowledge of GitHub, landings or sessions.</summary>
 public interface IWaitProbe
 {
-    /// <summary>Whether this probe can look at <paramref name="kind"/>; a wait nobody can watch is refused when declared.</summary>
-    bool Handles(string kind);
+    /// <summary>Why this probe cannot watch <paramref name="condition"/> (a kind it does not know, a key of the wrong shape), or null when it can; a wait nobody can watch is refused when declared.</summary>
+    string? Problem(WaitCondition condition);
 
     /// <summary>How the condition ended, or null while it is still open.</summary>
     Task<string?> OutcomeAsync(WaitCondition condition, CancellationToken ct);
@@ -31,8 +31,8 @@ public sealed class PoolWaiter(TaskPool pool, IWaitProbe probe, IWakePlanner pla
     {
         ArgumentNullException.ThrowIfNull(condition);
         ArgumentNullException.ThrowIfNull(card);
-        if (!probe.Handles(condition.Kind))
-            return new PoolRefusal(422, "no_probe", "no probe watches this kind of wait; the worker goes on itself");
+        if (probe.Problem(condition) is { } problem)
+            return new PoolRefusal(422, "no_probe", problem);
         return await pool.WaitAsync(worker, itemKey, condition, card, ct).ConfigureAwait(false)
             ? null
             : new PoolRefusal(409, "not_held", "the worker does not hold this item");
@@ -41,25 +41,31 @@ public sealed class PoolWaiter(TaskPool pool, IWaitProbe probe, IWakePlanner pla
     /// <summary>One pass over the waiting items: each one whose condition has ended gets its continuation item, once.</summary>
     public async Task<IReadOnlyList<PoolItem>> CheckAsync(CancellationToken ct)
     {
+        var waits = await pool.WaitingAsync(ct).ConfigureAwait(false);
+        // One look per wait, all at once: a slow gh call holds up only its own wait.
+        var outcomes = await Task.WhenAll(waits.Select(w => LookAsync(w, ct))).ConfigureAwait(false);
         var queued = new List<PoolItem>();
-        foreach (var wait in await pool.WaitingAsync(ct).ConfigureAwait(false))
+        for (var i = 0; i < waits.Count; i++)
         {
-            string? outcome;
-            try
-            {
-                outcome = await probe.OutcomeAsync(wait.Condition, ct).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
+            if (outcomes[i] is not { } outcome)
                 continue;
-            }
-            if (outcome is null)
-                continue;
-            var advice = await AdviseAsync(wait.Worker, ct).ConfigureAwait(false);
-            if (await pool.ResolveWaitAsync(wait.Item.Key, Brief(wait, outcome, advice), ct).ConfigureAwait(false) is { } item)
+            var advice = await AdviseAsync(waits[i].Worker, ct).ConfigureAwait(false);
+            if (await pool.ResolveWaitAsync(waits[i].Item.Key, Brief(waits[i], outcome, advice), ct).ConfigureAwait(false) is { } item)
                 queued.Add(item);
         }
         return queued;
+    }
+
+    private async Task<string?> LookAsync(PoolWait wait, CancellationToken ct)
+    {
+        try
+        {
+            return await probe.OutcomeAsync(wait.Condition, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     private async Task<WakeAdvice?> AdviseAsync(string worker, CancellationToken ct)
