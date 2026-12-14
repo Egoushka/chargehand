@@ -55,20 +55,22 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
 
     public async Task<IReadOnlyList<RunSummary>> ListAsync(RunListQuery query, CancellationToken ct)
     {
-        var data = await ReadRunsAsync(ct);
-        var finished = data.Runs.GroupBy(r => r.RunId).ToDictionary(g => g.Key, g => g.Last());
-        var rows = new List<RunSummary>();
-        foreach (var start in data.Starts.GroupBy(s => s.RunId).Select(g => g.Last()))
+        var look = RunLogLookup.Of(await ReadRunsAsync(ct));
+        var limit = Math.Clamp(query.Limit, 1, 500);
+        List<RunSummary> rows = [];
+        // Newest first, so the rows asked for are the first ones that pass: a summary is built for those only, not for every run in the log.
+        foreach (var start in look.NewestFirst)
         {
             if (!Matches(query, start))
                 continue;
-            finished.TryGetValue(start.RunId, out var run);
-            var summary = SummaryOf(start, run);
-            if (query.Status is { } wanted && wanted != summary.Status)
+            look.Finished.TryGetValue(start.RunId, out var run);
+            if (query.Status is { } wanted && wanted != StateOf(start, run))
                 continue;
-            rows.Add(summary);
+            rows.Add(SummaryOf(start, run));
+            if (rows.Count == limit)
+                break;
         }
-        return [.. rows.OrderByDescending(r => r.StartedAt).Take(Math.Clamp(query.Limit, 1, 500))];
+        return rows;
     }
 
     /// <summary>Whether a start record passes the query's filters that do not need the run record.</summary>
@@ -84,11 +86,13 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
 
     /// <summary>The run-summary/v1 row of a run: from its start record and, once it finished, its run record.</summary>
     public static RunSummary SummaryOf(StartRecord start, RunRecord? run) => Paid(
-        new("run-summary/v1", start.RunId, run is not null ? RunStatus.StateOf(run.Result.Status) : start.OwnerAlive() ? RunState.Running : RunState.Lost, run?.Preset ?? start.Request.Context.Preset,
+        new("run-summary/v1", start.RunId, StateOf(start, run), run?.Preset ?? start.Request.Context.Preset,
             start.Started, start.ParentRunId, null, run?.Finished, run?.Result.Usage.Usd, ArtifactField(run?.Result, "branch", "branch"), ArtifactField(run?.Result, "pull-request", "url"),
             run?.Result.Error?.Code, start.Actor, start.Request.Driven is null ? "single" : "batch", start.Request.Context.Repository?.Path,
             run is null ? null : run.Result.Usage.Input + run.Result.Usage.Output, start.Request.Context.Repository?.Commit)
         { Name = RunNames.Of(start.RunId) }, run);
+
+    private static RunState StateOf(StartRecord start, RunRecord? run) => run is not null ? RunStatus.StateOf(run.Result.Status) : start.OwnerAlive() ? RunState.Running : RunState.Lost;
 
     /// <summary>The row with who paid for the run and how much of the subscription's windows it had used (ADR 0082, 0098): only a finished run's record holds them.</summary>
     private static RunSummary Paid(RunSummary row, RunRecord? run) => row with { Credential = run?.Credential, SubscriptionUsage = run?.SubscriptionUsage };
@@ -209,7 +213,7 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
         }, ct);
         if (held is not null)
             return held;
-        var data = new RunLogData(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
+        var data = new RunLogData(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct, reuse: true), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct, reuse: true), [], []);
         // A read that raced an append stores nothing newer than what it decoded: the next read compares the version and decodes again.
         await Index.ReadAsync(i =>
         {
@@ -217,6 +221,7 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
             {
                 i.RunsDecoded = new(data);
                 i.RunsDecodedVersion = version;
+                i.KeepOnly(starts.Concat(runs));
             }
             return 0;
         }, ct);

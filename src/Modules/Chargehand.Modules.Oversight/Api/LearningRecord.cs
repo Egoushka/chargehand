@@ -107,13 +107,15 @@ public sealed class JsonlLearningStore(string path) : ILearningStore
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    private readonly LearningIndex _index = new(path);
+
     public async Task AppendAsync(LearningRecord record, CancellationToken ct)
     {
         var node = JsonSerializer.SerializeToNode(record, LearningJsonContext.Default.LearningRecord)!;
         await Gate.WaitAsync(ct);
         try
         {
-            if (Parse(await Text(ct)).Tasks.TryGetValue(KeyOf(record), out var held) && Same(held, record))
+            if (await _index.ReadAsync(i => i.Tasks.TryGetValue(KeyOf(record), out var held) ? held : null, ct) is { } held && Same(held, record))
                 return;
             await WriteLine("task", node, ct);
         }
@@ -149,56 +151,14 @@ public sealed class JsonlLearningStore(string path) : ILearningStore
         }
     }
 
-    public async Task<IReadOnlyList<LearningEntry>> ReadAsync(CancellationToken ct, bool includeBench = false)
-    {
-        var (tasks, outcomes, autopsies) = Parse(await Text(ct));
-        return [.. tasks.Values.Where(t => includeBench || !t.Bench).OrderBy(t => t.At)
-            .Select(t => new LearningEntry(t, outcomes.GetValueOrDefault(t.RunId), autopsies.GetValueOrDefault(t.RunId)))];
-    }
+    public async Task<IReadOnlyList<LearningEntry>> ReadAsync(CancellationToken ct, bool includeBench = false) =>
+        await _index.ReadAsync(i => i.Entries(includeBench), ct);
 
     private static (string Batch, string Task, string Run) KeyOf(LearningRecord record) => (record.BatchId, record.TaskId, record.RunId);
 
     /// <summary>Whether two records of one attempt say the same: all but when they were written.</summary>
     private static bool Same(LearningRecord a, LearningRecord b) =>
         JsonSerializer.Serialize(a with { At = default }, LearningJsonContext.Default.LearningRecord) == JsonSerializer.Serialize(b with { At = default }, LearningJsonContext.Default.LearningRecord);
-
-    private async Task<string> Text(CancellationToken ct)
-    {
-        if (!File.Exists(path))
-            return "";
-        var text = await File.ReadAllTextAsync(path, ct);
-        return text[..(text.LastIndexOf('\n') + 1)];
-    }
-
-    private static (Dictionary<(string, string, string), LearningRecord> Tasks, Dictionary<string, PrOutcomeRecord> Outcomes, Dictionary<string, AutopsyRecord> Autopsies) Parse(string text)
-    {
-        Dictionary<(string, string, string), LearningRecord> tasks = [];
-        Dictionary<string, PrOutcomeRecord> outcomes = [];
-        Dictionary<string, AutopsyRecord> autopsies = [];
-        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                var node = JsonNode.Parse(line)!.AsObject();
-                switch (node["type"]?.GetValue<string>())
-                {
-                    case "task" when node.Deserialize(LearningJsonContext.Default.LearningRecord) is { } task:
-                        tasks[KeyOf(task)] = task;
-                        break;
-                    case "pr_outcome" when node.Deserialize(LearningJsonContext.Default.PrOutcomeRecord) is { } outcome:
-                        outcomes[outcome.RunId] = outcome;
-                        break;
-                    case "autopsy" when node.Deserialize(LearningJsonContext.Default.AutopsyRecord) is { } autopsy:
-                        autopsies[autopsy.RunId] = autopsy;
-                        break;
-                }
-            }
-            catch (Exception e) when (e is JsonException or InvalidOperationException)
-            {
-            }
-        }
-        return (tasks, outcomes, autopsies);
-    }
 
     private async Task WriteLine(string type, JsonNode node, CancellationToken ct)
     {

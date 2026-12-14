@@ -38,11 +38,11 @@ internal sealed class ConsoleContext(ServerSettings settings, RunService runs, I
     {
         try
         {
-            return new RunIndex(withCalls ? await log.ReadAllAsync(ct) : await log.ReadRunsAsync(ct));
+            return RunIndex.Of(withCalls ? await log.ReadAllAsync(ct) : await log.ReadRunsAsync(ct));
         }
         catch (NotSupportedException)
         {
-            return new RunIndex(new([], [], [], []));
+            return RunIndex.Of(new([], [], [], []));
         }
     }
 
@@ -74,12 +74,16 @@ internal sealed class ConsoleContext(ServerSettings settings, RunService runs, I
 /// <summary>The records of the run log by run id: the latest start and the latest run record of each.</summary>
 internal sealed class RunIndex
 {
-    public RunIndex(RunLogData data)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RunLogData, RunIndex> Built = new();
+
+    private RunIndex(RunLogData data)
     {
-        Starts = data.Starts.GroupBy(s => s.RunId).ToDictionary(g => g.Key, g => g.Last());
-        Finished = data.Runs.GroupBy(r => r.RunId).ToDictionary(g => g.Key, g => g.Last());
+        (Starts, Finished) = (RunLogLookup.Of(data).Starts, RunLogLookup.Of(data).Finished);
         Data = data;
     }
+
+    /// <summary>The index of <paramref name="data"/>, built once: the log hands out the same data until a start or run line is added.</summary>
+    public static RunIndex Of(RunLogData data) => Built.GetValue(data, static d => new RunIndex(d));
 
     public RunLogData Data { get; }
 

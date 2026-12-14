@@ -54,13 +54,13 @@ public class RunLogIndexTests : IDisposable
 
         Assert.Equal(decoded, log.Loads);
 
-        // A new start line is new input: the records are decoded once more, and then not again.
+        // A new start line is new input: the new record is decoded, the records already held are not, and then nothing again.
         await log.AppendAsync(new StartRecord("r3", Now.AddMinutes(2), new string('0', 32), Runs.DraftRequest(), 1, null, "boot", "alice"), ct);
         var second = await log.ReadRunsAsync(ct);
         Assert.Equal(3, second.Starts.Count);
-        Assert.Equal(decoded + 3, log.Loads);
+        Assert.Equal(decoded + 1, log.Loads);
         Assert.Same(second, await log.ReadRunsAsync(ct));
-        Assert.Equal(decoded + 3, log.Loads);
+        Assert.Equal(decoded + 1, log.Loads);
 
         // A call line changes neither the starts nor the runs, so the console's run index stays as it was.
         await File.AppendAllTextAsync(path, "{\"type\":\"call\",\"run_id\":\"r3\"}\n");

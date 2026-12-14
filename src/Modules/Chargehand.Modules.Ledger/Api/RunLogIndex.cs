@@ -124,6 +124,8 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
         _scannedTo = 0;
         RunsVersion++;
         RunsDecoded = null;
+        lock (_held)
+            _held.Clear();
         Starts = [];
         Runs = [];
         CallLines = [];
@@ -171,25 +173,64 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
     private static string? StringOf(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    /// <summary>The records at <paramref name="lines"/>, read from the file one seek each.</summary>
-    public async Task<List<T>> LoadAsync<T>(IReadOnlyList<LineRef> lines, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken ct)
+    /// <summary>The records at <paramref name="lines"/>, read from the file one seek each. With <paramref name="reuse"/> a record that is still held from an earlier read of the same line is not decoded again,
+    /// so the console's run index, which is rebuilt whenever a run starts or ends, decodes the lines added since and none of the rest.</summary>
+    public async Task<List<T>> LoadAsync<T>(IReadOnlyList<LineRef> lines, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken ct, bool reuse = false) where T : class
     {
         List<T> records = new(lines.Count);
-        if (lines.Count == 0)
-            return records;
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+        FileStream? file = null;
         var buffer = new byte[4096];
-        foreach (var line in lines)
+        try
         {
-            if (buffer.Length < line.Length)
-                buffer = new byte[line.Length];
-            file.Seek(line.Offset, SeekOrigin.Begin);
-            await file.ReadExactlyAsync(buffer.AsMemory(0, line.Length), ct);
-            records.Add(JsonSerializer.Deserialize(buffer.AsSpan(0, line.Length), type)!);
-            Loads++;
-            WorkCounters.Add("runlog load");
-            WorkCounters.Add("runlog load bytes", line.Length);
+            foreach (var line in lines)
+            {
+                if (reuse && Held(line.Offset) is T kept)
+                {
+                    records.Add(kept);
+                    continue;
+                }
+                file ??= new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.RandomAccess);
+                if (buffer.Length < line.Length)
+                    buffer = new byte[line.Length];
+                file.Seek(line.Offset, SeekOrigin.Begin);
+                await file.ReadExactlyAsync(buffer.AsMemory(0, line.Length), ct);
+                var record = JsonSerializer.Deserialize(buffer.AsSpan(0, line.Length), type)!;
+                records.Add(record);
+                if (reuse)
+                    Hold(line.Offset, record);
+                Loads++;
+                WorkCounters.Add("runlog load");
+                WorkCounters.Add("runlog load bytes", line.Length);
+            }
+        }
+        finally
+        {
+            if (file is not null)
+                await file.DisposeAsync();
         }
         return records;
+    }
+
+    /// <summary>Forgets the held records of lines that are no longer the latest of their run. Called with the index's lock held.</summary>
+    public void KeepOnly(IEnumerable<LineRef> lines)
+    {
+        var current = lines.Select(l => l.Offset).ToHashSet();
+        lock (_held)
+            foreach (var offset in _held.Keys.Where(o => !current.Contains(o)).ToList())
+                _held.Remove(offset);
+    }
+
+    private readonly Dictionary<long, WeakReference<object>> _held = [];
+
+    private object? Held(long offset)
+    {
+        lock (_held)
+            return _held.TryGetValue(offset, out var weak) && weak.TryGetTarget(out var record) ? record : null;
+    }
+
+    private void Hold(long offset, object record)
+    {
+        lock (_held)
+            _held[offset] = new WeakReference<object>(record);
     }
 }
