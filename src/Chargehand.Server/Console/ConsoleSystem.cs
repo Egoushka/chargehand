@@ -70,6 +70,7 @@ internal static class ConsoleSystem
 {
     public const string Contract = "system/v1";
 
+    // derive: a read of the runner's host that outlasts one admission poll (HostAdmission.Interval, 5 s) is stale before it arrives, so it is shown as unknown
     internal static readonly TimeSpan Probe = TimeSpan.FromSeconds(3);
 
     private static readonly IReadOnlyList<string> NotRecorded =
