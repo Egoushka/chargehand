@@ -12,6 +12,8 @@ public class AttemptBudgetTests
         public int Ended_;
         public int Running => 0;
 
+        public Task<LoadVerdict> PeekAsync(bool serving, CancellationToken ct) => Task.FromResult(new LoadVerdict(true, TimeSpan.Zero));
+
         public Task<LoadVerdict> TryStartAsync(bool serving, CancellationToken ct)
         {
             var n = Interlocked.Increment(ref Asked);

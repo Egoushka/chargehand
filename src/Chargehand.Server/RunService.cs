@@ -208,6 +208,12 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
 
     public void Resume() => Halted = false;
 
+    /// <summary>Runs the main governor counts as started and not yet ended.</summary>
+    public int Running => _gate.Running;
+
+    /// <summary>Whether the box has room for one more run now, from the same live probes that gate a start; nothing is counted or started (<c>GET /v1/admit</c>).</summary>
+    public Task<LoadVerdict> PeekAsync(CancellationToken ct) => _gate.PeekAsync(false, ct);
+
     /// <summary>request/v1 schema, a known preset, and caller blocks whose sha256 matches their text.</summary>
     public (RunRequest? Request, IReadOnlyList<string> Errors) Validate(JsonElement json)
     {

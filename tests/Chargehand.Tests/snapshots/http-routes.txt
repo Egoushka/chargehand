@@ -1,6 +1,7 @@
 GET /v1/accounts
 GET /v1/accounts/identity
 GET /v1/accounts/me
+GET /v1/admit
 GET /v1/analytics
 POST /v1/approvals/{id}/approve
 POST /v1/approvals/{id}/decline

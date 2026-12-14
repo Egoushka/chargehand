@@ -30,6 +30,34 @@ public class LoadGovernorTests
     }
 
     [Fact]
+    public async Task A_peek_answers_as_a_start_would_and_counts_nothing()
+    {
+        var load = new Dial("load", Load(8));
+        var governor = new LoadGovernor([load]);
+        for (var i = 0; i < 5; i++)
+            Assert.True((await governor.PeekAsync(false, CancellationToken.None)).Admit, "with nothing running a peek admits, however often it is asked");
+        Assert.Equal(0, governor.Running);
+        Assert.True((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
+        var held = await governor.PeekAsync(false, CancellationToken.None);
+        Assert.False(held.Admit);
+        Assert.Contains("load", held.Detail);
+        Assert.Equal(1, governor.Running);
+        load.Value = Load(2);
+        Assert.True((await governor.PeekAsync(false, CancellationToken.None)).Admit);
+        Assert.Equal(1, governor.Running);
+    }
+
+    [Fact]
+    public async Task Peeks_leave_the_unsettled_starts_for_the_next_real_start_to_count()
+    {
+        var governor = new LoadGovernor([new Dial("load", Load(7))]);
+        Assert.True((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
+        for (var i = 0; i < 3; i++)
+            Assert.False((await governor.PeekAsync(false, CancellationToken.None)).Admit);
+        Assert.False((await governor.TryStartAsync(false, CancellationToken.None)).Admit);
+    }
+
+    [Fact]
     public async Task Load_at_the_processor_count_holds_and_under_it_admits()
     {
         var load = new Dial("load", Load(8));

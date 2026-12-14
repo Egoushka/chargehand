@@ -120,6 +120,16 @@ internal static class ConsoleRoutes
         // ADR 0110: the one price table, as stored, for every process that prices tokens (wheelhouse, feed-eater, scripts).
         app.MapGet("/v1/prices", () => Microsoft.AspNetCore.Http.Results.Text(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped.Json, "application/json"));
 
+        // One admission answer for every agent launcher on the box (peek: nothing is counted); the shape is the homelab governor's, so callers change only the URL and add the key.
+        app.MapGet("/v1/admit", async (HttpContext ctx) =>
+        {
+            var mem = ctx.Request.Query.TryGetValue("mem", out var raw) ? raw.ToString() : null;
+            if (mem is not null && !long.TryParse(mem, out _))
+                return Json(ChargehandServer.Problem("mem must be a number of bytes"), StatusCodes.Status400BadRequest);
+            var kind = ctx.Request.Query.TryGetValue("class", out var k) ? k.ToString() : null;
+            return ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, mem is null ? null : long.Parse(mem), ctx.RequestAborted));
+        });
+
         app.MapGet("/v1/router", async (HttpContext ctx) =>
             ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleRouter.BuildAsync(Context(ctx), ctx.RequestAborted)));
 
