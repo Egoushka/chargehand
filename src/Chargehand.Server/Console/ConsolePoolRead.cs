@@ -30,6 +30,7 @@ internal static class ConsolePoolRead
                     return ChargehandServer.Json(ChargehandServer.Problem("done_since is an ISO 8601 time"), StatusCodes.Status400BadRequest);
             }
             var items = await pool.OpenAndDoneSinceAsync(since, ctx.RequestAborted).ConfigureAwait(false);
+            var sessions = await pool.SessionsAsync(items.Select(i => i.Key).ToList(), ctx.RequestAborted).ConfigureAwait(false);
             var places = new Dictionary<(string, string), int>();
             var queue = new List<object>();
             var done = new List<object>();
@@ -41,7 +42,7 @@ internal static class ConsolePoolRead
                     var scope = (item.Repository, item.Area);
                     places[scope] = place = places.GetValueOrDefault(scope) + 1;
                 }
-                (item.Status == PoolStatus.Done ? done : queue).Add(Row(item, place));
+                (item.Status == PoolStatus.Done ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key)));
             }
             done.Reverse();
             var workers = (await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false))
@@ -56,18 +57,19 @@ internal static class ConsolePoolRead
                 return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
             if (await pool.ItemAsync(key, ctx.RequestAborted).ConfigureAwait(false) is not { } item)
                 return ChargehandServer.Json(ChargehandServer.Problem("no such item"), StatusCodes.Status404NotFound);
-            return ChargehandServer.Json(Row(item, await pool.PositionAsync(item, ctx.RequestAborted).ConfigureAwait(false)), StatusCodes.Status200OK);
+            var session = (await pool.SessionsAsync([key], ctx.RequestAborted).ConfigureAwait(false)).GetValueOrDefault(key);
+            return ChargehandServer.Json(Row(item, await pool.PositionAsync(item, ctx.RequestAborted).ConfigureAwait(false), session), StatusCodes.Status200OK);
         });
     }
 
-    private static IResult? Refuse(HttpContext ctx) =>
+    internal static IResult? Refuse(HttpContext ctx) =>
         ChargehandServer.OwnerOnly(ctx) is { } refused ? refused
         : ctx.Items.ContainsKey(Chargehand.Modules.Accounts.Api.RunScope.ItemKey)
             ? ChargehandServer.Json(ChargehandServer.Problem("forbidden: only the owner reads the pool"), StatusCodes.Status403Forbidden)
             : null;
 
-    /// <summary>The item without its body; <c>position</c> is the place among the scope's queued items (1 = next) and 0 for any other state.</summary>
-    private static object Row(PoolItem i, int position) => new
+    /// <summary>The item without its body; <c>position</c> is the place among the scope's queued items (1 = next) and 0 for any other state; <c>session</c> is the one a caller recorded with <c>PUT /v1/pool/items/{key}/session</c>.</summary>
+    private static object Row(PoolItem i, int position, string? session) => new
     {
         key = i.Key,
         source = i.Source,
@@ -79,6 +81,7 @@ internal static class ConsolePoolRead
         state = i.Status.ToString().ToLowerInvariant(),
         position,
         worker = i.Worker,
+        session,
         reason = i.Reason,
         enqueued_at = i.EnqueuedAt,
         claimed_at = i.ClaimedAt,

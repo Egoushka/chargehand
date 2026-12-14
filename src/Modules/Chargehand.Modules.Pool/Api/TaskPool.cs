@@ -149,6 +149,15 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>One item by key in any state, or null.</summary>
     public Task<PoolItem?> ItemAsync(string key, CancellationToken ct) => store.ItemAsync(key, ct);
 
+    /// <summary>Takes a queued item out of the line (done, reason <c>cancelled</c>); see <see cref="SqlitePoolStore.CancelAsync"/>.</summary>
+    public Task<PoolCancel> CancelAsync(string key, CancellationToken ct) => store.CancelAsync(key, time.GetUtcNow(), ct);
+
+    /// <summary>Records the session an item ran on; false when there is no such item.</summary>
+    public Task<bool> SetSessionAsync(string key, string session, CancellationToken ct) => store.SetSessionAsync(key, session, ct);
+
+    /// <summary>The recorded session of each of the items, by key.</summary>
+    public Task<IReadOnlyDictionary<string, string>> SessionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct) => store.SessionsAsync(keys, ct);
+
     /// <summary>The item's place among its scope's queued items (1 = next); 0 when it is not queued.</summary>
     public async Task<int> PositionAsync(PoolItem item, CancellationToken ct) => item.Status == PoolStatus.Queued ? await store.PositionAsync(item, ct).ConfigureAwait(false) : 0;
 

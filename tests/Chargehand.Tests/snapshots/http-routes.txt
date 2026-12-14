@@ -56,6 +56,8 @@ GET /v1/overview
 GET /v1/pool/items
 POST /v1/pool/items
 GET /v1/pool/items/{key}
+DELETE /v1/pool/items/{key}
+PUT /v1/pool/items/{key}/session
 GET /v1/prices
 GET /v1/pulls
 POST /v1/pulls/{owner}/{repo}/{number:int}/checks/rerun

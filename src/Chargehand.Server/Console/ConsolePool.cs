@@ -6,7 +6,8 @@ namespace Chargehand.Server;
 
 /// <summary>
 /// <c>POST /v1/pool/items</c>: the queue's HTTP door (ADR 0099), the same write as the MCP tool "enqueue" so a launcher that has no MCP client queues a task
-/// the same way. Owner only, and a run token reaches nothing here. The body is the tool's arguments; the answer is the item's key and its place in the line.
+/// the same way. Owner only, and a run token reaches nothing here. The body is the tool's arguments; the answer is the item's key and its place in the line (201). With an
+/// <c>idempotency_key</c> the same key again from the same source writes nothing and answers the first item (200, <c>replayed</c> true).
 /// </summary>
 internal static class ConsolePool
 {
@@ -31,7 +32,7 @@ internal static class ConsolePool
             }
             var outcome = await EnqueueTool.EnqueueAsync(ctx.RequestServices, arguments, ctx.RequestAborted).ConfigureAwait(false);
             if (outcome.Reply is { } reply)
-                return ChargehandServer.Json(reply, StatusCodes.Status201Created);
+                return ChargehandServer.Json(reply, reply.Replayed ? StatusCodes.Status200OK : StatusCodes.Status201Created);
             var status = outcome.Failure switch
             {
                 EnqueueTool.EnqueueFailure.Off => StatusCodes.Status404NotFound,
