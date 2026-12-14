@@ -71,7 +71,17 @@ public sealed class LandingService
         return !needsMain || (await GitRunner.RunAsync(dir, ["rev-parse", "--verify", "-q", $"refs/heads/{branch}"], ct)).ExitCode == 0;
     }
 
-    public string DirOf(string repo) => Path.Combine(_options.Root, "repos", repo + ".git");
+    public string DirOf(string repo) => Path.Combine(_options.Root, "repos", Named(repo) + ".git");
+
+    /// <summary>A repository has one spelling, <c>owner/name</c>: <c>owner/./name</c> or <c>owner//name</c> opens the same store on disk while every
+    /// lookup by name (the required checks, the queue) sees another repository, so anything else is refused before it is used.</summary>
+    internal static string Named(string repo)
+    {
+        var parts = (repo ?? "").Split('/');
+        if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p.Trim('.').Length == 0 || !p.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+            throw new InvalidSubmissionException("repo must be owner/name");
+        return repo!;
+    }
 
     /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
     public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default)
@@ -153,7 +163,7 @@ public sealed class LandingService
         LandResult result;
         try
         {
-            sub = sub with { Checks = RequiredChecks.Merge(_options.Root, repo, sub.Checks) };
+            sub = sub with { Checks = RequiredChecks.Merge(_options.Root, Named(repo), sub.Checks) };
             result = await _run.RunAsync(OpenRepo(repo), sub, CancellationToken.None);
         }
         catch (InvalidSubmissionException e)
@@ -164,7 +174,8 @@ public sealed class LandingService
         {
             result = Fail(sub, LandOutcome.Held, "error", DiffScan.Redact(e.Message, _options.Literals ?? []).Text);
         }
-        await TidyAsync(repo, sub);
+        if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
+            await TidyAsync(repo, sub);
         Ledger.Append("verdict", sub.Id, sub.Repo, Fields(result));
         return result;
     }

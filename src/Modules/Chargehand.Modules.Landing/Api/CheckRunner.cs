@@ -80,9 +80,9 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 progressed();
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or IOException)
         {
-            // The check is over and a leftover child still holds the pipe: what was read stands.
+            // The check is over and a leftover child still holds the pipe (or the process was disposed under a read that did not stop): what was read stands.
         }
     }
 

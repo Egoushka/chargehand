@@ -299,6 +299,21 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal((outcome, reason), (res.Outcome.ToString(), res.Reason));
     }
 
+    [Theory]
+    [InlineData("owner/./app")]
+    [InlineData("owner//app")]
+    [InlineData("owner/app/../app")]
+    [InlineData("../app")]
+    [InlineData("owner/..")]
+    public async Task Another_spelling_of_a_repository_is_refused_so_it_cannot_land_without_the_floor(string alias)
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), """{"owner/app": [{"id": "floor", "command": "the-real-suite"}]}""");
+        _runner.RedFile = "red.txt";
+        var res = await _svc.SubmitAsync(Change("a1", ("red.txt", "t_alias\n")) with { Repo = alias, Checks = [] });
+
+        Assert.Equal((LandOutcome.Rejected, "invalid"), (res.Outcome, res.Reason));
+    }
+
     [Fact]
     public async Task A_check_that_leaves_a_child_holding_its_pipes_still_gets_its_verdict()
     {
