@@ -15,6 +15,11 @@
   </PropertyGroup>
   <!-- A personal, gitignored override for local edit-build-test loops (see CLAUDE.md). Never read in CI or by scripts/check.sh, which sets CHARGEHAND_FULL_CHECK. -->
   <Import Project="$(MSBuildThisFileDirectory)Directory.Build.local.props" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.local.props') And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'"/>
+  <!-- Dev-worktree and test builds on the devbox skip the Roslyn analyzers (about 60% of compile CPU, measured 2026-12-13). The gate keeps them:
+       CI sets CI=true, scripts/check.sh sets CHARGEHAND_FULL_CHECK=1. Source generators still run. DOTNET_FAST_COMPILE=0 runs them locally. -->
+  <PropertyGroup Condition="'$(DOTNET_FAST_COMPILE)' == '1' And '$(CI)' != 'true' And '$(GITHUB_ACTIONS)' != 'true' And '$(ContinuousIntegrationBuild)' != 'true' And '$(CHARGEHAND_FULL_CHECK)' != '1'">
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false"/>
   </ItemGroup>
