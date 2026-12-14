@@ -161,7 +161,7 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
             w.WriteString("seed_as_of", _seedAsOf);
             w.WriteStartArray("models");
             foreach (var r in rows)
-                WriteRow(w, r);
+                WriteRow(w, r, served: true);
             w.WriteEndArray();
             if (_engines is not null)
             {
@@ -187,30 +187,31 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
                 w.WriteString("refreshed_at", t.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
             w.WriteStartArray("models");
             foreach (var f in snap.Refreshed)
-                WriteRow(w, ToRow(f, [], []));
+                WriteRow(w, ToRow(f, [], []), served: false);
             w.WriteEndArray();
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    private static void WriteRow(Utf8JsonWriter w, Row r)
+    /// <summary>A served row carries every contract field (ADR 0110 amendment 2026-12-14): a datasheet-only row matches its own id and a vendor with no 1-hour cache price bills it as the 5-minute write. The persisted refresh file stays as the datasheet gave it.</summary>
+    private static void WriteRow(Utf8JsonWriter w, Row r, bool served)
     {
         w.WriteStartObject();
         w.WriteString("id", r.Id);
-        if (r.Patterns.Length > 0)
+        if (r.Patterns.Length > 0 || served)
         {
             w.WriteStartArray("match");
-            foreach (var p in r.Patterns)
+            foreach (var p in r.Patterns.Length > 0 ? r.Patterns : [$"^{Regex.Escape(r.Id)}$"])
                 w.WriteStringValue(p);
             w.WriteEndArray();
         }
-        Rates(w, r.Price.Input, r.Price.Output, r.Price.CacheRead, r.Price.CacheWrite, r.Price.CacheWrite1h);
+        Rates(w, r.Price.Input, r.Price.Output, r.Price.CacheRead, r.Price.CacheWrite, r.Price.CacheWrite1h, served);
         if (r.Price.LongPrompt is { } l)
         {
             w.WriteStartObject("long_prompt");
             w.WriteNumber("over_tokens", l.OverTokens);
-            Rates(w, l.Input, l.Output, l.CacheRead, l.CacheWrite, l.CacheWrite1h);
+            Rates(w, l.Input, l.Output, l.CacheRead, l.CacheWrite, l.CacheWrite1h, served);
             w.WriteEndObject();
         }
         w.WriteString("source_url", r.SourceUrl);
@@ -218,12 +219,13 @@ public sealed class PriceCatalog : IReadOnlyDictionary<string, ModelPrice>
         w.WriteEndObject();
     }
 
-    private static void Rates(Utf8JsonWriter w, decimal input, decimal output, decimal read, decimal write, decimal? write1h)
+    private static void Rates(Utf8JsonWriter w, decimal input, decimal output, decimal read, decimal write, decimal? write1h, bool served)
     {
         w.WriteNumber("input", input);
         w.WriteNumber("output", output);
         w.WriteNumber("cache_write", write);
-        if (write1h is { } h)
+        var hour = write1h ?? (served ? write : null);
+        if (hour is { } h)
             w.WriteNumber("cache_write_1h", h);
         w.WriteNumber("cache_read", read);
     }
