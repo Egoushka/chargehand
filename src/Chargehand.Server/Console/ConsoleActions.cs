@@ -31,6 +31,7 @@ internal static class ConsoleActions
             await RerunChecksAsync(context(ctx), PrincipalHttp.Of(ctx), owner, repo, number, ctx.RequestAborted));
 
         ConsoleMerge.Map(app, context);
+        ConsolePool.Map(app);
     }
 
     private static IResult Json(object body, int status) => ChargehandServer.Json(body, status);

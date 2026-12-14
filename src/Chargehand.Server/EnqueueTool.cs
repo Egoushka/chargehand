@@ -38,23 +38,31 @@ public static class EnqueueTool
 
     private static async Task<CallToolResult> CallAsync(RequestContext<CallToolRequestParams> context, CancellationToken ct)
     {
-        if (context.Services!.GetService<TaskPool>() is not { } pool)
-            return Error("the pool is off (http.pool)");
         var http = context.Services!.GetService<IHttpContextAccessor>()?.HttpContext;
         // A session's run token resolves to the owner too; a run must not queue work for workers outside its own grant.
         if (http is null || http.Items.ContainsKey(RunScope.ItemKey) || PrincipalHttp.Of(http) is not { IsOwner: true })
             return Error("forbidden: only the owner enqueues into the pool");
-        var request = Read(context.Params?.Arguments);
+        var outcome = await EnqueueAsync(context.Services!, context.Params?.Arguments, ct).ConfigureAwait(false);
+        return outcome.Reply is { } reply
+            ? new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(reply, Json) }] }
+            : Error(outcome.Problem!);
+    }
+
+    /// <summary>The queue's one write, shared by the MCP tool and <c>POST /v1/pool/items</c>; the caller has already checked that the principal is the owner and not a run.</summary>
+    internal static async Task<EnqueueOutcome> EnqueueAsync(IServiceProvider services, IDictionary<string, JsonElement>? arguments, CancellationToken ct)
+    {
+        if (services.GetService<TaskPool>() is not { } pool)
+            return new(null, "the pool is off (http.pool)", EnqueueFailure.Off);
+        var request = Read(arguments);
         if (request is null)
-            return Error("invalid: priority and pull_request are integers; the other arguments are strings");
-        if (request.Repository is { } repository && context.Services!.GetService<PoolRunStarter>() is { } starter && !starter.Knows(repository))
-            return Error("invalid: repository is not one of automation.github.repositories");
+            return new(null, "invalid: priority and pull_request are integers; the other arguments are strings", EnqueueFailure.Invalid);
+        if (request.Repository is { } repository && services.GetService<PoolRunStarter>() is { } starter && !starter.Knows(repository))
+            return new(null, "invalid: repository is not one of automation.github.repositories", EnqueueFailure.Invalid);
         var result = await pool.EnqueueAsync(request, ct).ConfigureAwait(false);
         if (result.Refusal is { } refusal)
-            return Error($"{refusal.Code}: {refusal.Message}");
+            return new(null, $"{refusal.Code}: {refusal.Message}", EnqueueFailure.Refused);
         var item = result.Item!;
-        var text = JsonSerializer.Serialize(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position), Json);
-        return new CallToolResult { Content = [new TextContentBlock { Text = text }] };
+        return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position), null, EnqueueFailure.None);
     }
 
     internal static EnqueueRequest? Read(IDictionary<string, JsonElement>? arguments)
@@ -75,5 +83,9 @@ public static class EnqueueTool
 
     private static CallToolResult Error(string text) => new() { IsError = true, Content = [new TextContentBlock { Text = text }] };
 
-    private sealed record Reply(string Key, string Repository, string Area, int Position);
+    internal enum EnqueueFailure { None, Off, Invalid, Refused }
+
+    internal sealed record EnqueueOutcome(Reply? Reply, string? Problem, EnqueueFailure Failure);
+
+    internal sealed record Reply(string Key, string Repository, string Area, int Position);
 }
