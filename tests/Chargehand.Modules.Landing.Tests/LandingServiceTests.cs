@@ -500,6 +500,28 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Null(_svc.SlowestLanding("other/repo"));
     }
 
+    [Fact]
+    public async Task A_restart_puts_back_every_landing_that_had_no_verdict_and_the_same_id_asked_again_gets_it()
+    {
+        var sub = Change("survives-restart", ("c.txt", "kept\n"));
+        // What the ended server left: its submission row and no verdict (the server wrote the row before it queued the landing).
+        new LandingLedger(Path.Combine(_dir.Path, "svc", "ledger.jsonl")).Append("submission", sub.Id, sub.Repo, new Dictionary<string, string[]>
+        {
+            ["head"] = [sub.Head],
+            ["incident"] = ["0"],
+            ["revert"] = ["0"],
+            ["check_id"] = [Unit.Id],
+            ["check_cmd"] = [Unit.Command],
+        });
+
+        var restarted = NewService(new GitMirror());
+        Assert.Equal(1, restarted.Recover());
+        var result = await restarted.SubmitAsync(sub);   // the client asks again: the same landing, not a second one
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(1, _runner.Calls);
+        Assert.Equal(0, NewService(new GitMirror()).Recover());   // it has its verdict now: nothing to put back
+    }
+
     /// <summary>A check that never ends until it is told to: the hung check of chargehand#1274.</summary>
     private sealed class BlockingRunner : ICheckRunner
     {
