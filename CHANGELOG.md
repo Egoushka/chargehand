@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.55](https://github.com/Egoushka/chargehand/compare/v0.19.54...v0.19.55) (2026-12-14)
+
+
+### Bug Fixes
+
+* **images:** a Dockerfile build stage on an older SDK than global.json pins fails a test, not the release ([#1266](https://github.com/Egoushka/chargehand/issues/1266)) ([4010b0b](https://github.com/Egoushka/chargehand/commit/4010b0b1885352b1bb27c89fc4ed3afc373ea4fc))
+
 ## [0.19.54](https://github.com/Egoushka/chargehand/compare/v0.19.53...v0.19.54) (2026-12-14)
 
 
