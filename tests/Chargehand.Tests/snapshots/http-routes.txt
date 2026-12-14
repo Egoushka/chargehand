@@ -61,6 +61,10 @@ GET /v1/pulls/train
 GET /v1/repositories
 POST /v1/resume
 GET /v1/route
+POST /v1/route/rung
+GET /v1/route/rungs
+PUT /v1/route/rungs
+POST /v1/route/rungs/up
 GET /v1/router
 GET /v1/runs
 POST /v1/runs
