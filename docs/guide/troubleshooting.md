@@ -92,7 +92,7 @@ Error code `runtime_unavailable`. The ACP agent, such as Codex, is started with 
 
 ### `dotnet` refuses to build, or says no compatible SDK is found
 
-`global.json` pins .NET SDK 10.0.100 and rolls forward to later feature bands, so you need the .NET 10 SDK ([quickstart](quickstart.md#prerequisites)). The exact text of this message comes from `dotnet`, not from chargehand; it is not verified here. <!-- cites: global.json -->
+`global.json` pins .NET SDK 11.0.100 and rolls forward to later feature bands, so you need the .NET 11 SDK ([quickstart](quickstart.md#prerequisites)). The exact text of this message comes from `dotnet`, not from chargehand; it is not verified here. <!-- cites: global.json -->
 
 ### `doctor` says `fail profile`
 
