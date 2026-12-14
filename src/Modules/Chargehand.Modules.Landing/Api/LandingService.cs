@@ -82,6 +82,7 @@ public sealed class LandingService
         lock (_lock)
         {
             // The same id again (a client that lost its connection asks again) is the same landing: it gets the same verdict, no second run.
+            // Only while it is in flight: a finished landing answers from the ledger, and a held one must run again when asked again.
             if (_known.TryGetValue(sub.Id, out var existing))
                 return existing.WaitAsync(ct);
             _known[sub.Id] = pending.Done.Task;
@@ -130,7 +131,20 @@ public sealed class LandingService
                 next = q.Items.First.Value;
                 q.Items.RemoveFirst();
             }
-            next.Done.SetResult(await LandAsync(repo, next.Sub));
+            LandResult result;
+            try
+            {
+                result = await LandAsync(repo, next.Sub);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // Whatever a landing throws ends that landing, never the queue: an escaped exception used to leave Running set with nobody draining,
+                // and every later submitter of the repository waited on a task nobody completed.
+                result = Fail(next.Sub, LandOutcome.Held, "error", e.GetType().Name);
+            }
+            lock (_lock)
+                _known.Remove(next.Sub.Id);
+            next.Done.SetResult(result);
         }
     }
 
@@ -139,13 +153,14 @@ public sealed class LandingService
         LandResult result;
         try
         {
+            sub = sub with { Checks = RequiredChecks.Merge(_options.Root, repo, sub.Checks) };
             result = await _run.RunAsync(OpenRepo(repo), sub, CancellationToken.None);
         }
         catch (InvalidSubmissionException e)
         {
             result = Fail(sub, LandOutcome.Rejected, "invalid", e.Message);
         }
-        catch (Exception e) when (e is InvalidOperationException or IOException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             result = Fail(sub, LandOutcome.Held, "error", DiffScan.Redact(e.Message, _options.Literals ?? []).Text);
         }

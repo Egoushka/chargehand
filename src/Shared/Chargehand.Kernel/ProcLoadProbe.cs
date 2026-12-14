@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Chargehand.Kernel;
 
-/// <summary>The one-minute load average against the processors this process may use: admit while it is under, hold at or over. No <c>/proc/loadavg</c> (not Linux): unknown.</summary>
+/// <summary>The one-minute load average against the processors this process may use: admit while it is under, hold at or over. A host that does not say: unknown.</summary>
 /// <param name="readLoadAverage">The text of the load average file; null reads the system's.</param>
 /// <param name="processors">Null: the processors the runtime says this process has.</param>
 public sealed class ProcLoadProbe(Func<string?>? readLoadAverage = null, int? processors = null) : ILoadProbe
@@ -13,16 +13,27 @@ public sealed class ProcLoadProbe(Func<string?>? readLoadAverage = null, int? pr
     {
         try
         {
-            var text = readLoadAverage is null ? File.ReadAllText("/proc/loadavg") : readLoadAverage();
-            var first = text?.Split(' ', 2)[0];
+            var text = readLoadAverage is null ? SystemLoadAverage() : readLoadAverage();
+            var first = text?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(part => part is not "{");
             return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var load)
                 ? ValueTask.FromResult<LoadReading?>(new LoadReading(load, processors ?? Environment.ProcessorCount, 1))
                 : ValueTask.FromResult<LoadReading?>(null);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return ValueTask.FromResult<LoadReading?>(null);
         }
+    }
+
+    /// <summary>Linux says it in <c>/proc/loadavg</c> ("1.20 0.80 ..."); macOS has no such file and says it through <c>sysctl -n vm.loadavg</c> ("{ 1.20 0.80 0.60 }").</summary>
+    private static string? SystemLoadAverage()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return File.ReadAllText("/proc/loadavg");
+        using var sysctl = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("sysctl", ["-n", "vm.loadavg"]) { RedirectStandardOutput = true });
+        var text = sysctl?.StandardOutput.ReadToEnd();
+        sysctl?.WaitForExit();
+        return sysctl?.ExitCode == 0 ? text : null;
     }
 }
 

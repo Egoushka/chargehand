@@ -208,6 +208,21 @@ public sealed class PoolTests
     }
 
     [Fact]
+    public async Task Two_repositories_whose_start_throws_alike_do_not_stop_the_scope_behind_them()
+    {
+        using var kit = new PoolKit();
+        await kit.AddAsync("a", "one", repository: "owner/one", pullRequest: 4);
+        await kit.AddAsync("a", "two", repository: "owner/two", pullRequest: 5);
+        await kit.AddAsync("b", "healthy", repository: "owner/three");
+        kit.Starter.ThrowingArea = "a";
+
+        var tick = await kit.Pool.TickAsync(None);
+
+        Assert.Equal(new PoolScope("owner/three", "b"), tick.Scope);
+        Assert.NotNull(tick.Worker);
+    }
+
+    [Fact]
     public async Task A_scope_whose_start_throws_is_held_and_the_scope_behind_it_starts()
     {
         using var kit = new PoolKit();

@@ -86,7 +86,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
         }
         catch (Exception e) when (e is not OutOfMemoryException && (e is not OperationCanceledException || !ct.IsCancellationRequested))
         {
-            tick = new PoolTick(scope, null, "starter", $"the starter failed: {e.GetType().Name}");
+            // The repository is in the words: a starter that throws says nothing about any other repository, so two broken checkouts never read as one cause
+            // that is no scope's and never stop the tick before the healthy scopes behind them.
+            tick = new PoolTick(scope, null, "starter", $"the starter failed for {scope.Repository}: {e.GetType().Name}");
         }
         if (tick.Worker is null)
             await store.HoldAsync(scope, "starter", ct).ConfigureAwait(false);
