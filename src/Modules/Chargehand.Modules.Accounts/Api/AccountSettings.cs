@@ -39,6 +39,8 @@ public sealed record AccountSettings(string Name, decimal? MaxUsdPerDay = null, 
 
     IEnumerable<ValidationResult> IValidatableObject.Validate(ValidationContext validationContext) => SettingsValidation.Results(Problems());
 
+    public static IEnumerable<string> Deprecations(IEnumerable<AccountSettings> accounts) => [];
+
     private IEnumerable<string> PctProblems() =>
         (MaxConcurrentRuns is < 1 ? ["max_concurrent_runs must be at least 1"] : (IEnumerable<string>)[])
         .Concat(new[] { ("max_pct_per_day_7d", MaxPctPerDay7d), ("max_pct_per_day_5h", MaxPctPerDay5h) }.Where(p => p.Item2 is <= 0 or > 100).Select(p => $"{p.Item1} must be above 0 and at most 100"));
