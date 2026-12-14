@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.50](https://github.com/Egoushka/chargehand/compare/v0.19.49...v0.19.50) (2026-12-14)
+
+
+### Features
+
+* **admit:** room from measured CPU time and leases inside a lease ([#1249](https://github.com/Egoushka/chargehand/issues/1249)) ([1874914](https://github.com/Egoushka/chargehand/commit/1874914af1fda9dc5b78f9e172865cfd0b1a1a83))
+
 ## [0.19.49](https://github.com/Egoushka/chargehand/compare/v0.19.48...v0.19.49) (2026-12-14)
 
 
