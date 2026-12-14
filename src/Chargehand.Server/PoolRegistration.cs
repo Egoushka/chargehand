@@ -18,7 +18,7 @@ internal static class PoolRegistration
         services.AddSingleton(_ => SqlitePoolStore.Open(path));
         services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
-            sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>()));
+            sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>(), clones: settings.PoolClones));
         services.AddSingleton(sp =>
         {
             var runs = sp.GetRequiredService<RunService>();
