@@ -45,10 +45,10 @@ public class TcpForwardTests
     [Fact]
     public async Task A_target_that_is_down_closes_the_client_without_hanging()
     {
-        var closed = new TcpListener(IPAddress.Loopback, 0);
-        closed.Start();
-        var deadPort = ((IPEndPoint)closed.LocalEndpoint).Port;
-        closed.Stop();
+        // A bound socket that never listens refuses connections and keeps the port ours: a freed port can be handed to a parallel test's listener, which would accept and never close.
+        using var closed = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        closed.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var deadPort = ((IPEndPoint)closed.LocalEndPoint!).Port;
         await using var forward = new TcpForward(new PortForward(0, "127.0.0.1", deadPort), IPAddress.Loopback);
         await forward.StartAsync(default);
         using var client = new TcpClient();
