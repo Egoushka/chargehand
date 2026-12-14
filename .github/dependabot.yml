@@ -36,3 +36,6 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 6 }
     commit-message: { prefix: build }
+    ignore:
+      - dependency-name: "dotnet-sdk"
+        update-types: ["version-update:semver-major"]
