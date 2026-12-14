@@ -10,12 +10,12 @@ internal sealed record PlanStart(bool Wait, string? Why);
 
 internal sealed record PlanState(
     PlanLevel Level, PlanLevel Previous, IReadOnlyList<PlanReason> Reasons, double ProjectedFiveHour, double ProjectedSevenDay,
-    double IntervalSeconds, int? Allowance, long UpdatedSeconds, bool Lifted, double? PausePercent, int Working, PlanStart Start, PlanStart Urgent);
+    double IntervalSeconds, int? Allowance, long UpdatedSeconds, bool Lifted, double? PausePercent, int Working, PlanStart Start, PlanStart Urgent, long AgeSeconds = 0);
 
 /// <summary>The plan-window hold: "may this start spend plan window". The caller reads the subscription windows and posts them; this keeps the samples, derives the pace, the spread and the per-session use from
-/// them, runs the rule table and answers per start. The decision moved here from the wheelhouse usage governor; nothing is read from the box. In memory only: a restart forgets the samples and the door answers
-/// "no hold" until two reads have been seen again (fail open: a missing reading never stops work).</summary>
-internal sealed class PlanHold(TimeProvider? clock = null)
+/// them, runs the rule table and answers per start. The decision moved here from the wheelhouse usage governor; nothing is read from the box. The last reading (with its time), the sessions and the knobs are kept in the state
+/// directory and picked up on start, and the answer carries <c>age_seconds</c> (the reading's age); the pace samples are not kept, so the pace and spread come back after two reads. With no file, or one that cannot be read, the door answers "no hold" (fail open: a missing reading never stops work).</summary>
+internal sealed class PlanHold(TimeProvider? clock = null, PlanKeep? keep = null)
 {
     private readonly object _gate = new();
     private readonly PlanHistory _history = new();
@@ -30,6 +30,41 @@ internal sealed class PlanHold(TimeProvider? clock = null)
     private double? _used;
     private PlanLevel _level = PlanLevel.Ok;
     private PlanState? _state;
+
+    private IReadOnlyList<PlanWindow> _windows = [];
+    private double _updatedMs;
+
+    /// <summary>A hold that picks up what the last run saved (the last reading with its time, the sessions and the knobs), so a restart does not forget the owner's pause or lift. The answer's age says how old it is.</summary>
+    internal static PlanHold Open(TimeProvider? clock, string? stateDirectory)
+    {
+        var hold = new PlanHold(clock, stateDirectory is { Length: > 0 } dir ? new PlanKeep(Path.Combine(dir, "plan-reading.json")) : null);
+        hold.Restore();
+        return hold;
+    }
+
+    private void Restore()
+    {
+        if (keep?.Load() is not { } saved)
+            return;
+        lock (_gate)
+        {
+            _sessions = saved.Sessions;
+            _pause = saved.Pause;
+            _lifted = saved.Lifted;
+            _cacheTtl = saved.CacheTtlMs;
+            _opus = saved.OpusShare;
+            _observes = [.. saved.Observes];
+            _interval = PlanHistory.Median(_observes.Skip(1).Select((t, i) => t - _observes[i]).Where(g => g > 0));
+            _updatedMs = saved.UpdatedMs;
+            Observe(saved.Windows, saved.UpdatedMs, record: false);
+        }
+    }
+
+    private void Save()
+    {
+        if (keep is not null && _state is not null)
+            keep.Save(new(_updatedMs, _windows, _sessions, _pause, _lifted, _cacheTtl, _opus, _observes));
+    }
 
     private double NowMs => (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
 
@@ -56,7 +91,14 @@ internal sealed class PlanHold(TimeProvider? clock = null)
                 _cacheTtl = x.CacheTtlMs;
             if (x.OpusShare.Count > 0)
                 _opus = x.OpusShare;
-            return x.Windows.Count > 0 ? Observe(x.Windows, now) : _state is null ? Observe([], now, record: false) : Replan(now);
+            if (x.Windows.Count > 0)
+            {
+                _windows = x.Windows;
+                _updatedMs = now;
+            }
+            var answer = x.Windows.Count > 0 ? Observe(x.Windows, now) : _state is null ? Observe([], now, record: false) : Replan(now);
+            Save();
+            return answer;
         }
     }
 
@@ -69,6 +111,8 @@ internal sealed class PlanHold(TimeProvider? clock = null)
             _interval = PlanHistory.Median(gaps);
             _observes = [.. _observes.Where(t => t >= now - PlanHistory.Horizon)];
         }
+        if (!record && windows.Count > 0)
+            _windows = windows;
         _used = windows.FirstOrDefault(w => w.Id == "five_hour")?.Used ?? (record ? null : _used);
         var working = _sessions.Count(s => s.Counts);
         var views = new Dictionary<string, PlanView>(StringComparer.Ordinal);
@@ -124,7 +168,9 @@ internal sealed class PlanHold(TimeProvider? clock = null)
         var working = _sessions.Count(x => x.Counts);
         var normal = Why(false, level, reasons, s.Allowance, working);
         var urgent = Why(true, level, reasons, s.Allowance, working);
-        return s with { Level = level, Previous = previous, Reasons = reasons, ProjectedFiveHour = five, ProjectedSevenDay = seven, UpdatedSeconds = updated, Working = working, Start = normal, Urgent = urgent };
+        // The age is the last reading's, not the last refresh of the sessions: a caller that posts only knobs does not make old windows young.
+        var age = Math.Max(0, (long)((NowMs - (_updatedMs > 0 ? _updatedMs : updated * 1000.0)) / 1000));
+        return s with { Level = level, Previous = previous, Reasons = reasons, ProjectedFiveHour = five, ProjectedSevenDay = seven, UpdatedSeconds = updated, Working = working, Start = normal, Urgent = urgent, AgeSeconds = age };
     }
 
     private static double Round(double x) => Math.Round(x, 4);

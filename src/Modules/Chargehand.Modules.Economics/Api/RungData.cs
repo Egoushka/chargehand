@@ -106,6 +106,16 @@ public sealed class RungStore(string path)
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
+            // An unreadable file is kept aside as .bad, so the next upload does not silently overwrite the only copy of what the caller sent.
+            try
+            {
+                if (e is JsonException)
+                    File.Move(path, path + ".bad", overwrite: true);
+            }
+            catch (Exception m) when (m is IOException or UnauthorizedAccessException)
+            {
+                // Left in place: the data is empty either way.
+            }
             return new RungData();
         }
     }
