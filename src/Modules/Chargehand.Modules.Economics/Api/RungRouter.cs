@@ -20,6 +20,11 @@ public static partial class RungRouter
 
     public static bool IsEngine(string? v) => v is not null && Ladder.Contains(v);
 
+    /// <summary>An engine of the ladder or one the policy names beyond it.</summary>
+    public static bool IsEngine(RungData d, string? v) => IsEngine(v) || (v is not null && d.Engines.Contains(v));
+
+    private static bool Off(RungData d, string engine) => d.ModelShare.TryGetValue(engine, out var share) && share <= 0;
+
     [GeneratedRegex(@"(^|[\\/])(Projects[\\/])?work[\\/]")]
     private static partial Regex WorkPlace();
 
@@ -77,11 +82,20 @@ public static partial class RungRouter
     private static string Base(RungData d, string cls, bool noFree)
     {
         var c = RungClassifier.Info(d, cls)!;
-        if (c.Tagged)
-            return "opus";
-        if (c.FreeFirst && c.FreeTask.Length > 0 && !noFree)
+        if (!c.Tagged && c.FreeFirst && c.FreeTask.Length > 0 && !noFree)
             return "free";
-        return c.Chain.Count > 0 && IsEngine(c.Chain[0]) && c.Chain[0] != "free" ? c.Chain[0] : "sonnet";
+        var start = c.Chain.Count > 0 && IsEngine(d, c.Chain[0]) && c.Chain[0] != "free" ? c.Chain[0] : c.Tagged ? "opus" : "sonnet";
+        return Off(d, start) ? Next(d, c.Chain, start) : start;
+    }
+
+    /// <summary>What a class starts on when its first engine is off: the next engine of its own chain that is on, else the next rung down the ladder that is on, else the engine itself (the door never refuses a task).</summary>
+    private static string Next(RungData d, IReadOnlyList<string> chain, string off)
+    {
+        var after = chain.SkipWhile(e => e != off).Skip(1).FirstOrDefault(e => IsEngine(d, e) && e != "free" && !Off(d, e));
+        if (after is not null)
+            return after;
+        var below = Ladder.Take(Math.Max(0, Ladder.ToList().IndexOf(off))).Reverse().FirstOrDefault(e => e != "free" && !Off(d, e));
+        return below ?? off;
     }
 
     private static RungDecision Make(RungData d, RungAsk a, bool work, string engine, string cls, string why, string by, bool pinned = false, int? steps = null, bool undecided = false)
@@ -124,23 +138,32 @@ public static partial class RungRouter
         if (Fixed(d, a, work, cls) is { } fixedBy)
             return fixedBy;
         var start = Base(d, cls, work);
-        if (work && Base(d, cls, false) == "free")
-            why += $"; work items never go to a hosted free model, so {start}";
-        var steps = start == "opus" ? 0 : d.Up.GetValueOrDefault(KeyOf(a.Kind, cls));
+        why += Reasons(d, cls, work, start);
         var ladder = Ladder.ToList();
-        var engine = ladder[Math.Min(ladder.IndexOf(start) + steps, Math.Max(ladder.IndexOf("sonnet"), ladder.IndexOf(start)))];
+        var steps = start == "opus" || !ladder.Contains(start) ? 0 : d.Up.GetValueOrDefault(KeyOf(a.Kind, cls));
+        var engine = steps == 0 ? start : ladder[Math.Min(ladder.IndexOf(start) + steps, Math.Max(ladder.IndexOf("sonnet"), ladder.IndexOf(start)))];
         var learned = engine != start;
         var by = learned ? "learned" : a.Classified is not null && why.StartsWith("a free model", StringComparison.Ordinal) ? "classifier" : "rules";
         var r = Make(d, a, work, engine, cls, learned ? $"{why}; {start} failed on similar items, so {engine}" : why, by, steps: learned ? steps : null, undecided: undecided);
         return r with { Fallback = FallbackOf(d, r, work) };
     }
 
+    private static string Reasons(RungData d, string cls, bool work, string start)
+    {
+        var why = "";
+        if (Base(d with { ModelShare = new Dictionary<string, double>() }, cls, work) is { } wanted && wanted != start)
+            why += $"; {wanted} is off by its share, so {start}";
+        if (work && Base(d, cls, false) == "free")
+            why += $"; work items never go to a hosted free model, so {start}";
+        return why;
+    }
+
     /// <summary>The two decisions nothing else may overrule: the owner's pin, and a tag the owner pinned to an engine.</summary>
     private static RungDecision? Fixed(RungData d, RungAsk a, bool work, string cls)
     {
-        if (IsEngine(a.Pin))
+        if (IsEngine(d, a.Pin))
             return Make(d, a, work, a.Pin!, a.PinClass is { } pc && d.Classes.ContainsKey(pc) ? pc : cls, $"pinned by you: {a.Pin}", "override", pinned: true);
-        var tagHit = (a.Tags ?? []).FirstOrDefault(t => d.Tags.TryGetValue(t, out var e) && IsEngine(e));
+        var tagHit = (a.Tags ?? []).FirstOrDefault(t => d.Tags.TryGetValue(t, out var e) && IsEngine(d, e));
         if (tagHit is null)
             return null;
         var engine = d.Tags[tagHit];
