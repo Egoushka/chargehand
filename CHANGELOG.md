@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.47](https://github.com/Egoushka/chargehand/compare/v0.19.46...v0.19.47) (2026-12-14)
+
+
+### Features
+
+* **server:** GET /v1/ledger, a door to the pool ledger ([#1242](https://github.com/Egoushka/chargehand/issues/1242)) ([f09bf34](https://github.com/Egoushka/chargehand/commit/f09bf3498180c470d7b39018fc81083c7718f416))
+* **server:** GET /v1/route, a door to the budget router ([#1241](https://github.com/Egoushka/chargehand/issues/1241)) ([d1af0d9](https://github.com/Egoushka/chargehand/commit/d1af0d92e43ddc9c1eb16c400fc388a93e3bb8ce))
+* **server:** POST /v1/pool/items, a door to the task pool ([#1239](https://github.com/Egoushka/chargehand/issues/1239)) ([326793f](https://github.com/Egoushka/chargehand/commit/326793f5ca2d8f4e5e5121ce77eb6237c45c9555))
+
 ## [0.19.46](https://github.com/Egoushka/chargehand/compare/v0.19.45...v0.19.46) (2026-12-14)
 
 
