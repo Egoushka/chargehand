@@ -66,10 +66,10 @@ internal sealed partial class PoolWaitProbe(string gh, TimeSpan look) : IWaitPro
             await error.ConfigureAwait(false);
             return process.ExitCode == 0 ? output : throw new InvalidOperationException("gh exited " + process.ExitCode);
         }
-        catch (OperationCanceledException)
+        finally
         {
-            process.Kill(entireProcessTree: true);
-            throw;
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
     }
 }

@@ -31,10 +31,10 @@ internal sealed partial class WsWakePlanner(string ws, TimeSpan look) : IWakePla
             await error.ConfigureAwait(false);
             return process.ExitCode == 0 ? Parse(output) : null;
         }
-        catch (OperationCanceledException)
+        finally
         {
-            process.Kill(entireProcessTree: true);
-            throw;
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
     }
 

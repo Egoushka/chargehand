@@ -62,7 +62,7 @@ public sealed class PoolWaiter(TaskPool pool, IWaitProbe probe, IWakePlanner pla
         {
             return await probe.OutcomeAsync(wait.Condition, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!ct.IsCancellationRequested && e is not OutOfMemoryException)
         {
             return null;
         }
@@ -74,7 +74,7 @@ public sealed class PoolWaiter(TaskPool pool, IWaitProbe probe, IWakePlanner pla
         {
             return await planner.AdviseAsync(worker, ct).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!ct.IsCancellationRequested && e is not OutOfMemoryException)
         {
             return null;
         }

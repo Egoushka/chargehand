@@ -148,6 +148,23 @@ public sealed class PoolWaitTests
     }
 
     [Fact]
+    public async Task A_look_that_times_out_leaves_the_wait_open_and_does_not_stop_the_pass()
+    {
+        using var kit = new PoolKit();
+        var (waiter, probe, _) = Waiter(kit);
+        var (worker, item) = await StartAsync(kit);
+        await waiter.DeclareAsync(worker, item.Key, Merge, Card, None);
+        probe.TimeOut = true;
+
+        Assert.Empty(await waiter.CheckAsync(None));
+
+        Assert.Equal(PoolStatus.Waiting, Assert.Single(await kit.Pool.ItemsAsync(null, None)).Status);
+        probe.TimeOut = false;
+        probe.Outcome = "merged";
+        Assert.Single(await waiter.CheckAsync(None));
+    }
+
+    [Fact]
     public async Task A_wait_survives_a_restart_and_still_resolves_once()
     {
         using var kit = new PoolKit();
@@ -184,12 +201,17 @@ public sealed class PoolWaitTests
 
         public bool Throw { get; set; }
 
+        /// <summary>A look that timed out on its own limit throws a cancellation the caller did not ask for.</summary>
+        public bool TimeOut { get; set; }
+
         public string? Problem(WaitCondition condition) =>
             condition.Kind is not ("merge" or "run") ? "no probe watches this kind of wait" : condition.Key.Contains('#', StringComparison.Ordinal) ? null : "a wait key is owner/repo#number";
 
         public Task<string?> OutcomeAsync(WaitCondition condition, CancellationToken ct)
         {
             Looks++;
+            if (TimeOut)
+                throw new OperationCanceledException("the look ran out of time");
             return Throw ? throw new InvalidOperationException("probe down") : Task.FromResult(Outcome);
         }
     }
