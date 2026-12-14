@@ -47,9 +47,18 @@ export function SizeBadge({ size }: { size: 'S' | 'M' | 'L' }) {
 }
 
 /** A number in a pill (tabs, rail). `accent` only when the count needs you. */
-export function Count({ value, tone }: { value: number | string; tone?: 'accent' | 'danger' }) {
+/** `decorative`: the count is already part of the parent's accessible name, so a screen reader skips it and the name need not match the visible text. */
+export function Count({
+  value,
+  tone,
+  decorative,
+}: {
+  value: number | string;
+  tone?: 'accent' | 'danger';
+  decorative?: boolean;
+}) {
   return (
-    <span className="ch-count" data-tone={tone}>
+    <span className="ch-count" data-tone={tone} aria-hidden={decorative ? true : undefined}>
       {value}
     </span>
   );

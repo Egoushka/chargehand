@@ -44,7 +44,9 @@ export function NavItem({
     >
       <Icon name={icon} />
       <span className="ch-nav__label">{label}</span>
-      {count ? <Count value={count} tone={tone === 'accent' ? 'accent' : undefined} /> : null}
+      {count ? (
+        <Count value={count} tone={tone === 'accent' ? 'accent' : undefined} decorative />
+      ) : null}
     </a>
   );
 }
@@ -107,7 +109,7 @@ export function TabBarItem({ icon, label, href, current, count, onNavigate }: Ta
     <>
       <Icon name={icon} />
       {label}
-      {count ? <Count value={count} tone="accent" /> : null}
+      {count ? <Count value={count} tone="accent" decorative /> : null}
     </>
   );
   return href ? (
