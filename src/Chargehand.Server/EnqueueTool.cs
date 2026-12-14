@@ -62,7 +62,7 @@ public static class EnqueueTool
         if (result.Refusal is { } refusal)
             return new(null, $"{refusal.Code}: {refusal.Message}", refusal.Status == 400 ? EnqueueFailure.Invalid : EnqueueFailure.Refused);
         var item = result.Item!;
-        return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position, item.Replayed), null, EnqueueFailure.None);
+        return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position, item.Replayed, item.Item.Kind), null, EnqueueFailure.None);
     }
 
     internal static EnqueueRequest? Read(IDictionary<string, JsonElement>? arguments)
@@ -70,7 +70,7 @@ public static class EnqueueTool
         string? Text(string name) => arguments?.TryGetValue(name, out var v) == true && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         bool Wrong(string name, JsonValueKind kind) => arguments?.TryGetValue(name, out var v) == true && v.ValueKind is not JsonValueKind.Null && v.ValueKind != kind;
         if (Wrong("repository", JsonValueKind.String) || Wrong("area", JsonValueKind.String) || Wrong("title", JsonValueKind.String) || Wrong("body", JsonValueKind.String)
-            || Wrong("idempotency_key", JsonValueKind.String) || Wrong("priority", JsonValueKind.Number) || Wrong("pull_request", JsonValueKind.Number))
+            || Wrong("idempotency_key", JsonValueKind.String) || Wrong("kind", JsonValueKind.String) || Wrong("priority", JsonValueKind.Number) || Wrong("pull_request", JsonValueKind.Number))
             return null;
         int? Number(string name)
         {
@@ -78,7 +78,7 @@ public static class EnqueueTool
                 return null;
             return v.TryGetInt32(out var n) ? n : -1;
         }
-        return new EnqueueRequest(Text("repository"), Text("area"), Text("title"), Text("body"), Number("priority") ?? 0, Number("pull_request"), Source: Name, IdempotencyKey: Text("idempotency_key"));
+        return new EnqueueRequest(Text("repository"), Text("area"), Text("title"), Text("body"), Number("priority") ?? 0, Number("pull_request"), Source: Name, IdempotencyKey: Text("idempotency_key"), Kind: Text("kind"));
     }
 
     private static CallToolResult Error(string text) => new() { IsError = true, Content = [new TextContentBlock { Text = text }] };
@@ -87,5 +87,5 @@ public static class EnqueueTool
 
     internal sealed record EnqueueOutcome(Reply? Reply, string? Problem, EnqueueFailure Failure);
 
-    internal sealed record Reply(string Key, string Repository, string Area, int Position, bool Replayed = false);
+    internal sealed record Reply(string Key, string Repository, string Area, int Position, bool Replayed = false, string? Kind = null);
 }

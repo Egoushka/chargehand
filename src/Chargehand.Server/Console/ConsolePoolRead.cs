@@ -37,7 +37,7 @@ internal static class ConsolePoolRead
             foreach (var item in items)
             {
                 var place = 0;
-                if (item.Status == PoolStatus.Queued)
+                if (item is { Status: PoolStatus.Queued, Kind: null })
                 {
                     var scope = (item.Repository, item.Area);
                     places[scope] = place = places.GetValueOrDefault(scope) + 1;
@@ -82,6 +82,7 @@ internal static class ConsolePoolRead
         position,
         worker = i.Worker,
         session,
+        kind = i.Kind,
         reason = i.Reason,
         enqueued_at = i.EnqueuedAt,
         claimed_at = i.ClaimedAt,

@@ -67,7 +67,7 @@ public sealed partial class SqlitePoolStore
             Command(db, tx, "DELETE FROM waits WHERE item_key = $key;", ("$key", itemKey)).ExecuteNonQuery();
             var key = "p-" + Guid.NewGuid().ToString("N");
             var title = "Continue: " + waiting.Title;
-            Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, 'continuation', $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size);",
+            Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, 'continuation', $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size, NULL);",
                 ("$key", key), ("$repo", waiting.Repository), ("$area", waiting.Area), ("$title", title), ("$body", brief),
                 ("$priority", waiting.Priority), ("$pr", waiting.PullRequest), ("$at", at), ("$issue", waiting.Issue), ("$size", waiting.Size)).ExecuteNonQuery();
             return new PoolItem(key, "continuation", waiting.Repository, waiting.Area, title, brief, waiting.Priority, waiting.PullRequest, now,

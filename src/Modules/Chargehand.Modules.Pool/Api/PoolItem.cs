@@ -23,6 +23,7 @@ public sealed record PoolScope(string Repository, string Area);
 /// <param name="Worker">The live worker holding a claimed item.</param>
 /// <param name="Issue">The GitHub issue this item fixes, when it is one; the worker's goal says <c>Fixes #n</c>.</param>
 /// <param name="Size"><c>S</c>, <c>M</c> or <c>L</c>; scales how many workers may hand over to each other. Null counts as <c>M</c>.</param>
+/// <param name="Kind">Null: a chargehand worker runs it. <see cref="SessionKind"/>: a named session of the caller runs it, so the starter never claims it and the caller closes it with the done route.</param>
 /// <param name="Reason">For a queued item, the check (or <c>starter</c>, <c>lost</c>, <c>ceiling</c>) that last held or released it.</param>
 public sealed record PoolItem(
     string Key,
@@ -40,8 +41,12 @@ public sealed record PoolItem(
     DateTimeOffset? ClaimedAt,
     DateTimeOffset? DoneAt,
     int? Issue = null,
-    string? Size = null)
+    string? Size = null,
+    string? Kind = null)
 {
+    /// <summary>The kind of an item a caller's own session runs.</summary>
+    public const string SessionKind = "session";
+
     public PoolScope Scope => new(Repository, Area);
 }
 

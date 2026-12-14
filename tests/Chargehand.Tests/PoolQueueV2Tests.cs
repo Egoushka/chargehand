@@ -146,6 +146,60 @@ public class PoolQueueV2Tests
     }
 
     [Fact]
+    public async Task A_session_item_is_listed_never_claimed_by_the_pool_and_the_done_route_finishes_it()
+    {
+        await using var s = await PoolServerTests.StartWithPool();
+        using var http = s.As(TestServer.Key);
+        var body = new Dictionary<string, object?> { ["repository"] = "owner/repo", ["area"] = "docs", ["title"] = "by hand", ["body"] = "B", ["kind"] = "session" };
+        var made = await Post(http, body);
+        var key = made.Body.GetProperty("key").GetString()!;
+        var plain = (await Post(http, Task("pool item"))).Body.GetProperty("key").GetString()!;
+
+        var item = await Get(http, $"/v1/pool/items/{key}");
+        Assert.Equal("session", item.GetProperty("kind").GetString());
+        Assert.Equal("queued", item.GetProperty("state").GetString());
+        var notSession = await http.PostAsync($"/v1/pool/items/{plain}/done", Body("{}"));
+        Assert.Equal(HttpStatusCode.Conflict, notSession.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.PostAsync("/v1/pool/items/nope/done", Body("{}"))).StatusCode);
+
+        var done = await http.PostAsync($"/v1/pool/items/{key}/done", Body("""{"reason":"merged"}"""));
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        var answer = JsonDocument.Parse(await done.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("done", answer.GetProperty("state").GetString());
+        Assert.True(answer.GetProperty("finished").GetBoolean());
+        var after = await Get(http, $"/v1/pool/items/{key}");
+        Assert.Equal("done", after.GetProperty("state").GetString());
+        Assert.Equal("merged", after.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync($"/v1/pool/items/{key}/done", Body("{}"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_starter_never_sees_a_session_item_not_as_a_startable_scope_and_not_in_a_claim()
+    {
+        using var store = SqlitePoolStore.Open(Path.Combine(Path.GetTempPath(), $"pool-kind-{Guid.NewGuid():N}.db"));
+        var now = DateTimeOffset.UtcNow;
+        var scope = new PoolScope("o/r", "a");
+        var session = await store.EnqueueAsync(new EnqueueRequest("o/r", "a", "t", "b", Kind: PoolItem.SessionKind), 10, now, CancellationToken.None);
+        Assert.Empty(await store.StartableAsync(CancellationToken.None));
+
+        var plain = await store.EnqueueAsync(new EnqueueRequest("o/r", "a", "t2", "b"), 10, now, CancellationToken.None);
+        Assert.Equal([scope], await store.StartableAsync(CancellationToken.None));
+        var claim = await store.StartWorkerAsync(scope, "w1", 1_000_000, now, CancellationToken.None);
+        Assert.Equal([plain!.Item.Key], claim.Items.Select(i => i.Key));
+        Assert.DoesNotContain(await store.ClaimAsync("w1", 1_000_000, now, CancellationToken.None), i => i.Key == session!.Item.Key);
+        Assert.Equal(PoolFinish.Done, await store.FinishSessionAsync(session!.Item.Key, "ok", now, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_session_item_cannot_carry_an_unknown_kind()
+    {
+        await using var s = await PoolServerTests.StartWithPool();
+        using var http = s.As(TestServer.Key);
+        var body = new Dictionary<string, object?> { ["repository"] = "owner/repo", ["area"] = "docs", ["title"] = "t", ["body"] = "B", ["kind"] = "robot" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(http, body)).Status);
+    }
+
+    [Fact]
     public async Task A_session_put_with_a_bad_body_is_a_bad_request_and_an_unknown_item_is_not_found()
     {
         await using var s = await PoolServerTests.StartWithPool();

@@ -136,6 +136,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>Marks items done, with a reason when they ended without completing.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
 
+    /// <summary>Closes an item the caller's own session ran (<see cref="PoolItem.SessionKind"/>).</summary>
+    public Task<PoolFinish> FinishSessionAsync(string key, string? reason, CancellationToken ct) => store.FinishSessionAsync(key, reason, time.GetUtcNow(), ct);
+
     /// <summary>On start: claims whose worker is not in <paramref name="live"/> go back to the queue with reason <c>lost</c>.</summary>
     public Task<int> ReleaseLostAsync(IReadOnlySet<string> live, CancellationToken ct) => store.ReleaseLostAsync(live, time.GetUtcNow(), ct);
 

@@ -14,6 +14,7 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="Issue">The issue this fixes, when it is one; set by the sweep, not by the <c>enqueue</c> tool.</param>
 /// <param name="Size"><c>S</c>, <c>M</c> or <c>L</c>, or null.</param>
 /// <param name="Source">Who enqueues: <c>enqueue</c> for the tool.</param>
+/// <param name="Kind">Null, or <see cref="PoolItem.SessionKind"/> for an item the caller's own session runs: it waits in the line for display and cancel, is never started by the pool, and ends with the done route.</param>
 /// <param name="IdempotencyKey">The caller's own key for this task, 1–200 characters; the same key from the same source again writes nothing and answers the first item.</param>
 public sealed record EnqueueRequest(
     string? Repository,
@@ -25,7 +26,8 @@ public sealed record EnqueueRequest(
     string Source = "enqueue",
     int? Issue = null,
     string? Size = null,
-    string? IdempotencyKey = null)
+    string? IdempotencyKey = null,
+    string? Kind = null)
 {
     /// <summary>A body larger than this is refused with <c>413 too_large</c>.</summary>
     public const int MaxBodyBytes = 16 * 1024;
@@ -57,6 +59,7 @@ public sealed record EnqueueRequest(
     private PoolRefusal? IssueAndSize() =>
         Issue is < 1 ? Invalid("issue must be a positive number")
         : Size is not (null or "S" or "M" or "L") ? Invalid("size must be S, M or L")
+        : Kind is not (null or PoolItem.SessionKind) ? Invalid("kind must be session or absent")
         : IdempotencyKey is { } k && (k.Length is 0 or > 200 || k.Trim() != k) ? Invalid("idempotency_key must be 1 to 200 characters without surrounding spaces")
         : null;
 
