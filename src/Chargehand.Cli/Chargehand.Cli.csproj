@@ -7,6 +7,8 @@
   <!-- The dnx tool and MCP server package (ADR 0027): framework-dependent, run by dnx with the argument mcp. -->
   <PropertyGroup>
     <PackAsTool>true</PackAsTool>
+    <!-- The quickstart asks for the newest SDK alone: a box with only a later runtime major than TargetFramework must still run the tool. -->
+    <RollForward>Major</RollForward>
     <ToolCommandName>chargehand</ToolCommandName>
     <PackageId>Chargehand</PackageId>
     <PackageType>McpServer</PackageType>

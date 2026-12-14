@@ -25,4 +25,13 @@ public sealed class SdkPinTests
 
         Assert.True(stages >= 1, "no build stage found: the pattern no longer matches the Dockerfiles");
     }
+
+    // global.json may pin an SDK major ahead of TargetFramework (the README quickstart installs that SDK alone), and a framework-dependent
+    // tool then finds no runtime of its own major: `dnx Chargehand` ends with exit 150 unless the tool rolls forward.
+    [Fact]
+    public void The_tool_package_rolls_forward_to_a_later_runtime_major()
+    {
+        var project = System.Xml.Linq.XDocument.Load(Repo.Path("src/Chargehand.Cli/Chargehand.Cli.csproj"));
+        Assert.Equal("Major", project.Descendants("RollForward").SingleOrDefault()?.Value);
+    }
 }
