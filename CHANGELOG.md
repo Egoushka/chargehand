@@ -5,6 +5,27 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.46](https://github.com/Egoushka/chargehand/compare/v0.19.45...v0.19.46) (2026-12-14)
+
+
+### Features
+
+* **landing:** leases with heartbeats and a snapshot-verified worktree reaper (ADR 0102) ([#1158](https://github.com/Egoushka/chargehand/issues/1158)) ([7759ea6](https://github.com/Egoushka/chargehand/commit/7759ea6ef7772803402b65649d331fd300ac5102))
+* **pool:** items wait on a result and a no-model waiter queues one continuation (ADR 0106) ([#1236](https://github.com/Egoushka/chargehand/issues/1236)) ([57241a2](https://github.com/Egoushka/chargehand/commit/57241a2dd625886d33af2e5fb576f5fd0a6ef459))
+* **server:** GET /v1/admit, one admission answer from the live probes ([#1235](https://github.com/Egoushka/chargehand/issues/1235)) ([d0b2a41](https://github.com/Egoushka/chargehand/commit/d0b2a41c3fe6a289c2bd4fd7a363ebb99a71ffd5))
+
+
+### Bug Fixes
+
+* **landing:** a thrown landing holds one change, required checks are the service's, a check cannot hang the queue ([#1234](https://github.com/Egoushka/chargehand/issues/1234)) ([e2c1811](https://github.com/Egoushka/chargehand/commit/e2c181181d23f6fe27efc8eeec69c6a13971dba0))
+* **ledger:** serve every price row with match and cache_write_1h (ADR 0110) ([#1238](https://github.com/Egoushka/chargehand/issues/1238)) ([20bdcc6](https://github.com/Egoushka/chargehand/commit/20bdcc6192cc7fbed47048f005c0329e13a23d8a))
+* **server:** parse the admit mem bytes with the invariant culture ([#1237](https://github.com/Egoushka/chargehand/issues/1237)) ([a310d78](https://github.com/Egoushka/chargehand/commit/a310d7819fee1b84def4f22128283fe14456de7c))
+
+
+### Performance Improvements
+
+* **build:** skip analyzers in dev builds, keep them in the gate ([#1231](https://github.com/Egoushka/chargehand/issues/1231)) ([e64cc85](https://github.com/Egoushka/chargehand/commit/e64cc857a3e5b1e6dc79b48d912a71b0c24ee289))
+
 ## [0.19.45](https://github.com/Egoushka/chargehand/compare/v0.19.44...v0.19.45) (2026-12-13)
 
 
