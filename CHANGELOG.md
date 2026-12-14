@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.48](https://github.com/Egoushka/chargehand/compare/v0.19.47...v0.19.48) (2026-12-14)
+
+
+### Features
+
+* **server:** POST /v1/admit/leases, admission takes a claim ([#1243](https://github.com/Egoushka/chargehand/issues/1243)) ([53a2763](https://github.com/Egoushka/chargehand/commit/53a2763416c82d9b13dbf3eeae9c2707a573beee))
+
 ## [0.19.47](https://github.com/Egoushka/chargehand/compare/v0.19.46...v0.19.47) (2026-12-14)
 
 
