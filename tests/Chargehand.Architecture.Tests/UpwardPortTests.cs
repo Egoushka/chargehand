@@ -20,6 +20,10 @@ public class UpwardPortTests
         "Chargehand.Modules.Conversations.Api.IConversationRuntime",
         // Best-of-N (wiring slice, 2026-12-07): Evaluation decorates the task runner for tasks that opted in; the host wires it.
         "Chargehand.Modules.Tasks.Api.ITaskRunner",
+        // Port of the old core (2026-12-14): Research declares what it needs from an agent runtime; each runtime adapter implements it, the host wires it.
+        "Chargehand.Modules.Research.Api.IWorkerRuntime",
+        "Chargehand.Modules.Research.Api.IRunCleanup",
+        "Chargehand.Modules.Research.Api.IServiceHealth",
     ];
 
     [Fact]
