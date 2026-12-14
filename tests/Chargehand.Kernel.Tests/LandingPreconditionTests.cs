@@ -7,7 +7,7 @@ namespace Chargehand.Kernel.Tests;
 public sealed class LandingPreconditionTests
 {
     private static JsonElement Fixture() =>
-        JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "landing-stage0.json"))).RootElement;
+        JsonElement.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "landing-stage0.json")));
 
     [Fact]
     public void An_app_on_a_personal_account_opens_and_merges_pull_requests_and_pushes_the_notes_ref()

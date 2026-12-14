@@ -18,7 +18,7 @@ command -v curl >/dev/null || fail "curl is required"
 command -v git >/dev/null || fail "git is required"
 
 if ! command -v dotnet >/dev/null || ! dotnet --list-sdks | grep -q '^1[0-9]\.'; then
-  echo "== install the .NET 10 SDK"
+  echo "== install the .NET 11 SDK"
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$work/dotnet-install.sh" || fail "could not download dotnet-install.sh"
   bash "$work/dotnet-install.sh" --channel 10.0 --install-dir "$HOME/.dotnet" >/dev/null || fail "dotnet-install.sh failed"
   export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$PATH"

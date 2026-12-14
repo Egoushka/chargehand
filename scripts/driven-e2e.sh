@@ -80,7 +80,7 @@ cleanup() {
   [ "$runner_mode" = proxy ] && docker rm -f "$proxy_name" >/dev/null 2>&1 || true
   [ -n "$sampler_pid" ] && kill "$sampler_pid" 2>/dev/null || true
   # Whatever a failed case left behind: containers, volumes and batch networks carry chargehand's label.
-  dotnet "$here/src/Chargehand.Cli/bin/Debug/net10.0/Chargehand.Cli.dll" runs kill --all >/dev/null 2>&1 || true
+  dotnet "$here/src/Chargehand.Cli/bin/Debug/net11.0/Chargehand.Cli.dll" runs kill --all >/dev/null 2>&1 || true
   # The output volumes of this script's runs (the stream is kept in one); other volumes that were there before are left alone.
   docker volume ls -q --filter label=chargehand.run 2>/dev/null | sort | comm -13 "$work.volumes" - 2>/dev/null | xargs docker volume rm >/dev/null 2>&1 || true
   rm -f "$work.volumes"
@@ -90,7 +90,7 @@ trap cleanup EXIT
 docker volume ls -q --filter label=chargehand.run | sort > "$work.volumes"
 
 dotnet build "$here/src/Chargehand.Cli" -v q -nologo >/dev/null
-cli="dotnet $here/src/Chargehand.Cli/bin/Debug/net10.0/Chargehand.Cli.dll"
+cli="dotnet $here/src/Chargehand.Cli/bin/Debug/net11.0/Chargehand.Cli.dll"
 
 # The push credential and the server's key are made here; the model key stays the caller's. Profile secrets are read from these variables.
 export CHARGEHAND_E2E_PUSH_KEY; CHARGEHAND_E2E_PUSH_KEY="canary-$(openssl rand -hex 16)"

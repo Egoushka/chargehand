@@ -155,7 +155,7 @@ public sealed class FreeDrainTests : IDisposable
         Assert.Equal(["t", "call", "consumer", "asker", "class", "model", "provider", "kind", "reason", "tokens_in", "tokens_out", "outcome"], r.EnumerateObject().Select(p => p.Name));
         Assert.Equal("free/pool", r.GetProperty("provider").GetString());
         Assert.Equal("free", r.GetProperty("kind").GetString());
-        Assert.Equal("pending", System.Text.Json.JsonDocument.Parse(lines[1]).RootElement.GetProperty("outcome").GetString());
+        Assert.Equal("pending", System.Text.Json.JsonElement.Parse(lines[1]).GetProperty("outcome").GetString());
     }
 
     [Fact]

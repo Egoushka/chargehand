@@ -18,7 +18,7 @@ if [[ "${1:-}" != "--inside" ]]; then
   out=$(mktemp -d)
   trap 'rm -rf "$out"' EXIT
   dotnet pack "$repo/src/Chargehand.Cli" -c Release -o "$out/pkg" -v q --nologo
-  image=${QUICKSTART_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}
+  image=${QUICKSTART_IMAGE:-mcr.microsoft.com/dotnet/sdk:11.0}
   docker run --rm --network host -v "$repo:/src:ro" -v "$out/pkg:/pkg:ro" "$image" bash /src/scripts/quickstart-check.sh --inside /pkg
   exit 0
 fi

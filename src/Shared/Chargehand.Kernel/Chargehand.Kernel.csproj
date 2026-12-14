@@ -11,7 +11,6 @@
 
   <!-- The options-validation source generator ([OptionsValidator]) behind SettingsValidation. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Options" Version="11.0.0" />
   </ItemGroup>
 
   <!-- The Rust build of DiffScan (native/diffscan, ADR 0108). Built when cargo is there and copied next to the assembly; without it DiffScan runs its C# code. -->

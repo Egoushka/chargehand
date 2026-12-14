@@ -36,4 +36,4 @@ git log --format=%B -n1 "$head" > "$work/goal.txt"
 
 dotnet build -v q -c Release src/Chargehand.Cli >&2
 scripts/review-request.sh "$PWD" "$head" "$work/goal.txt" "$work/diff.txt" |
-  dotnet src/Chargehand.Cli/bin/Release/net10.0/Chargehand.Cli.dll run
+  dotnet src/Chargehand.Cli/bin/Release/net11.0/Chargehand.Cli.dll run

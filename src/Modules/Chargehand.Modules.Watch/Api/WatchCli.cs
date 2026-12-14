@@ -113,20 +113,20 @@ public static class WatchCli
             using var response = await http.PostAsync($"/v1/runs/{Uri.EscapeDataString(runId)}/cancel", null, ct);
             if (Refusal(response.StatusCode, runId) is { } refused)
             {
-                await error.WriteLineAsync(refused);
+                await error.WriteLineAsync(refused, ct);
                 return 2;
             }
             if (!response.IsSuccessStatusCode)
             {
-                await error.WriteLineAsync($"the server answered HTTP {(int)response.StatusCode}; run {runId} may still be going.");
+                await error.WriteLineAsync($"the server answered HTTP {(int)response.StatusCode}; run {runId} may still be going.", ct);
                 return 1;
             }
-            await output.WriteLineAsync($"cancelling {runId}: a session container stops within its grace period; `chargehand watch {runId}` shows the end.");
+            await output.WriteLineAsync($"cancelling {runId}: a session container stops within its grace period; `chargehand watch {runId}` shows the end.", ct);
             return 0;
         }
         catch (HttpRequestException e)
         {
-            await error.WriteLineAsync($"could not reach the server: {e.Message}");
+            await error.WriteLineAsync($"could not reach the server: {e.Message}", ct);
             return 1;
         }
     }

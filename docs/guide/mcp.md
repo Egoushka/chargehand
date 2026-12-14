@@ -81,7 +81,7 @@ The third tool, `repositories`, takes no arguments and lists the checkouts the s
 
 ## From the package
 
-The package is a .NET tool that `dnx` (.NET 10 SDK) fetches from [nuget.org](https://www.nuget.org/packages/Chargehand) and runs: no install step, no port, no key. Pin `<version>` to one of its versions. Pass the Claude Code credential as one of `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; `CHARGEHAND_RUNTIME` and `CHARGEHAND_PROFILE` are optional. If a desktop app does not see your shell's `PATH`, give the full path to `dnx`. A profile is optional: without one the workers run on the agent CLI's default model ([package README](../../src/Chargehand.Cli/README.package.md)).
+The package is a .NET tool that `dnx` (.NET 11 SDK) fetches from [nuget.org](https://www.nuget.org/packages/Chargehand) and runs: no install step, no port, no key. Pin `<version>` to one of its versions. Pass the Claude Code credential as one of `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; `CHARGEHAND_RUNTIME` and `CHARGEHAND_PROFILE` are optional. If a desktop app does not see your shell's `PATH`, give the full path to `dnx`. A profile is optional: without one the workers run on the agent CLI's default model ([package README](../../src/Chargehand.Cli/README.package.md)).
 
 Claude Code:
 

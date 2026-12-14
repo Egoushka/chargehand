@@ -1,6 +1,6 @@
 # CLAUDE.md — chargehand
 
-.NET 10 orchestrator that drives OpenCode sessions over HTTP. Public repository.
+.NET 11 orchestrator that drives OpenCode sessions over HTTP. Public repository.
 
 ## Commands
 

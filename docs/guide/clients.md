@@ -10,7 +10,7 @@ chargehand speaks MCP (the Model Context Protocol, the way an editor or agent ca
 There are two ways to connect, and each client section says which it takes:
 
 - **HTTP.** The client calls a running `chargehand serve` at `https://chargehand.example.com/v1/mcp` (Streamable HTTP, the MCP transport over a plain HTTPS request) and sends `Authorization: Bearer <your-key>`. The key is the one [the HTTP server](server.md#the-bearer-key) checks. This is the form most sections show.
-- **stdio.** The client starts `dnx Chargehand@<version> --yes -- mcp` itself and talks to it over standard input and output. It needs the .NET 10 SDK and a Claude Code credential ([the MCP page](mcp.md#from-the-package) lists both). A client that cannot send a header takes this form.
+- **stdio.** The client starts `dnx Chargehand@<version> --yes -- mcp` itself and talks to it over standard input and output. It needs the .NET 11 SDK and a Claude Code credential ([the MCP page](mcp.md#from-the-package) lists both). A client that cannot send a header takes this form.
 
 Replace `https://chargehand.example.com/v1/mcp` with your server's address, `<your-key>` with your key and `<version>` with a version of the `Chargehand` package on nuget.org. A key written into a config file is stored in plain text, so keep that file out of version control; the sections use the client's variable syntax where it has one.
 

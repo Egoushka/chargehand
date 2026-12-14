@@ -6,7 +6,7 @@
   "description": "The chargehand operator console (ADR 0056): built with Vite, embedded in Chargehand.Server and served at /console/.",
   "type": "module",
   "engines": {
-    "node": ">=24.21.0"
+    "node": ">=26.14.0"
   },
   "scripts": {
     "dev": "vite",

@@ -70,7 +70,7 @@ internal sealed class Log : IDisposable
 
     public async Task<long> CountAsync() => (await Store.ReadAsync(new EventFilter(Limit: 100_000), CancellationToken.None)).Count;
 
-    public static JsonElement Parse(EventAnswer answer) => JsonDocument.Parse(answer.Json).RootElement;
+    public static JsonElement Parse(EventAnswer answer) => JsonElement.Parse(answer.Json);
 
     public static string Q(string s) => JsonSerializer.Serialize(s, EventsTestJson.Default.String);
 

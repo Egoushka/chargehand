@@ -9,4 +9,4 @@ export CHARGEHAND_RUNTIME=${CHARGEHAND_RUNTIME:-claude_code}
 profile=$(mktemp "${TMPDIR:-/tmp}/support-eval.XXXXXX")
 printf '{ "schema": "profile/v1"%s }\n' "${1:+, \"intake_model\": \"$1\"}" > "$profile"
 dotnet build "$here/src/Chargehand.Cli" -v q -nologo >/dev/null
-dotnet "$here/src/Chargehand.Cli/bin/Debug/net10.0/Chargehand.Cli.dll" --profile "$profile" eval support "$here/evals/support-examples.jsonl"
+dotnet "$here/src/Chargehand.Cli/bin/Debug/net11.0/Chargehand.Cli.dll" --profile "$profile" eval support "$here/evals/support-examples.jsonl"

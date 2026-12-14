@@ -14,7 +14,7 @@ question=${3:-Where is the default timeout set, and what does it apply to? Cite 
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/chargehand-demo.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-cli=(dotnet "$here/src/Chargehand.Cli/bin/Debug/net10.0/Chargehand.Cli.dll")
+cli=(dotnet "$here/src/Chargehand.Cli/bin/Debug/net11.0/Chargehand.Cli.dll")
 
 show() { printf '\n$ %s\n' "$*"; }
 step() { printf '\n== %s ==\n' "$1"; }

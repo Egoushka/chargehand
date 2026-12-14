@@ -18,7 +18,7 @@ JSON
 }
 dotnet build "$here/src/Chargehand.Cli" -v q -nologo >/dev/null
 # The dll, not the apphost: the apphost looks for the runtime in the system dotnet directory only.
-cli="dotnet $here/src/Chargehand.Cli/bin/Debug/net10.0/Chargehand.Cli.dll"
+cli="dotnet $here/src/Chargehand.Cli/bin/Debug/net11.0/Chargehand.Cli.dll"
 fail=0
 
 sample() {

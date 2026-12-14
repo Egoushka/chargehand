@@ -139,7 +139,7 @@ internal sealed class AgentProcess : IAsyncDisposable
             }
         }
 
-        await Task.WhenAny(_stderrPump, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+        await TaskGrace.WaitUpToAsync(_stderrPump, TimeSpan.FromSeconds(1)).ConfigureAwait(false);
         _process.Dispose();
     }
 

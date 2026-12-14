@@ -14,7 +14,7 @@ public class GovernorTests
         JsonSerializer.SerializeToElement(new
         {
             type = "assistant",
-            message = new { id = $"m-{id}", content = new[] { new { type = "tool_use", id, name = tool, input = JsonDocument.Parse(input).RootElement } } },
+            message = new { id = $"m-{id}", content = new[] { new { type = "tool_use", id, name = tool, input = JsonElement.Parse(input) } } },
         });
 
     private static JsonElement Bash(string id, string command) => Call(id, "Bash", JsonSerializer.Serialize(new { command }));
@@ -264,7 +264,7 @@ public class GovernorTests
     public void A_decision_serializes_with_snake_case_names_and_values()
     {
         var d = new GovernorDecision(Now, 4, GovernorMode.Observe, GovernorAction.Checkpoint, "spend", "spend_checkpoint", new Dictionary<string, string> { ["share"] = "0.85" }, 3.4m, 4m, "M");
-        var json = JsonDocument.Parse(JsonSerializer.Serialize(d, Snake)).RootElement;
+        var json = JsonElement.Parse(JsonSerializer.Serialize(d, Snake));
         Assert.Equal("observe", json.GetProperty("mode").GetString());
         Assert.Equal("checkpoint", json.GetProperty("action").GetString());
         Assert.Equal(3.4m, json.GetProperty("spend_usd").GetDecimal());

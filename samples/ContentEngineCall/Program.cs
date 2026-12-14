@@ -28,7 +28,7 @@ var generator = PromptBlock.Create("generator/github-readme-section", "0.1.0", "
 var request = new RunRequest("request/v1", "Draft the 'What I'm building' section of a GitHub profile README from the inputs.",
     new RequestContext(Interactive: false, Preset: "draft", BudgetUsd: 0.05m),
     [
-        new CallerInput("project", "identity", "I build chargehand, an open-source .NET 10 orchestrator that drives OpenCode sessions over HTTP.", Changelog),
+        new CallerInput("project", "identity", "I build chargehand, an open-source .NET 11 orchestrator that drives OpenCode sessions over HTTP.", Changelog),
         new CallerInput("rel-v1", "signal", "chargehand v1 runs 2 to 4 read-only subtasks as a task graph; later nodes fork the first node's session and read its prompt prefix from cache.", Changelog),
         new CallerInput("evidence", "signal", "Every claim in chargehand's result contract carries evidence that is checked before the result leaves its node.", Changelog),
         new CallerInput("bench-p4", "signal", "In the phase 4 benchmark on a small model, 99 of 99 cited file lines resolved.", Changelog),

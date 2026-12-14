@@ -37,7 +37,7 @@ branch and goes to step 9, recording the step and the error with its action.
 - Run `git rev-parse --is-inside-work-tree` and `git status --porcelain`. Outside a git work tree, or with any
   uncommitted change, stop: "Commit or stash your changes first, then run the command again." Create nothing.
 - Find the `orchestrate` tool of an MCP server whose name contains `chargehand` (the plugin's own server comes first).
-  If none is available, stop: "chargehand's MCP server is not running. It needs the .NET 10 SDK; check `/mcp` for its
+  If none is available, stop: "chargehand's MCP server is not running. It needs the .NET 11 SDK; check `/mcp` for its
   error." Create nothing.
 - Parse `--local` out of the arguments if present: the code must stay on this machine. Then use only the `orchestrate` tool of the MCP server named `chargehand-local` (if there is none, stop:
   "No local chargehand server is configured, so nothing was sent. Add one, or run without --local."), and set `context.delivery` = "local" on every call in steps 2 and 7. Without `--local`,

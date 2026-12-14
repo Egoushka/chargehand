@@ -243,7 +243,7 @@ public sealed class RunnerClient(HttpClient http, long maxDownloadBytes = Docker
             return response;
         var text = await response.Content.ReadAsStringAsync(timeout.Token);
         string? message = null;
-        try { message = JsonDocument.Parse(text).RootElement.GetProperty("error").GetString(); }
+        try { message = JsonElement.Parse(text).GetProperty("error").GetString(); }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
         response.Dispose();
         throw Unavailable($"the runner refused {method} {path}: {(int)response.StatusCode} {message ?? (text.Length > 200 ? text[..200] : text)}", (int)response.StatusCode);

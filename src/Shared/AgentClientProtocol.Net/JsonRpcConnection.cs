@@ -25,7 +25,7 @@ internal interface IRpcHandler
 internal sealed class JsonRpcConnection : IAsyncDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(false);
-    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement;
+    private static readonly JsonElement EmptyObject = JsonElement.Parse("{}");
 
     private readonly Stream _fromAgent;
     private readonly Stream _toAgent;
@@ -313,7 +313,7 @@ internal sealed class JsonRpcConnection : IAsyncDisposable
         }
 
         if (_reader is not null)
-            await Task.WhenAny(_reader, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+            await TaskGrace.WaitUpToAsync(_reader, TimeSpan.FromSeconds(1)).ConfigureAwait(false);
         _stop.Dispose();
     }
 }

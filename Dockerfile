@@ -2,7 +2,7 @@
 # points opencode.url at a server the deployment runs next to this container.
 # The operator console (ADR 0056) is built here and embedded in the server. Node and the npm packages stay in this stage: the image gets the built files only.
 # The Node version must equal web/console/.nvmrc (CI checks it). Dependencies install from the lockfile, without install scripts.
-FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS web
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS web
 WORKDIR /web
 COPY web/console/package.json web/console/package-lock.json web/console/.npmrc ./
 RUN npm ci --ignore-scripts
@@ -16,7 +16,7 @@ COPY native/diffscan/Cargo.toml native/diffscan/Cargo.lock ./
 COPY native/diffscan/src src/
 RUN cargo build --release --locked
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY . .
 COPY --from=web /web/dist web/console/dist
@@ -26,7 +26,7 @@ RUN dotnet publish src/Chargehand.Cli -c Release -p:SkipNativeBuild=true -o /out
 # there. Version of the engine it talks to (the VPS runs 29.6.2); copied from the official image, by digest.
 FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).

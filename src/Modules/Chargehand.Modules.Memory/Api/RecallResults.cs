@@ -37,7 +37,7 @@ public static partial class RecallResults
         JsonElement root;
         try
         {
-            root = JsonDocument.Parse(text).RootElement.Clone();
+            root = JsonElement.Parse(text);
         }
         catch (JsonException)
         {

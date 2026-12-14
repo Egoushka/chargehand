@@ -306,7 +306,7 @@ public sealed class LandingServiceTests : IDisposable
         await client.ConnectAsync(new UnixDomainSocketEndPoint(socket));
         await client.SendAsync(Encoding.UTF8.GetBytes(line + "\n"));
         using var reader = new StreamReader(new NetworkStream(client), Encoding.UTF8);
-        return JsonDocument.Parse(await reader.ReadLineAsync() ?? "{}").RootElement.Clone();
+        return JsonElement.Parse(await reader.ReadLineAsync() ?? "{}");
     }
 
     [Fact]

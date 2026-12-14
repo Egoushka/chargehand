@@ -12,7 +12,7 @@ You install one command, point it at a repository of yours, and ask a question t
 
 | you need | why | check |
 |---|---|---|
-| The .NET 10 SDK | `dotnet tool install` fetches chargehand from nuget.org | `dotnet --version` prints 10 or later |
+| The .NET 11 SDK | `dotnet tool install` fetches chargehand from nuget.org | `dotnet --version` prints 10 or later |
 | git | chargehand clones your repository at the commit you pin | `git --version` |
 | One agent CLI, at the version chargehand pins | the worker that reads your code | `claude --version` prints 2.1.283, or `opencode --version` prints 2.0.18 |
 | A way for that CLI to sign in | a Claude subscription or API key for Claude Code; a provider key for OpenCode | the CLI's own login, or `ANTHROPIC_API_KEY` |

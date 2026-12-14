@@ -64,7 +64,7 @@ public sealed class CacheWarmerTests : IDisposable
     }
 
     private async Task<IReadOnlyList<JsonElement>> Warmed() =>
-        [.. (await log.ReadAsync(new EventFilter(Type: CacheWarmer.WarmedType), default)).Select(e => JsonDocument.Parse(e.Json).RootElement.Clone())];
+        [.. (await log.ReadAsync(new EventFilter(Type: CacheWarmer.WarmedType), default)).Select(e => JsonElement.Parse(e.Json))];
 
     [Fact]
     public async Task A_queued_branch_announced_by_the_orchestrator_is_warmed()

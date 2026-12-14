@@ -31,7 +31,7 @@ Never call chargehand open source in the entry: FSL is not an open-source licenc
 - **Title:** chargehand: one prompt to a reviewed change, with checked citations
 - **Description (≤ 500 chars):** Turns one goal or GitHub issue into a reviewed change inside Claude Code. chargehand
   researches the goal with citations checked against the current commit, you write the change on a new branch,
-  chargehand reviews it, you fix what it finds (at most 2 rounds), and a report is committed. Needs the .NET 10 SDK and
+  chargehand reviews it, you fix what it finds (at most 2 rounds), and a report is committed. Needs the .NET 11 SDK and
   the chargehand Claude Code plugin. FSL-1.1-ALv2, becomes Apache 2.0 two years after each release.
 - **Category:** `coding` (guessed from the `--category coding` example in the prompts.chat Claude Code plugin docs;
   check the form's list).
@@ -47,7 +47,7 @@ description: One prompt to a reviewed change with chargehand. Use when the user 
 # chargehand change
 
 This skill needs the chargehand Claude Code plugin, which runs the chargehand MCP server through `dnx`
-(needs the .NET 10 SDK):
+(needs the .NET 11 SDK):
 
     /plugin marketplace add Egoushka/chargehand
     /plugin install chargehand@chargehand

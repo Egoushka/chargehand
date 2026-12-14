@@ -2,7 +2,7 @@
 name = "chargehand"
 promise = "Ask a question about your code from your coding agent and get back claims that each cite a file and lines at a pinned commit, checked before you see them."
 kind = "tool"
-tags = ["C# / .NET 10", "MCP server", "CLI", "HTTP API"]
+tags = ["C# / .NET 11", "MCP server", "CLI", "HTTP API"]
 # Lines of the same real run (docs/demo.md), cut to the outcome; the demo card below quotes it in full.
 specimen = [
   "$ chargehand run < request.json > result.json",
@@ -21,4 +21,4 @@ show = "46-58"
 cols = 84
 
 [quickstart]
-image = "mcr.microsoft.com/dotnet/sdk:10.0"
+image = "mcr.microsoft.com/dotnet/sdk:11.0"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds a local image for the Docker egress tests: <base> with this checkout's published CLI over /app/bin, so a container can run
-# `chargehand egress`. <base> is any ASP.NET 10 runtime image (mcr.microsoft.com/dotnet/aspnet:10.0, or a released chargehand image).
+# `chargehand egress`. <base> is any ASP.NET 11 runtime image (mcr.microsoft.com/dotnet/aspnet:11.0, or a released chargehand image).
 # Prints the image id (sha256:...), which the tests take as CHARGEHAND_TEST_EGRESS_IMAGE.
 set -eu
 base="${1:?usage: scripts/egress-test-image.sh <base-image>}"

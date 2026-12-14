@@ -47,7 +47,7 @@ public class BudgetRefusalTests
             report => JsonSerializer.Serialize(report, ContractJson.Options), default);
 
         Assert.Equal(0, exit);
-        var windows = JsonDocument.Parse(output.ToString()).RootElement.GetProperty("budget_refusals");
+        var windows = JsonElement.Parse(output.ToString()).GetProperty("budget_refusals");
         var month = windows[1].GetProperty("total");
         Assert.Equal((30, 3, 1), (windows[1].GetProperty("days").GetInt32(), month.GetProperty("budget_refused_tasks").GetInt32(), month.GetProperty("merged_prs").GetInt32()));
         Assert.Equal(2, windows[0].GetProperty("total").GetProperty("budget_refused_tasks").GetInt32());
