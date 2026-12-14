@@ -44,6 +44,14 @@ public class ConsoleAdmitTests
     }
 
     [Fact]
+    public async Task A_mem_with_a_sign_is_a_bad_request_because_bytes_are_never_negative()
+    {
+        await using var rig = await ConsoleRig.StartAsync();
+
+        Assert.Equal(HttpStatusCode.BadRequest, await ConsoleRig.Status(rig.Owner, "/v1/admit?mem=-5"));
+    }
+
+    [Fact]
     public async Task An_account_key_is_refused()
     {
         await using var rig = await ConsoleRig.StartAsync(accounts: [new AccountSettings("alice", Driven: true, AllowServerCredential: true)]);
