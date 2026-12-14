@@ -53,6 +53,7 @@ internal static class ConsoleLease
         pid = l.Pid,
         acquired_at = l.Acquired,
         expires_at = l.ExpiresAt,
+        parent_lease_id = l.ParentId,
     };
 
     private static async Task<IResult> TakeAsync(ConsoleContext c, HttpContext ctx)
@@ -64,6 +65,8 @@ internal static class ConsoleLease
         await store.Claiming.WaitAsync(ctx.RequestAborted);
         try
         {
+            if (ask.ParentId is not null)
+                return TakeInside(c, ask);
             var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb));
             if (!answer.Admit)
                 return Json(answer, StatusCodes.Status200OK);
@@ -77,7 +80,31 @@ internal static class ConsoleLease
         }
     }
 
-    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl);
+    /// <summary>A lease inside another: it runs on cores the parent already holds, so the box is not asked again. It gets what is left of the parent's width after the leases already taken inside it, and is refused
+    /// (<c>cpu</c>, with the parent's figures) when that is less than its minimum. An unknown parent (released, expired, lost with a restart) is a <c>404</c>: the caller asks the box again.</summary>
+    private static IResult TakeInside(ConsoleContext c, Ask ask)
+    {
+        var store = c.Runs.Leases;
+        var live = store.Live();
+        if (live.FirstOrDefault(l => l.Id == ask.ParentId) is not { } parent)
+            return Json(ChargehandServer.Problem($"parent lease {ask.ParentId} is not held: released, expired, or lost with a restart"), StatusCodes.Status404NotFound);
+        var held = live.Where(l => l.ParentId == parent.Id).Sum(l => l.Cores);
+        var room = Math.Max(0, parent.Cores - held);
+        var running = c.Runs.Running;
+        var requestMb = ask.RequestMb ?? 0;
+        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
+            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id);
+        if (c.Runs.Halted)
+            return Json(Answer(false, "halt", RunService.HaltedMessage), StatusCodes.Status200OK);
+        var wanted = Math.Max(ask.Cores, ask.MinCores);
+        if (room < ask.MinCores)
+            return Json(Answer(false, "cpu", $"the parent lease holds {parent.Cores} cores and {held} are taken inside it, {ask.MinCores} asked"), StatusCodes.Status200OK);
+        var granted = Math.Min(wanted, room);
+        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id);
+        return Json(Answer(true, "none", null, granted, lease), StatusCodes.Status201Created);
+    }
+
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null);
 
     private sealed record Read(Ask? Value, string? Problem, bool Present);
 
@@ -106,7 +133,7 @@ internal static class ConsoleLease
             if (ttl is <= 0)
                 problems.Add("ttl_seconds must be above 0");
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
-                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null), null, true);
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id")), null, true);
         }
         catch (JsonException)
         {
