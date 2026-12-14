@@ -36,7 +36,7 @@ public interface IReportHost
 public static class SupportBundle
 {
     private static readonly string[] Binaries = ["claude", "opencode", "codex", "git", "docker", "node"];
-    private static readonly string[] Variables = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN", "CHARGEHAND_PROFILE", "CHARGEHAND_RUNTIME"];
+    internal static readonly string[] Variables = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN", "CHARGEHAND_PROFILE", "CHARGEHAND_RUNTIME"];
 
     public static async Task<string> BuildAsync(string profilePath, string? runLogPath, IReadOnlyList<CheckResult> doctor, IReportHost host, RedactionContext context, CancellationToken ct)
     {

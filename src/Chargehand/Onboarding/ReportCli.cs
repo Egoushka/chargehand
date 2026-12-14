@@ -62,6 +62,10 @@ public sealed class SystemReportHost : IReportHost
     public string ToolVersion { get; } = typeof(SystemReportHost).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
         is [System.Reflection.AssemblyInformationalVersionAttribute v, ..] ? v.InformationalVersion.Split('+')[0] : "unknown";
 
+    /// <summary>The short commit the build was made from (the source revision after the <c>+</c> of the informational version), or null when the build carries none.</summary>
+    public string? ToolCommit { get; } = typeof(SystemReportHost).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        is [System.Reflection.AssemblyInformationalVersionAttribute v, ..] && v.InformationalVersion.Split('+') is [_, { Length: >= 7 } revision, ..] ? revision[..7] : null;
+
     public string Os => RuntimeInformation.OSDescription;
 
     public string Architecture => RuntimeInformation.OSArchitecture.ToString();
