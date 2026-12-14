@@ -55,6 +55,9 @@ public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootD
 {
     private readonly PoolRouting _routing = routing ?? new PoolRouting(profile.Pools, log, warn: message => Console.Error.WriteLine($"chargehand: {message}"));
 
+    /// <summary>The budget router this run routes by, so the server's route door reads the same pools and the same refusals the calls do.</summary>
+    public PoolRouting Routing => _routing;
+
     /// <summary>When a batch of <paramref name="preset"/> on <paramref name="repositoryPath"/> could start, for intake to queue it rather than fail it (ADR 0095): null when one may start now, or the budget router is off.</summary>
     public async Task<DateTimeOffset?> PoolsRoomAtAsync(string preset, string repositoryPath, CancellationToken ct) =>
         await _routing.WaitUntilAsync(preset, null, await _routing.ClassifyAsync(repositoryPath, ct), ct);
