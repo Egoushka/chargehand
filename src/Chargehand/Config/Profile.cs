@@ -27,7 +27,6 @@ using Chargehand.Modules.Tasks.Api;
 using Chargehand.Runtimes.Acp.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 using Chargehand.Runtimes.OpenCode.Api;
-using Chargehand.Signing;
 
 namespace Chargehand.Config;
 
