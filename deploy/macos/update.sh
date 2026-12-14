@@ -1,5 +1,8 @@
 #!/bin/bash
-# Updates the chargehand build under ~/.chargehand/app that the local server and the runner use (CHARGEHAND-328):
+# Updates the chargehand build under ~/.chargehand/app that the local server and the runner use (CHARGEHAND-328). It restarts
+# the launchd job named by CHARGEHAND_UPDATE_LABEL (default com.chargehand.serve, the local server; the runner is
+# com.chargehand.runner). When ~/.chargehand/app is still a real directory it is moved into the releases directory first, so
+# the symlink swap replaces it instead of landing inside it:
 #
 #   update.sh [--dry-run]
 #
@@ -15,7 +18,7 @@ REPO=${CHARGEHAND_UPDATE_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}
 APP_DIR=${CHARGEHAND_APP_DIR:-$HOME/.chargehand/app}
 RELEASES_DIR=${CHARGEHAND_RELEASES_DIR:-$HOME/.chargehand/releases}
 BRANCH=${CHARGEHAND_UPDATE_BRANCH:-main}
-LABEL=${CHARGEHAND_UPDATE_LABEL:-com.chargehand.runner}
+LABEL=${CHARGEHAND_UPDATE_LABEL:-com.chargehand.serve}
 HEALTH_URL=${CHARGEHAND_HEALTH_URL:-http://127.0.0.1:4300/v1/health}
 
 fail() { echo "update: $*" >&2; exit 1; }
@@ -36,6 +39,10 @@ run dotnet publish "$REPO/src/Chargehand.Cli" -c Release -o "$release"
 
 previous=$(readlink "$APP_DIR" 2> /dev/null || true)
 run mkdir -p "$(dirname "$APP_DIR")"
+if [ -z "$previous" ] && [ -e "$APP_DIR" ]; then
+  previous="$RELEASES_DIR/$(date +%Y%m%d%H%M%S)-pre-symlink"
+  run mv "$APP_DIR" "$previous"
+fi
 run ln -sfn "$release" "$APP_DIR"
 
 run launchctl kickstart -k "gui/$(id -u)/$LABEL"

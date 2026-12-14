@@ -92,4 +92,33 @@ public sealed class MacUpdateScriptTests : IDisposable
         Assert.Contains("'feature'", output);
         Assert.DoesNotContain("+ dotnet publish", output);
     }
+
+    [Fact]
+    public void The_restarted_job_is_the_local_server_by_default()
+    {
+        G(_checkout.Path, "init", "-q", "-b", "main");
+        Commit();
+
+        var (exit, output) = Run("--dry-run");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("/com.chargehand.serve", output);
+        Assert.DoesNotContain("com.chargehand.runner", output);
+    }
+
+    [Fact]
+    public void A_real_app_directory_is_moved_aside_before_the_symlink_replaces_it()
+    {
+        G(_checkout.Path, "init", "-q", "-b", "main");
+        Commit();
+        Directory.CreateDirectory(Path.Combine(_home.Path, ".chargehand", "app"));
+
+        var (exit, output) = Run("--dry-run");
+
+        Assert.Equal(0, exit);
+        var move = output.IndexOf("+ mv ", StringComparison.Ordinal);
+        var swap = output.IndexOf("+ ln -sfn", StringComparison.Ordinal);
+        Assert.True(move >= 0 && swap > move, output);
+        Assert.Contains("-pre-symlink", output);
+    }
 }
