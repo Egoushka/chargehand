@@ -96,6 +96,21 @@ public class BoardIntakeTests
     }
 
     [Fact]
+    public async Task A_load_that_cannot_be_read_takes_no_item()
+    {
+        using var rig = new BoardRig(BoardRig.Defaults(concurrent: 1));
+        rig.Item("b-1", updated: 1);
+        rig.Load = null;
+        await rig.Poll();
+        Assert.Empty(rig.Board.Claims);
+
+        rig.Load = 0.1;
+        await rig.Poll();
+        await rig.Poll();
+        Assert.Equal(["b-1"], rig.Board.Claims);
+    }
+
+    [Fact]
     public async Task Load_above_the_cap_or_a_full_concurrent_cap_takes_no_item()
     {
         using var rig = new BoardRig(BoardRig.Defaults(concurrent: 1));

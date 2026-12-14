@@ -248,6 +248,83 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_landing_that_throws_anything_is_held_and_the_repository_queue_goes_on()
+    {
+        _runner.ThrowOnce = new UnauthorizedAccessException("no rights to the checkout");
+        var broken = await _svc.SubmitAsync(Change("w1", ("c.txt", "c\n"))).WaitAsync(TimeSpan.FromMinutes(1));
+        var next = await _svc.SubmitAsync(Change("w2", ("d.txt", "d\n"))).WaitAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Equal((LandOutcome.Held, "error"), (broken.Outcome, broken.Reason));
+        Assert.Equal(LandOutcome.Landed, next.Outcome);
+    }
+
+    [Fact]
+    public async Task A_held_landing_runs_again_when_the_same_id_is_submitted_again()
+    {
+        var change = Change("k1", ("c.txt", "c\n"));
+        _runner.InfraTimes = 2;
+        var held = await _svc.SubmitAsync(change);
+        Git(_svc.DirOf(Repo), "update-ref", $"refs/landing/{change.Id}", change.Head);
+        var again = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Held, "infra"), (held.Outcome, held.Reason));
+        Assert.Equal(LandOutcome.Landed, again.Outcome);
+    }
+
+    [Fact]
+    public async Task The_services_required_checks_run_whatever_the_submitter_sent()
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), """{"owner/app": [{"id": "floor", "command": "the-real-suite"}]}""");
+        _runner.RedFile = "red.txt";
+        var none = await _svc.SubmitAsync(Change("q1", ("red.txt", "t_floor\n")) with { Checks = [] });
+        var rewritten = await _svc.SubmitAsync(Change("q2", ("red.txt", "t_floor\n"), ("d.txt", "d\n")) with { Checks = [new LandingCheck("floor", "true")] });
+
+        Assert.Equal((LandOutcome.Rejected, "red"), (none.Outcome, none.Reason));
+        Assert.Equal((LandOutcome.Rejected, "red"), (rewritten.Outcome, rewritten.Reason));
+        Assert.NotEmpty(_runner.Commands);
+        Assert.All(_runner.Commands, c => Assert.Equal("the-real-suite", c));
+    }
+
+    [Theory]
+    [InlineData("""{"Owner/App": [{"id": "floor", "command": "the-real-suite"}]}""", "red", "Rejected")]   // the repository under another case keeps its floor
+    [InlineData("""{"owner/app": [{"id": "floor", "command": ""}]}""", "error", "Held")]                   // an empty command would fail on main too and be excluded
+    [InlineData("""{"owner/app": [{"id": "floor"}]}""", "error", "Held")]
+    [InlineData("""{"owner/app": """, "error", "Held")]                                                     // a file that cannot be parsed is not "no floor"
+    public async Task The_floor_is_not_skipped_by_spelling_or_a_broken_file(string file, string reason, string outcome)
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), file);
+        _runner.RedFile = "red.txt";
+        var res = await _svc.SubmitAsync(Change("f1", ("red.txt", "t_floor2\n")) with { Checks = [] });
+
+        Assert.Equal((outcome, reason), (res.Outcome.ToString(), res.Reason));
+    }
+
+    [Theory]
+    [InlineData("owner/./app")]
+    [InlineData("owner//app")]
+    [InlineData("owner/app/../app")]
+    [InlineData("../app")]
+    [InlineData("owner/..")]
+    public async Task Another_spelling_of_a_repository_is_refused_so_it_cannot_land_without_the_floor(string alias)
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), """{"owner/app": [{"id": "floor", "command": "the-real-suite"}]}""");
+        _runner.RedFile = "red.txt";
+        var res = await _svc.SubmitAsync(Change("a1", ("red.txt", "t_alias\n")) with { Repo = alias, Checks = [] });
+
+        Assert.Equal((LandOutcome.Rejected, "invalid"), (res.Outcome, res.Reason));
+    }
+
+    [Fact]
+    public async Task A_check_that_leaves_a_child_holding_its_pipes_still_gets_its_verdict()
+    {
+        var run = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("leaky", "sh -c \"sleep 120 & echo done\""), new Dictionary<string, string>(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(30)); // the child outlives this wait: only a bounded drain returns in time
+
+        Assert.True(run.Passed);
+        Assert.Equal("done", run.Tail);
+    }
+
+    [Fact]
     public async Task Each_landing_has_exactly_one_verdict_event_and_a_report_from_the_ledger()
     {
         await Task.WhenAll(_svc.SubmitAsync(Change("v1", ("c.txt", "c\n"))), _svc.SubmitAsync(Change("v2", ("d.txt", "d\n"))));
@@ -365,9 +442,19 @@ public sealed class LandingServiceTests : IDisposable
 
         public int InfraTimes { get; set; }
 
+        public Exception? ThrowOnce { get; set; }
+
+        public List<string> Commands { get; } = [];
+
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
             Calls++;
+            Commands.Add(check.Command);
+            if (ThrowOnce is { } thrown)
+            {
+                ThrowOnce = null;
+                throw thrown;
+            }
             if (InfraTimes > 0)
             {
                 InfraTimes--;

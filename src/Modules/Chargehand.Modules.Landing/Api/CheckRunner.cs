@@ -37,15 +37,52 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         {
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("no process");
             p.StandardInput.Close();
-            var stdout = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-            var stderr = p.StandardError.ReadToEndAsync(CancellationToken.None);
+            using var reading = new CancellationTokenSource();
+            StringBuilder stdout = new(), stderr = new();
+            long seen = 0;
+            var readers = Task.WhenAll(PumpAsync(p.StandardOutput, stdout, () => Interlocked.Increment(ref seen), reading.Token),
+                PumpAsync(p.StandardError, stderr, () => Interlocked.Increment(ref seen), reading.Token));
             await p.WaitForExitAsync(ct);
-            var text = await stdout + "\n" + await stderr;
+            // The check has exited, so what it wrote is already in the pipes. A child it left behind (a build server, a gradle daemon) holds the
+            // pipes open and the end of the stream never comes: read on only while chunks still arrive, then stop reading. Not a deadline on the check.
+            for (var before = -1L; !readers.IsCompleted && before != Interlocked.Read(ref seen);)
+            {
+                before = Interlocked.Read(ref seen);
+                await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
+            }
+            await reading.CancelAsync();
+            // A read that does not honour the cancel must not hold the verdict: what was read by now stands.
+            await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
+            string text;
+            lock (stdout)
+                lock (stderr)
+                    text = stdout + "\n" + stderr;
             return Judge(p.ExitCode, text, clock.Elapsed);
         }
         catch (Win32Exception e)
         {
             return new CheckRun(false, [], e.Message, "start: " + e.Message, clock.Elapsed);
+        }
+    }
+
+    /// <summary>Scheduler slack for a reader to pick up bytes that are already in a pipe whose writer has exited; the wait repeats while bytes arrive.</summary>
+    private static readonly TimeSpan DrainSlack = TimeSpan.FromMilliseconds(200);
+
+    private static async Task PumpAsync(StreamReader from, StringBuilder into, Action progressed, CancellationToken stop)
+    {
+        var buffer = new char[4096];
+        try
+        {
+            for (int n; (n = await from.ReadAsync(buffer.AsMemory(), stop)) > 0;)
+            {
+                lock (into)
+                    into.Append(buffer, 0, n);
+                progressed();
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or IOException)
+        {
+            // The check is over and a leftover child still holds the pipe (or the process was disposed under a read that did not stop): what was read stands.
         }
     }
 

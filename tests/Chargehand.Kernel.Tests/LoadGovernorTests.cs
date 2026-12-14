@@ -14,6 +14,22 @@ public class LoadGovernorTests
 
     private static LoadReading Load(double used, double cores = 8) => new(used, cores, 1);
 
+    [Theory]
+    [InlineData("1.20 0.80 0.60 2/345 6789", 1.2)]
+    [InlineData("{ 2.50 1.10 0.90 }", 2.5)]
+    public async Task The_load_probe_reads_the_linux_file_and_the_macos_sysctl_shape(string text, double load)
+    {
+        var reading = await new ProcLoadProbe(() => text, 4).ReadAsync(CancellationToken.None);
+        Assert.Equal((load, 4), (reading!.Value.Used, reading.Value.Capacity));
+    }
+
+    [Fact]
+    public async Task A_load_the_host_does_not_say_is_unknown_not_idle()
+    {
+        Assert.Null(await new ProcLoadProbe(() => throw new FileNotFoundException("/proc/loadavg"), 4).ReadAsync(CancellationToken.None));
+        Assert.Null(await new ProcLoadProbe(() => null, 4).ReadAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task Low_load_admits_every_start_the_box_has_room_for_and_holds_the_rest()
     {

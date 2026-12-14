@@ -12,10 +12,11 @@ public sealed class LandingService
     private readonly LandingOptions _options;
     private readonly ILandingMirror? _mirror;
     private readonly LandingRun _run;
-    private readonly Dictionary<string, RepoQueue> _queues = [];
+    // One queue and one init lock per repository whatever the letter case: on a case-blind disk both spellings open one store.
+    private readonly Dictionary<string, RepoQueue> _queues = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly object _lock = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
     {
@@ -71,7 +72,17 @@ public sealed class LandingService
         return !needsMain || (await GitRunner.RunAsync(dir, ["rev-parse", "--verify", "-q", $"refs/heads/{branch}"], ct)).ExitCode == 0;
     }
 
-    public string DirOf(string repo) => Path.Combine(_options.Root, "repos", repo + ".git");
+    public string DirOf(string repo) => Path.Combine(_options.Root, "repos", Named(repo) + ".git");
+
+    /// <summary>A repository has one spelling, <c>owner/name</c>: <c>owner/./name</c> or <c>owner//name</c> opens the same store on disk while every
+    /// lookup by name (the required checks, the queue) sees another repository, so anything else is refused before it is used.</summary>
+    internal static string Named(string repo)
+    {
+        var parts = (repo ?? "").Split('/');
+        if (parts.Length != 2 || parts.Any(p => p.Length == 0 || p.Trim('.').Length == 0 || !p.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')))
+            throw new InvalidSubmissionException("repo must be owner/name");
+        return repo!;
+    }
 
     /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
     public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default)
@@ -82,6 +93,7 @@ public sealed class LandingService
         lock (_lock)
         {
             // The same id again (a client that lost its connection asks again) is the same landing: it gets the same verdict, no second run.
+            // Only while it is in flight: a finished landing answers from the ledger, and a held one must run again when asked again.
             if (_known.TryGetValue(sub.Id, out var existing))
                 return existing.WaitAsync(ct);
             _known[sub.Id] = pending.Done.Task;
@@ -130,7 +142,20 @@ public sealed class LandingService
                 next = q.Items.First.Value;
                 q.Items.RemoveFirst();
             }
-            next.Done.SetResult(await LandAsync(repo, next.Sub));
+            LandResult result;
+            try
+            {
+                result = await LandAsync(repo, next.Sub);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // Whatever a landing throws ends that landing, never the queue: an escaped exception used to leave Running set with nobody draining,
+                // and every later submitter of the repository waited on a task nobody completed.
+                result = Fail(next.Sub, LandOutcome.Held, "error", e.GetType().Name);
+            }
+            lock (_lock)
+                _known.Remove(next.Sub.Id);
+            next.Done.SetResult(result);
         }
     }
 
@@ -139,17 +164,19 @@ public sealed class LandingService
         LandResult result;
         try
         {
+            sub = sub with { Checks = RequiredChecks.Merge(_options.Root, Named(repo), sub.Checks) };
             result = await _run.RunAsync(OpenRepo(repo), sub, CancellationToken.None);
         }
         catch (InvalidSubmissionException e)
         {
             result = Fail(sub, LandOutcome.Rejected, "invalid", e.Message);
         }
-        catch (Exception e) when (e is InvalidOperationException or IOException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             result = Fail(sub, LandOutcome.Held, "error", DiffScan.Redact(e.Message, _options.Literals ?? []).Text);
         }
-        await TidyAsync(repo, sub);
+        if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
+            await TidyAsync(repo, sub);
         Ledger.Append("verdict", sub.Id, sub.Repo, Fields(result));
         return result;
     }

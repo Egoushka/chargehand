@@ -73,7 +73,7 @@ internal sealed class BoardRig : IDisposable
 
     public List<string> Warnings { get; } = [];
 
-    public double Load { get; set; }
+    public double? Load { get; set; } = 0;
 
     public HashSet<string> Present { get; } = ["/srv/ws/personal/repo"];
 
