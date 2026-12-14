@@ -91,14 +91,20 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         var tail = Tail(text);
         if (exit == 0)
             return new CheckRun(true, [], tail, null, elapsed);
-        var infra = InfraOf(exit, text);
-        return new CheckRun(false, infra is null ? FailedIds(text) : [], tail, infra, elapsed);
+        var failed = FailedIds(text);
+        var infra = InfraOf(exit, text, failed.Count > 0);
+        return new CheckRun(false, infra is null ? failed : [], tail, infra, elapsed);
     }
 
-    private static string? InfraOf(int exit, string text)
+    /// <summary>A resource phrase in the output means infra only when the run named no failed test: a run that says which tests failed gave a verdict, and
+    /// the phrase may be a test's own made-up error (wheelhouse prints "ENOSPC: no space left on device" from a passing test; 2026-12-14 a red suite was
+    /// retried three times as "resource" and its output dropped).</summary>
+    private static string? InfraOf(int exit, string text, bool namedFailures)
     {
         if (exit is 137 or 139 or 143 or 134 or < 0)
             return $"killed ({exit})";
+        if (namedFailures)
+            return null;
         var hit = InfraText.FirstOrDefault(t => text.Contains(t, StringComparison.OrdinalIgnoreCase));
         return hit is null ? null : "resource: " + hit;
     }
@@ -114,7 +120,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     internal static IReadOnlyList<string> FailedIds(string text)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), Tap() })
+        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), Tap(), NodeSpec() })
             foreach (Match m in rx.Matches(text))
                 ids.Add(m.Groups[1].Value.Trim());
         return [.. ids];
@@ -163,4 +169,8 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     [GeneratedRegex(@"^\s*not ok \d+ - (.+)$", RegexOptions.Multiline)]
     private static partial Regex Tap();
+
+    // node --test's spec reporter: a failed test or file is a line that starts with the cross, its time in brackets at the end
+    [GeneratedRegex(@"^\s*\u2716 (.+?)(?: \(\d[\d.]*ms\))?\s*$", RegexOptions.Multiline)]
+    private static partial Regex NodeSpec();
 }
