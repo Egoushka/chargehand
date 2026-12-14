@@ -138,6 +138,25 @@ internal static class ConsoleRoutes
         app.MapGet("/v1/router", async (HttpContext ctx) =>
             ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleRouter.BuildAsync(Context(ctx), ctx.RequestAborted)));
 
+        // What the pools did over a span: per run, per hour, per pool lane (the wheelhouse Pools tab reads this instead of keeping its own ledger).
+        app.MapGet("/v1/ledger", async (HttpContext ctx) =>
+        {
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            var c = Context(ctx);
+            var to = c.Now;
+            var from = to.AddDays(-1);
+            if (ctx.Request.Query.TryGetValue("to", out var rawTo) && !DateTimeOffset.TryParse(rawTo, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out to))
+                return Json(ChargehandServer.Problem("to is an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            from = to.AddDays(-1);
+            if (ctx.Request.Query.TryGetValue("from", out var rawFrom) && !DateTimeOffset.TryParse(rawFrom, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out from))
+                return Json(ChargehandServer.Problem("from is an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            if (from >= to)
+                return Json(ChargehandServer.Problem("from is before to"), StatusCodes.Status400BadRequest);
+            var data = (await c.IndexAsync(ctx.RequestAborted)).Data;
+            return Json(Chargehand.Modules.Economics.Api.LedgerReportBuilder.Build(data, c.Profile?.Pools, new Chargehand.Modules.Ledger.Api.PriceTable(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped), from, to, c.Now));
+        });
+
         // The one door to the budget router: what it would decide for a call of this kind, size and data class (a peek; nothing is taken).
         app.MapGet("/v1/route", async (HttpContext ctx) =>
         {
