@@ -55,7 +55,7 @@ public sealed record PoolWorker(string Id, PoolScope Scope, long Tokens, DateTim
 public sealed record PoolRefusal(int Status, string Code, string Message);
 
 /// <summary>The written item and where it sits among its scope's queued items (1 = next).</summary>
-public sealed record Enqueued(PoolItem Item, int Position);
+public sealed record Enqueued(PoolItem Item, int Position, bool Replayed = false);
 
 /// <summary>Something a pool item can end its turn on: the kind says how to look, the key says what to look at (ADR 0106).</summary>
 public sealed record WaitCondition(string Kind, string Key);

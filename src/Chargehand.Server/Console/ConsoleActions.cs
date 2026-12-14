@@ -33,6 +33,7 @@ internal static class ConsoleActions
         ConsoleMerge.Map(app, context);
         ConsolePool.Map(app);
         ConsolePoolRead.Map(app);
+        ConsolePoolItem.Map(app);
         ConsoleRung.Map(app, context);
     }
 

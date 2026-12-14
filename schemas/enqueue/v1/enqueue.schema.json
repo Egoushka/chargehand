@@ -42,6 +42,12 @@
       "type": "integer",
       "minimum": 1,
       "description": "The pull request this task changes, when there is one"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The caller's own key for this task; the same key again writes nothing and answers the first item"
     }
   }
 }

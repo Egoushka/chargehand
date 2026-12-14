@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 3;
+    public const int Version = 4;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -54,7 +54,7 @@ public sealed partial class SqlitePoolStore : IDisposable
 
     // Not in Schema: a file already at this version gets them on the next open. items_issue needs the issue column, which a v1 file only has after the version 2 step.
     private const string DoneIndex = "CREATE INDEX IF NOT EXISTS items_done ON items (status, done_at);"
-        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);";
+        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);" + IdempotencyIndex;
 
     private const string Columns =
         "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size";
@@ -77,7 +77,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -87,28 +87,6 @@ public sealed partial class SqlitePoolStore : IDisposable
         using var pooled = new SqliteConnection(connection);
         SqliteConnection.ClearPool(pooled);
     }
-
-    /// <summary>Writes one queued item, or nothing (null) when <paramref name="maxQueued"/> items already wait; the request must already be valid.</summary>
-    public Task<Enqueued?> EnqueueAsync(EnqueueRequest request, int maxQueued, DateTimeOffset now, CancellationToken ct) =>
-        WriteAsync<Enqueued?>((db, tx) =>
-        {
-            using (var queued = Command(db, tx, "SELECT COUNT(*) FROM items WHERE status = 'queued';"))
-            {
-                if (Convert.ToInt64(queued.ExecuteScalar(), CultureInfo.InvariantCulture) >= maxQueued)
-                    return null;
-            }
-            var key = "p-" + Guid.NewGuid().ToString("N");
-            Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, $source, $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size);",
-                ("$key", key), ("$source", request.Source), ("$repo", request.Repository), ("$area", request.Area),
-                ("$title", request.Title), ("$body", request.Body), ("$priority", request.Priority),
-                ("$pr", request.PullRequest), ("$at", Stamp(now)), ("$issue", request.Issue), ("$size", request.Size)).ExecuteNonQuery();
-            using var count = Command(db, tx, "SELECT COUNT(*) FROM items WHERE repository = $repo AND area = $area AND status = 'queued';",
-                ("$repo", request.Repository), ("$area", request.Area));
-            var position = Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture);
-            var item = new PoolItem(key, request.Source, request.Repository!, request.Area!, request.Title!, request.Body!,
-                request.Priority, request.PullRequest, now, PoolStatus.Queued, null, null, null, null, request.Issue, request.Size);
-            return new Enqueued(item, position);
-        }, ct);
 
     /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
