@@ -594,4 +594,50 @@ public class DoctorTests
         Assert.Equal(2, code);
         Assert.Contains("usage: chargehand doctor", error.ToString());
     }
+
+    private sealed class FakeReportHost(string profile, Dictionary<string, string> variables) : IReportHost
+    {
+        public string ToolVersion => "1.2.3";
+
+        public string Os => "TestOS";
+
+        public string Architecture => "X64";
+
+        public string DotnetVersion => ".NET 10.0.0";
+
+        public RedactionContext Redaction { get; } = new("/home/someone", "someone", "somebox", []);
+
+        public Task<string?> BinaryVersionAsync(string binary, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public string? EnvironmentVariable(string name) => variables.GetValueOrDefault(name);
+
+        public string? ReadFile(string path) => profile;
+    }
+
+    /// <summary>The report is pasted into public issues: a secret item name from the profile (in either spelling doctor prints) and a credential's value never
+    /// reach it, wherever a check line or the profile path would quote them.</summary>
+    [Fact]
+    public async Task The_cli_report_hides_the_profiles_secret_names_and_any_credential_value()
+    {
+        using var dir = new TempDir();
+        const string token = "tokvalue-4f9a1c7e2b";
+        var path = $"at-{token}.json";
+        var env = Healthy(dir);
+        env.Secrets.Remove("push-token");
+        env.Files.Add(path);
+        env.Parse(Full);
+        var output = new StringWriter();
+
+        var code = await DoctorCli.RunAsync(["--profile", path], "ignored.json", env, PresetAllow, output, TextWriter.Null, default,
+            new FakeReportHost(Full, new Dictionary<string, string> { ["GITHUB_TOKEN"] = token }));
+
+        var text = output.ToString();
+        Assert.Equal(1, code);
+        Assert.Contains("## Checks", text, StringComparison.Ordinal);
+        Assert.Contains("fail secret ", text, StringComparison.Ordinal);
+        Assert.Contains("- GITHUB_TOKEN is set", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("push-token", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PUSH_TOKEN", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(token, text, StringComparison.Ordinal);
+    }
 }
