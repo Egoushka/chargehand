@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.49](https://github.com/Egoushka/chargehand/compare/v0.19.48...v0.19.49) (2026-12-14)
+
+
+### Features
+
+* **pool:** read the line and a finished signal per item ([#1245](https://github.com/Egoushka/chargehand/issues/1245)) ([29810ad](https://github.com/Egoushka/chargehand/commit/29810ad7da23fb30ca0b932d7d7f302168c992e6))
+* **route:** decide the engine rung in chargehand ([#1247](https://github.com/Egoushka/chargehand/issues/1247)) ([eecf82a](https://github.com/Egoushka/chargehand/commit/eecf82a86598433891bf640d7a29a3e7fbbd1e12))
+
+
+### Bug Fixes
+
+* **pool:** answer a task the pool refuses as invalid with 400, not 409 ([#1248](https://github.com/Egoushka/chargehand/issues/1248)) ([ffe907e](https://github.com/Egoushka/chargehand/commit/ffe907ec69fce627a8770dffbb9175a0e97bf257))
+
 ## [0.19.48](https://github.com/Egoushka/chargehand/compare/v0.19.47...v0.19.48) (2026-12-14)
 
 
