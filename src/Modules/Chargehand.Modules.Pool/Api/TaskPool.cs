@@ -143,6 +143,21 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
 
     public Task<IReadOnlyList<PoolWorker>> WorkersAsync(CancellationToken ct) => store.WorkersAsync(ct);
 
+    /// <summary>Every open item and the items finished since <paramref name="doneSince"/>, in enqueue order; no cap.</summary>
+    public Task<IReadOnlyList<PoolItem>> OpenAndDoneSinceAsync(DateTimeOffset doneSince, CancellationToken ct) => store.OpenAndDoneSinceAsync(doneSince, ct);
+
+    /// <summary>One item by key in any state, or null.</summary>
+    public Task<PoolItem?> ItemAsync(string key, CancellationToken ct) => store.ItemAsync(key, ct);
+
+    /// <summary>The item's place among its scope's queued items (1 = next); 0 when it is not queued.</summary>
+    public async Task<int> PositionAsync(PoolItem item, CancellationToken ct) => item.Status == PoolStatus.Queued ? await store.PositionAsync(item, ct).ConfigureAwait(false) : 0;
+
+    /// <summary>The pool's clock, so a read says what "today" is the way the writes stamp it.</summary>
+    public DateTimeOffset Now => time.GetUtcNow();
+
+    /// <summary>The unreleased workers with the count of items each holds; no cap.</summary>
+    public Task<IReadOnlyList<PoolLiveWorker>> AllLiveWorkersAsync(CancellationToken ct) => store.LiveWorkersAsync(int.MaxValue, ct);
+
     /// <summary>The first queued items, without bodies.</summary>
     public Task<IReadOnlyList<PoolQueuedRow>> QueuedAsync(int limit, CancellationToken ct) => store.QueuedAsync(limit, ct);
 

@@ -1,0 +1,88 @@
+using System.Globalization;
+using Chargehand.Modules.Pool.Api;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Chargehand.Server;
+
+/// <summary>
+/// The queue's read side, next to <c>POST /v1/pool/items</c> (ADR 0099): <c>GET /v1/pool/items</c> is the whole line (open items with state, place and holder, the items
+/// finished since a time, and the live workers) so a client's /pool view has one source, and <c>GET /v1/pool/items/{key}</c> is one item with a <c>finished</c> flag and
+/// <c>done_at</c>, so a waiter learns that its task ended by asking. Owner only; a run token reaches nothing here.
+/// </summary>
+internal static class ConsolePoolRead
+{
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/v1/pool/items", async (HttpContext ctx) =>
+        {
+            if (Refuse(ctx) is { } refused)
+                return refused;
+            if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
+                return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
+            var now = pool.Now;
+            // derive: "done" is what finished today (UTC midnight) unless the caller names its own start with done_since, so no count or age is fixed here.
+            var since = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
+            if (ctx.Request.Query["done_since"] is { Count: > 0 } asked && !string.IsNullOrEmpty(asked[0]))
+            {
+                if (!DateTimeOffset.TryParse(asked[0], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out since))
+                    return ChargehandServer.Json(ChargehandServer.Problem("done_since is an ISO 8601 time"), StatusCodes.Status400BadRequest);
+            }
+            var items = await pool.OpenAndDoneSinceAsync(since, ctx.RequestAborted).ConfigureAwait(false);
+            var places = new Dictionary<(string, string), int>();
+            var queue = new List<object>();
+            var done = new List<object>();
+            foreach (var item in items)
+            {
+                var place = 0;
+                if (item.Status == PoolStatus.Queued)
+                {
+                    var scope = (item.Repository, item.Area);
+                    places[scope] = place = places.GetValueOrDefault(scope) + 1;
+                }
+                (item.Status == PoolStatus.Done ? done : queue).Add(Row(item, place));
+            }
+            done.Reverse();
+            var workers = (await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false))
+                .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = w.Tokens, started_at = w.StartedAt, items = w.Items });
+            return ChargehandServer.Json(new { at = now, queue, done, workers }, StatusCodes.Status200OK);
+        });
+        app.MapGet("/v1/pool/items/{key}", async (HttpContext ctx, string key) =>
+        {
+            if (Refuse(ctx) is { } refused)
+                return refused;
+            if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
+                return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
+            if (await pool.ItemAsync(key, ctx.RequestAborted).ConfigureAwait(false) is not { } item)
+                return ChargehandServer.Json(ChargehandServer.Problem("no such item"), StatusCodes.Status404NotFound);
+            return ChargehandServer.Json(Row(item, await pool.PositionAsync(item, ctx.RequestAborted).ConfigureAwait(false)), StatusCodes.Status200OK);
+        });
+    }
+
+    private static IResult? Refuse(HttpContext ctx) =>
+        ChargehandServer.OwnerOnly(ctx) is { } refused ? refused
+        : ctx.Items.ContainsKey(Chargehand.Modules.Accounts.Api.RunScope.ItemKey)
+            ? ChargehandServer.Json(ChargehandServer.Problem("forbidden: only the owner reads the pool"), StatusCodes.Status403Forbidden)
+            : null;
+
+    /// <summary>The item without its body; <c>position</c> is the place among the scope's queued items (1 = next) and 0 for any other state.</summary>
+    private static object Row(PoolItem i, int position) => new
+    {
+        key = i.Key,
+        source = i.Source,
+        repository = i.Repository,
+        area = i.Area,
+        title = i.Title,
+        priority = i.Priority,
+        pull_request = i.PullRequest,
+        state = i.Status.ToString().ToLowerInvariant(),
+        position,
+        worker = i.Worker,
+        reason = i.Reason,
+        enqueued_at = i.EnqueuedAt,
+        claimed_at = i.ClaimedAt,
+        done_at = i.DoneAt,
+        finished = i.Status == PoolStatus.Done,
+    };
+}

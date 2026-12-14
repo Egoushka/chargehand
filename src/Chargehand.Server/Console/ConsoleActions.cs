@@ -32,6 +32,7 @@ internal static class ConsoleActions
 
         ConsoleMerge.Map(app, context);
         ConsolePool.Map(app);
+        ConsolePoolRead.Map(app);
     }
 
     private static IResult Json(object body, int status) => ChargehandServer.Json(body, status);
