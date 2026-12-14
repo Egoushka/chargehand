@@ -12,11 +12,12 @@ namespace Chargehand.Server;
 /// <param name="FreeCores">Measured: the cores idle (idle, iowait and nice time) over the window.</param>
 /// <param name="UnseenCores">Measured: cores of leases that the window cannot show yet, <c>width * (1 - age / window)</c> for each lease younger than it.</param>
 /// <param name="WindowSeconds">Measured: how long the CPU window is.</param>
+/// <param name="RetryAfterSeconds">On a refusal inside a parent: seconds until the earliest lease holding its width lapses, if its holder stops renewing it; a caller that renews it itself is not waiting on a clock.</param>
 /// <param name="ParentLeaseId">On a lease taken inside another: that one; it asked against its parent's cores and not the box's.</param>
 /// <param name="Bound">On a refusal: which bound refused, on a memory refusal, <c>host</c> (the box's own reading) or <c>cgroup</c> (the reading the caller sent for its own container).</param>
 /// <param name="CgroupRoomMb">When the caller sent a cgroup reading: MiB left in it before this request, its maximum less the reserve, what it uses and what the leases taken against it still have to grow into.</param>
 public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Running, string? Class, int RequestMb, HostBody? Host, int Leases = 0, int LeasedCores = 0, int LeasedMb = 0, int? RoomCores = null,
-    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null);
+    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null, int? RetryAfterSeconds = null);
 
 /// <summary>The room on the box and how it was worked out.</summary>
 internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null)

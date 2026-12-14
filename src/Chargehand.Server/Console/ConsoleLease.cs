@@ -88,17 +88,22 @@ internal static class ConsoleLease
         var live = store.Live();
         if (live.FirstOrDefault(l => l.Id == ask.ParentId) is not { } parent)
             return Json(ChargehandServer.Problem($"parent lease {ask.ParentId} is not held: released, expired, or lost with a restart"), StatusCodes.Status404NotFound);
-        var held = live.Where(l => l.ParentId == parent.Id).Sum(l => l.Cores);
+        var siblings = live.Where(l => l.ParentId == parent.Id).ToList();
+        var held = siblings.Sum(l => l.Cores);
         var room = Math.Max(0, parent.Cores - held);
         var running = c.Runs.Running;
         var requestMb = ask.RequestMb ?? 0;
-        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
-            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id);
+        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null, int? retry = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
+            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id, RetryAfterSeconds: retry);
         if (c.Runs.Halted)
             return Json(Answer(false, "halt", RunService.HaltedMessage), StatusCodes.Status200OK);
         var wanted = Math.Max(ask.Cores, ask.MinCores);
         if (room < ask.MinCores)
-            return Json(Answer(false, "cpu", $"the parent lease holds {parent.Cores} cores and {held} are taken inside it, {ask.MinCores} asked"), StatusCodes.Status200OK);
+        {
+            var lapse = siblings.Min(l => l.ExpiresAt) - store.Now;
+            return Json(Answer(false, "cpu", $"the parent lease holds {parent.Cores} cores and {held} are taken inside it by {siblings.Count} lease(s), {ask.MinCores} asked; a caller running inside one of them asks under that lease",
+                retry: (int)Math.Ceiling(Math.Max(0, lapse.TotalSeconds))), StatusCodes.Status200OK);
+        }
         var granted = Math.Min(wanted, room);
         var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id);
         return Json(Answer(true, "none", null, granted, lease), StatusCodes.Status201Created);
