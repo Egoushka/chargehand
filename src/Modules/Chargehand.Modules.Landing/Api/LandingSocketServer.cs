@@ -62,6 +62,8 @@ public sealed class LandingSocketServer(LandingService service, string socketPat
                 "submit" => await SubmitAsync(e),
                 "init" => await InitAsync(e, ct),
                 "record" => Record(e),
+                "cancel" => LandingWire.Ok(service.Cancel(LandingWire.Prop(e, "id"))),
+                "queue" => LandingWire.Ok(string.Join('\n', service.Queue())),
                 "report" => LandingWire.Ok(service.Report(LandingWire.Prop(e, "id")) ?? "no verdict yet"),
                 _ => LandingWire.Error("unknown op"),
             };

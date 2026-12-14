@@ -447,6 +447,76 @@ public sealed class LandingServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Cancel_ends_a_running_check_and_a_queued_landing_each_with_a_verdict_and_the_line_moves_on()
+    {
+        var blocker = new BlockingRunner();
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
+        var running = svc.SubmitAsync(Change("hang1", ("a.txt", "ONE\ntwo\nthree\n")));
+        await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var queued = svc.SubmitAsync(Change("wait2", ("b.txt", "alpha\nbeta\nGAMMA\n")));
+        var third = svc.SubmitAsync(Change("wait3", ("c.txt", "x\n")));
+
+        var lines = svc.Queue();
+        Assert.Contains(lines, l => l.StartsWith("running " + Repo + " hang1", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("waiting " + Repo + " wait2", StringComparison.Ordinal));
+        Assert.StartsWith("cancelled", svc.Cancel("wait2"));
+        Assert.Equal("no such landing in flight", svc.Cancel("nothing"));
+        var gone = await queued.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((LandOutcome.Rejected, "cancelled"), (gone.Outcome, gone.Reason));
+
+        Assert.StartsWith("cancelling", svc.Cancel("hang1"));
+        var ended = await running.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((LandOutcome.Rejected, "cancelled"), (ended.Outcome, ended.Reason));
+        Assert.True(blocker.SawCancel, "the runner was told to end the check");
+        blocker.Release = true;   // the next landing's check is not blocked
+        Assert.Equal(LandOutcome.Landed, (await third.WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
+        Assert.Equal("cancelled", svc.Recorded("wait2")!.Reason);
+        Assert.Empty(svc.Queue());
+    }
+
+    [Fact]
+    public async Task A_service_stop_ends_every_running_check_and_returns_when_they_have_verdicts()
+    {
+        var blocker = new BlockingRunner();
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
+        var running = svc.SubmitAsync(Change("hang9", ("a.txt", "ONE\ntwo\nthree\n")));
+        await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await svc.CancelAllAsync().WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.True(running.IsCompleted);
+        Assert.Equal("cancelled", (await running).Reason);
+    }
+
+    /// <summary>A check that never ends until it is told to: the hung check of chargehand#1274.</summary>
+    private sealed class BlockingRunner : ICheckRunner
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool SawCancel { get; private set; }
+
+        public volatile bool Release;
+
+        public async Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
+        {
+            Started.TrySetResult();
+            while (!Release)
+            {
+                try
+                {
+                    await Task.Delay(20, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    SawCancel = true;
+                    throw;
+                }
+            }
+            return new CheckRun(true, [], "ok", null, TimeSpan.Zero);
+        }
+    }
+
     /// <summary>Stands in for the repository's test command: red when <see cref="FailWith"/> is set, or when the checkout holds <see cref="RedFile"/> (its lines are the failing ids).</summary>
     private sealed class ScriptedRunner : ICheckRunner
     {

@@ -39,7 +39,13 @@ internal static class LandCommand
             stop.Cancel();
         };
         Console.WriteLine($"land: serving {socket} (root {root})");
+        using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx =>
+        {
+            ctx.Cancel = true;
+            stop.Cancel();
+        });
         await new LandingSocketServer(service, socket).RunAsync(stop.Token);
+        await service.CancelAllAsync();   // a check's process group never outlives the service: it would hold the lock and the socket
         return 0;
     }
 
