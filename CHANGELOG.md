@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.52](https://github.com/Egoushka/chargehand/compare/v0.19.51...v0.19.52) (2026-12-14)
+
+
+### Features
+
+* **admit:** a child refused inside a full parent is told when the earliest sibling lapses ([#1256](https://github.com/Egoushka/chargehand/issues/1256)) ([503a63c](https://github.com/Egoushka/chargehand/commit/503a63c73196e3921e25953685f7243bc9c99542))
+* **admit:** caller cgroup reading and a bound field on the lease ask ([#1255](https://github.com/Egoushka/chargehand/issues/1255)) ([acfb872](https://github.com/Egoushka/chargehand/commit/acfb8728ec899e45a7abea5c520cf42fdf0ced61))
+* **pool:** idempotency key, cancel and session on the queue door ([#1253](https://github.com/Egoushka/chargehand/issues/1253)) ([6de1b3c](https://github.com/Egoushka/chargehand/commit/6de1b3ce840b8c75969489b1dfc694693d959d97))
+* **route:** the uploaded rung data decides every class, with a model share and engines beyond the ladder ([#1257](https://github.com/Egoushka/chargehand/issues/1257)) ([5016be5](https://github.com/Egoushka/chargehand/commit/5016be50eed49b081df8083d758e9da904c97152))
+
+
+### Bug Fixes
+
+* **gateway:** the dead-target test keeps its port bound so a parallel listener cannot take it ([#1258](https://github.com/Egoushka/chargehand/issues/1258)) ([c9fed1b](https://github.com/Egoushka/chargehand/commit/c9fed1b96988e15c5ae9950f3f9c70363060bffd))
+
 ## [0.19.51](https://github.com/Egoushka/chargehand/compare/v0.19.50...v0.19.51) (2026-12-14)
 
 
