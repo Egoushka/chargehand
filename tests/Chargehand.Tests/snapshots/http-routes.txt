@@ -57,6 +57,7 @@ GET /v1/pool/items
 POST /v1/pool/items
 GET /v1/pool/items/{key}
 DELETE /v1/pool/items/{key}
+POST /v1/pool/items/{key}/done
 PUT /v1/pool/items/{key}/session
 GET /v1/prices
 GET /v1/pulls

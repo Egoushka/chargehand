@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 4;
+    public const int Version = 5;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -57,7 +57,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);" + IdempotencyIndex;
 
     private const string Columns =
-        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size";
+        "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size, kind";
 
     private readonly string connection;
     private readonly SemaphoreSlim writer = new(1, 1);
@@ -77,7 +77,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + (version < 5 ? AddKind : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -94,7 +94,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         using var db = Connect(connection);
         using var cmd = Command(db, null, """
             SELECT i.repository, i.area FROM items i
-            WHERE i.status = 'queued' AND NOT EXISTS (
+            WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (
                 SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.area = i.area AND w.released_at IS NULL)
             GROUP BY i.repository, i.area
             ORDER BY MAX(i.pull_request IS NOT NULL) DESC, MAX(i.priority) DESC, MIN(i.enqueued_at), MIN(i.rowid);
@@ -110,7 +110,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND area = $area AND status = 'queued';",
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL;",
                 ("$reason", reason), ("$repo", scope.Repository), ("$area", scope.Area));
             return cmd.ExecuteNonQuery();
         }, ct);
@@ -273,7 +273,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     private static List<PoolItem> ClaimQueued(SqliteConnection db, SqliteTransaction tx, PoolScope scope, string worker, long maxBytes, DateTimeOffset now)
     {
         List<PoolItem> queued;
-        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' ORDER BY enqueued_at, rowid;",
+        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL ORDER BY enqueued_at, rowid;",
             ("$repo", scope.Repository), ("$area", scope.Area)))
             queued = ReadItems(select);
         long bytes = 0;
@@ -308,7 +308,7 @@ public sealed partial class SqlitePoolStore : IDisposable
                 reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetInt32(7), Parse(reader.GetString(8)), ParseStatus(reader.GetString(9)),
                 reader.IsDBNull(10) ? null : reader.GetString(10), reader.IsDBNull(11) ? null : reader.GetString(11),
                 reader.IsDBNull(12) ? null : Parse(reader.GetString(12)), reader.IsDBNull(13) ? null : Parse(reader.GetString(13)),
-                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15)));
+                reader.IsDBNull(14) ? null : reader.GetInt32(14), reader.IsDBNull(15) ? null : reader.GetString(15), reader.IsDBNull(16) ? null : reader.GetString(16)));
         return items;
     }
 
