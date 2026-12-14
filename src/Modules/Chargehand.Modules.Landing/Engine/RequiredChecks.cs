@@ -14,20 +14,36 @@ internal static class RequiredChecks
         var required = Read(Path.Combine(root, "required.json"), repo);
         if (required.Count == 0)
             return submitted;
-        var ids = required.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var ids = required.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. required, .. submitted.Where(c => !ids.Contains(c.Id))];
     }
 
     private static List<LandingCheck> Read(string path, string repo)
     {
-        if (!File.Exists(path))
-            return [];
+        string text;
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (!doc.RootElement.TryGetProperty(repo, out var list))
-                return [];
-            return [.. list.EnumerateArray().Select(c => new LandingCheck(c.GetProperty("id").GetString() ?? "", c.GetProperty("command").GetString() ?? ""))];
+            text = File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];      // only a file that is not there means no floor; one that is there and unreadable holds
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"required.json cannot be read: {e.GetType().Name}");
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            // A repository name is matched without case: the same repository under another spelling must not land without its floor.
+            var lists = doc.RootElement.EnumerateObject().Where(p => string.Equals(p.Name, repo, StringComparison.OrdinalIgnoreCase)).ToList();
+            List<LandingCheck> checks = [.. lists.SelectMany(l => l.Value.EnumerateArray())
+                .Select(c => new LandingCheck(c.GetProperty("id").GetString() ?? "", c.GetProperty("command").GetString() ?? ""))];
+            // An empty command fails on main as well, so it would be excluded as "red on main too" and the change would land with no floor.
+            if (checks.Any(c => string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Command)))
+                throw new InvalidOperationException("a required check has no id or no command");
+            return checks;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {

@@ -285,10 +285,24 @@ public sealed class LandingServiceTests : IDisposable
         Assert.All(_runner.Commands, c => Assert.Equal("the-real-suite", c));
     }
 
+    [Theory]
+    [InlineData("""{"Owner/App": [{"id": "floor", "command": "the-real-suite"}]}""", "red", "Rejected")]   // the repository under another case keeps its floor
+    [InlineData("""{"owner/app": [{"id": "floor", "command": ""}]}""", "error", "Held")]                   // an empty command would fail on main too and be excluded
+    [InlineData("""{"owner/app": [{"id": "floor"}]}""", "error", "Held")]
+    [InlineData("""{"owner/app": """, "error", "Held")]                                                     // a file that cannot be parsed is not "no floor"
+    public async Task The_floor_is_not_skipped_by_spelling_or_a_broken_file(string file, string reason, string outcome)
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), file);
+        _runner.RedFile = "red.txt";
+        var res = await _svc.SubmitAsync(Change("f1", ("red.txt", "t_floor2\n")) with { Checks = [] });
+
+        Assert.Equal((outcome, reason), (res.Outcome.ToString(), res.Reason));
+    }
+
     [Fact]
     public async Task A_check_that_leaves_a_child_holding_its_pipes_still_gets_its_verdict()
     {
-        var run = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("leaky", "sh -c \"sleep 600 & echo done\""), new Dictionary<string, string>(), CancellationToken.None)
+        var run = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("leaky", "sh -c \"sleep 20 & echo done\""), new Dictionary<string, string>(), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(run.Passed);

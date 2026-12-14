@@ -51,8 +51,12 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
             }
             await reading.CancelAsync();
-            await readers;
-            var text = stdout + "\n" + stderr;
+            // A read that does not honour the cancel must not hold the verdict: what was read by now stands.
+            await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
+            string text;
+            lock (stdout)
+                lock (stderr)
+                    text = stdout + "\n" + stderr;
             return Judge(p.ExitCode, text, clock.Elapsed);
         }
         catch (Win32Exception e)
