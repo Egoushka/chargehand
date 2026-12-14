@@ -174,6 +174,27 @@ public class PoolQueueV2Tests
     }
 
     [Fact]
+    public async Task A_session_item_may_name_a_repository_no_worker_starts_on_and_its_body_is_read_back_on_request()
+    {
+        await using var s = await PoolServerTests.StartWithPool();
+        using var http = s.As(TestServer.Key);
+        var body = new Dictionary<string, object?> { ["repository"] = "local/scratch", ["area"] = "general", ["title"] = "by hand", ["body"] = "the brief", ["kind"] = "session" };
+
+        var made = await Post(http, body);
+        body.Remove("kind");
+        var pooled = await Post(http, body);
+
+        Assert.Equal(HttpStatusCode.Created, made.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, pooled.Status);
+        var key = made.Body.GetProperty("key").GetString()!;
+        Assert.False((await Get(http, $"/v1/pool/items/{key}")).TryGetProperty("body", out _));
+        var full = await Get(http, $"/v1/pool/items/{key}?body=1");
+        Assert.Equal("the brief", full.GetProperty("body").GetString());
+        Assert.Equal(key, full.GetProperty("item").GetProperty("key").GetString());
+        Assert.Equal("local/scratch", full.GetProperty("item").GetProperty("repository").GetString());
+    }
+
+    [Fact]
     public async Task The_starter_never_sees_a_session_item_not_as_a_startable_scope_and_not_in_a_claim()
     {
         using var store = SqlitePoolStore.Open(Path.Combine(Path.GetTempPath(), $"pool-kind-{Guid.NewGuid():N}.db"));

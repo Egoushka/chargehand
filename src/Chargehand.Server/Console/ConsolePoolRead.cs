@@ -9,7 +9,7 @@ namespace Chargehand.Server;
 /// <summary>
 /// The queue's read side, next to <c>POST /v1/pool/items</c> (ADR 0099): <c>GET /v1/pool/items</c> is the whole line (open items with state, place and holder, the items
 /// finished since a time, and the live workers) so a client's /pool view has one source, and <c>GET /v1/pool/items/{key}</c> is one item with a <c>finished</c> flag and
-/// <c>done_at</c>, so a waiter learns that its task ended by asking. Owner only; a run token reaches nothing here.
+/// <c>done_at</c>, so a waiter learns that its task ended by asking; with <c>?body=1</c> the answer is <c>{item, body}</c>, the item and the body it was enqueued with, so a client that restarts can take its own queued items up again. Owner only; a run token reaches nothing here.
 /// </summary>
 internal static class ConsolePoolRead
 {
@@ -58,7 +58,11 @@ internal static class ConsolePoolRead
             if (await pool.ItemAsync(key, ctx.RequestAborted).ConfigureAwait(false) is not { } item)
                 return ChargehandServer.Json(ChargehandServer.Problem("no such item"), StatusCodes.Status404NotFound);
             var session = (await pool.SessionsAsync([key], ctx.RequestAborted).ConfigureAwait(false)).GetValueOrDefault(key);
-            return ChargehandServer.Json(Row(item, await pool.PositionAsync(item, ctx.RequestAborted).ConfigureAwait(false), session), StatusCodes.Status200OK);
+            var position = await pool.PositionAsync(item, ctx.RequestAborted).ConfigureAwait(false);
+            // The body is the task's own words: only the caller that asks for it by name gets it, so the line and a waiter's poll stay small.
+            return ctx.Request.Query["body"] == "1"
+                ? ChargehandServer.Json(new { item = Row(item, position, session), body = item.Body }, StatusCodes.Status200OK)
+                : ChargehandServer.Json(Row(item, position, session), StatusCodes.Status200OK);
         });
     }
 
