@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.58](https://github.com/Egoushka/chargehand/compare/v0.19.57...v0.19.58) (2026-12-14)
+
+
+### Features
+
+* **landing:** a check with no output and no CPU for longer than the repo's slowest landing is killed whole and rejected ([#1274](https://github.com/Egoushka/chargehand/issues/1274)) ([#1278](https://github.com/Egoushka/chargehand/issues/1278)) ([7f65924](https://github.com/Egoushka/chargehand/commit/7f659243583ed12dc65a8f6a9e7121ecc330792d))
+* **landing:** a restart puts back every landing that had no verdict ([#1274](https://github.com/Egoushka/chargehand/issues/1274)) ([#1280](https://github.com/Egoushka/chargehand/issues/1280)) ([d8519ac](https://github.com/Egoushka/chargehand/commit/d8519ac36f9ef7dbca3f0147cbba361374077bef))
+* **landing:** land cancel and land queue; a check runs in its own process group and a stop or cancel kills it whole ([#1274](https://github.com/Egoushka/chargehand/issues/1274)) ([#1277](https://github.com/Egoushka/chargehand/issues/1277)) ([eac8d39](https://github.com/Egoushka/chargehand/commit/eac8d396b51a029b22805de3560d5263b917b1eb))
+* **landing:** the whole output of a failed check is kept in a file and the verdict names it ([#1274](https://github.com/Egoushka/chargehand/issues/1274)) ([#1279](https://github.com/Egoushka/chargehand/issues/1279)) ([4cc2775](https://github.com/Egoushka/chargehand/commit/4cc2775346ff81a40a299759637ceef385206798))
+
+
+### Bug Fixes
+
+* **landing:** a resource phrase in a check's output is infra only when no failed test is named ([#1275](https://github.com/Egoushka/chargehand/issues/1275)) ([ac96e9c](https://github.com/Egoushka/chargehand/commit/ac96e9c94ac9e0774e7768b27a5957a0b1bd463c))
+* **landing:** the baseline run on main takes the change's scope ([#1282](https://github.com/Egoushka/chargehand/issues/1282)) ([661f16e](https://github.com/Egoushka/chargehand/commit/661f16e7e65851c457a0202eb3594832b995949f))
+* **release:** publish the version tag once, as the multi-platform index ([#1281](https://github.com/Egoushka/chargehand/issues/1281)) ([5b67fea](https://github.com/Egoushka/chargehand/commit/5b67fead76716e79e4925be0d32da4be4407846b))
+
 ## [0.19.57](https://github.com/Egoushka/chargehand/compare/v0.19.56...v0.19.57) (2026-12-14)
 
 
