@@ -124,10 +124,15 @@ internal static class ConsoleRoutes
         app.MapGet("/v1/admit", async (HttpContext ctx) =>
         {
             var mem = ctx.Request.Query.TryGetValue("mem", out var raw) ? raw.ToString() : null;
-            if (mem is not null && !long.TryParse(mem, out _))
-                return Json(ChargehandServer.Problem("mem must be a number of bytes"), StatusCodes.Status400BadRequest);
+            long? bytes = null;
+            if (mem is not null)
+            {
+                if (!long.TryParse(mem, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                    return Json(ChargehandServer.Problem("mem must be a number of bytes"), StatusCodes.Status400BadRequest);
+                bytes = parsed;
+            }
             var kind = ctx.Request.Query.TryGetValue("class", out var k) ? k.ToString() : null;
-            return ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, mem is null ? null : long.Parse(mem), ctx.RequestAborted));
+            return ChargehandServer.OwnerOnly(ctx) ?? Json(await ConsoleAdmit.BuildAsync(Context(ctx), kind, bytes, ctx.RequestAborted));
         });
 
         app.MapGet("/v1/router", async (HttpContext ctx) =>
