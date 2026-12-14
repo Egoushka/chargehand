@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
+using Chargehand.Modules.Runners.Api;
 
 namespace Chargehand.Server;
 
 /// <summary>A claim on a share of the box: cores and memory held for a caller that has been admitted and whose process may not show in the host's load or free memory yet.</summary>
 /// <param name="Class">The caller's own class (interactive, build, test, heavy); echoed, and the key of the observed silences that set its expiry.</param>
 /// <param name="RssMb">Measured resident memory the caller reported; null until it reports one.</param>
-internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl)
+/// <param name="ParentId">The lease this one runs inside: its cores are part of the parent's, so it is not counted against the box a second time.</param>
+internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null)
 {
     public DateTimeOffset ExpiresAt => Seen + Ttl;
 
@@ -27,7 +29,23 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     /// <summary>Askers take this one at a time: each sees the claims of those before it, which is the whole point of a lease.</summary>
     public SemaphoreSlim Claiming { get; } = new(1, 1);
 
+    /// <summary>The CPU time the box has spent idle, sampled at each ask: what the room is measured from.</summary>
+    public CpuWindow Cpu { get; } = new();
+
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
+
+    /// <summary>Cores of the leases the CPU window cannot show yet: for each lease that is not inside another, its width less the share of it that has aged into the window (<c>width * (1 - age / window)</c>), so an idle
+    /// lease stops holding cores once the window has passed over it.</summary>
+    public double UnseenCores(IReadOnlyList<AdmitLease> live, double windowSeconds)
+    {
+        var now = Now;
+        double Unseen(AdmitLease l)
+        {
+            var age = Math.Max(0, (now - l.Acquired).TotalSeconds);
+            return age < windowSeconds ? l.Cores * (1 - age / windowSeconds) : 0;
+        }
+        return live.Where(l => l.ParentId is null).Sum(Unseen);
+    }
 
     public IReadOnlyList<AdmitLease> Live()
     {
@@ -56,10 +74,10 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         }
     }
 
-    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl)
+    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null)
     {
         var now = Now;
-        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl);
+        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId);
         lock (_lock)
             _held[lease.Id] = lease;
         return lease;

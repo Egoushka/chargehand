@@ -5,10 +5,24 @@ namespace Chargehand.Server;
 
 /// <summary>What <c>GET /v1/admit</c> answers, in the shape of the homelab capacity governor so a caller that asked that one points at chargehand unchanged. <paramref name="Limit"/>: <c>none</c>, <c>cpu</c>, <c>memory</c>, <c>capacity</c> or <c>halt</c>.</summary>
 /// <param name="Leases">Claims held on the box by callers that took a lease (<c>POST /v1/admit/leases</c>); each counts against the room until released or expired.</param>
-/// <param name="RoomCores">Cores nobody holds: the host's cores less the runs this server has started and the cores leased; null when the host does not say how many it has.</param>
+/// <param name="RoomCores">Cores nobody uses. From the CPU time the host measured (<paramref name="RoomFrom"/> <c>measured</c>): the cores idle over the window less the part of each lease not yet visible in it, so work that holds no lease
+/// counts too. From the claims alone (<c>leases</c>, when the host gives no CPU time): its cores less the runs this server started and the cores leased. Null when the host does not say how many cores it has.</param>
 /// <param name="GrantedCores">On a lease: the width the caller is pinned to.</param>
+/// <param name="RoomFrom"><c>measured</c>, <c>leases</c>, or <c>none</c>.</param>
+/// <param name="FreeCores">Measured: the cores idle (idle, iowait and nice time) over the window.</param>
+/// <param name="UnseenCores">Measured: cores of leases that the window cannot show yet, <c>width * (1 - age / window)</c> for each lease younger than it.</param>
+/// <param name="WindowSeconds">Measured: how long the CPU window is.</param>
+/// <param name="ParentLeaseId">On a lease taken inside another: that one; it asked against its parent's cores and not the box's.</param>
 public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Running, string? Class, int RequestMb, HostBody? Host, int Leases = 0, int LeasedCores = 0, int LeasedMb = 0, int? RoomCores = null,
-    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null);
+    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null);
+
+/// <summary>The room on the box and how it was worked out.</summary>
+internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null)
+{
+    public string Detail(int? cpus, int leasedCores, int running) => From == "measured"
+        ? $"{Cores} cores free of {cpus}: {Free:0.#} idle over {Window:0.#}s, {Unseen:0.#} held by leases the CPU time does not show yet"
+        : $"{Cores} cores free of {cpus}: {leasedCores} leased, {running} runs started";
+}
 
 /// <summary>What a caller wants from a lease: a width in cores (at least <paramref name="MinCores"/> or it is refused) and, when it knows, its memory request in MiB.</summary>
 internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb);
@@ -21,14 +35,17 @@ internal static class ConsoleAdmit
         var settings = c.Profile?.Driven?.Admission ?? new DrivenAdmission();
         var requestMb = requestBytes is > 0 ? (int)Math.Min(int.MaxValue, (requestBytes.Value + 1_048_575) / 1_048_576)
             : ask?.RequestMb ?? (kind is null ? null : c.Runs.Leases.MeasuredMb(kind)) ?? settings.DefaultRequestMb;
-        var snapshot = await ReadAsync(c.Driven?.Host ?? new HostProbe(), ct);
+        var source = c.Driven?.Host ?? new HostProbe();
+        var snapshot = await ReadAsync(source, ct);
         var host = snapshot is null ? null : new HostBody(snapshot.AvailableMb, snapshot.TotalMb, snapshot.SwapTotalMb, snapshot.SwapFreeMb, snapshot.Load1, snapshot.Cpus, snapshot.AvailableMb - settings.ReserveMb, settings.ReserveMb, settings.MaxLoadPerCpu);
         var running = c.Runs.Running;
-        var leases = c.Runs.Leases.Live();
+        var live = c.Runs.Leases.Live();
+        // A lease taken inside another is part of that one's claim: only the outer ones count against the box.
+        var leases = live.Where(l => l.ParentId is null).ToList();
         var (leasedCores, leasedMb) = (leases.Sum(l => l.Cores), leases.Sum(l => l.PendingMb));
-        // derive: a run this server started is one process on one core until the host's load shows it.
-        var room = snapshot?.Cpus is { } cpus ? Math.Max(0, cpus - running - leasedCores) : (int?)null;
-        AdmitBody Refuse(string limit, string? detail) => new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room);
+        var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
+        var room = measure.Cores;
+        AdmitBody Refuse(string limit, string? detail) => Shown(new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room), measure);
         if (c.Runs.Halted)
             return Refuse("halt", RunService.HaltedMessage);
         var load = await c.Runs.PeekAsync(ct);
@@ -42,12 +59,40 @@ internal static class ConsoleAdmit
         if (room is null && leases.Count > 0)
             return Refuse("cpu", "no host reading: one lease at a time");
         if (room < wantCores)
-            return Refuse("cpu", $"{room} cores free of {snapshot?.Cpus}: {leasedCores} leased, {running} runs started");
+            return Refuse("cpu", measure.Detail(snapshot?.Cpus, leasedCores, running));
         if (host?.FreeAfterReserveMb is { } free && free - leasedMb < requestMb)
             return Refuse("memory", $"{free - leasedMb} MiB free after the reserve and {leasedMb} MiB leased, {requestMb} MiB asked");
         var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Max(ask.Cores, wantCores), room.Value);
-        return new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted);
+        return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted), measure);
     }
+
+    internal static AdmitBody Shown(AdmitBody body, RoomReading measure) =>
+        body with { RoomFrom = measure.From, FreeCores = measure.Free is { } f ? Math.Round(f, 2) : null, UnseenCores = measure.Unseen is { } u ? Math.Round(u, 2) : null, WindowSeconds = measure.Window is { } w ? Math.Round(w, 1) : null };
+
+    /// <summary>Cores nobody uses: measured from the host's CPU time when it gives some (work with no lease shows in it), less what the leases not yet visible in that window will take; else the claims alone.</summary>
+    private static async Task<RoomReading> RoomAsync(ConsoleContext c, IHostSource source, HostSnapshot? snapshot, IReadOnlyList<AdmitLease> leases, int running, int leasedCores, CancellationToken ct)
+    {
+        if (snapshot?.Cpus is not { } cpus)
+            return new(null, "none");
+        var cpu = c.Runs.Leases.Cpu;
+        var first = !cpu.HasEarlier;
+        var read = snapshot.Cpu is { } ticks ? cpu.Observe(ticks, cpus) : null;
+        if (read is null && first && snapshot.Cpu is not null)
+        {
+            // derive: one look cannot say what is free; wait out the shortest window the CpuWindow reads (a fifth of a second) once, on the first ask after a start.
+            await Task.Delay(SettleFirstLook, ct);
+            if ((await ReadAsync(source, ct))?.Cpu is { } later)
+                read = cpu.Observe(later, cpus);
+        }
+        // derive: with no CPU time to go by, a run this server started is one process on one core until the host's load shows it.
+        if (read is null)
+            return new(Math.Max(0, cpus - running - leasedCores), "leases");
+        var unseen = c.Runs.Leases.UnseenCores(leases, read.WindowSeconds);
+        return new((int)Math.Clamp(Math.Floor(read.FreeCores - unseen), 0, cpus), "measured", read.FreeCores, unseen, read.WindowSeconds);
+    }
+
+    // derive: the shortest window CpuWindow reads is a fifth of a second of CPU time; the first look waits that out plus slack.
+    private static readonly TimeSpan SettleFirstLook = TimeSpan.FromMilliseconds(250);
 
     private static async Task<HostSnapshot?> ReadAsync(IHostSource source, CancellationToken ct)
     {
