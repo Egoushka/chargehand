@@ -1,7 +1,7 @@
 # The image a driven writing session runs in (ADR 0039): the .NET 10 SDK, Node, Python, git, Claude Code and Codex at the profile's pinned versions, the
 # chargehand plugin and the `chargehand session` driver. No Docker client, no cloud CLI, no credential. Build from the repository root:
 #   docker build -f images/session/Dockerfile -t chargehand-session .
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY . .
 RUN dotnet publish src/Chargehand.Cli -c Release -o /out
