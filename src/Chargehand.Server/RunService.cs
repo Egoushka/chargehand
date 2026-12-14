@@ -208,6 +208,9 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
 
     public void Resume() => Halted = false;
 
+    /// <summary>The claims callers hold on the box through <c>POST /v1/admit/leases</c>.</summary>
+    internal AdmitLeases Leases { get; } = new(clock);
+
     /// <summary>Runs the main governor counts as started and not yet ended.</summary>
     public int Running => _gate.Running;
 
