@@ -63,4 +63,13 @@ public class McpServerJsonTests
         Assert.Contains($"<!-- mcp-name: {Server.GetProperty("name").GetString()} -->",
             File.ReadAllText(Repo.Path("src", "Chargehand.Cli", "README.package.md")), StringComparison.Ordinal);
     }
+
+    /// <summary>The quickstart installs the SDK global.json pins, one major ahead of the tool's target; a tool without roll-forward then stops with
+    /// "You must install or update .NET" (the readme check on main, 2026-12-14).</summary>
+    [Fact]
+    public void The_packed_tool_runs_on_a_newer_major_runtime()
+    {
+        var csproj = XDocument.Load(Repo.Path("src", "Chargehand.Cli", "Chargehand.Cli.csproj"));
+        Assert.Equal("Major", csproj.Descendants("RollForward").Single().Value);
+    }
 }

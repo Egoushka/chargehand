@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.56](https://github.com/Egoushka/chargehand/compare/v0.19.55...v0.19.56) (2026-12-14)
+
+
+### Features
+
+* **pool:** a session item may name any repository, and its body reads back on request ([#1268](https://github.com/Egoushka/chargehand/issues/1268)) ([afd0bc5](https://github.com/Egoushka/chargehand/commit/afd0bc56d5351341351d9932b6fbc3f0d2e94bb1))
+
 ## [0.19.55](https://github.com/Egoushka/chargehand/compare/v0.19.54...v0.19.55) (2026-12-14)
 
 

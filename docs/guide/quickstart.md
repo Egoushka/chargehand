@@ -9,7 +9,7 @@ You clone chargehand, write a small profile, and ask one question about a commit
 
 ## Prerequisites
 
-- The .NET 10 SDK. `global.json` pins SDK 10.0.100 and rolls forward to later feature bands.
+- The .NET 11 SDK. `global.json` pins SDK 11.0.100 and rolls forward to later feature bands. <!-- cites: global.json -->
 - git. chargehand clones the repository you ask about at the commit you pin.
 - A clone of chargehand, written `<checkout>` below. Run the commands on this page from it.
 - One worker runtime on `PATH`, at its pinned version:

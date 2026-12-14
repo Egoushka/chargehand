@@ -28,11 +28,11 @@ checks each citation exists before the claim leaves, and moves what it could not
 
 ## Quickstart
 
-You need nothing but the .NET 10 SDK: `dnx` runs chargehand straight from NuGet, no clone, no install step. This asks
+You need nothing but the .NET 11 SDK: `dnx` runs chargehand straight from NuGet, no clone, no install step. This asks
 chargehand which run wrote a line of a repository; it works offline and needs no account.
 
 ```sh
-curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
+curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 11.0
 export PATH="$HOME/.dotnet:$PATH"
 git clone --depth 20 https://github.com/Egoushka/chargehand && cd chargehand
 dnx Chargehand --yes -- why README.md:1
