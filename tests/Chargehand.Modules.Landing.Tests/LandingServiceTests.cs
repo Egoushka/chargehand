@@ -489,6 +489,17 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal("cancelled", (await running).Reason);
     }
 
+    [Fact]
+    public async Task A_repositorys_silence_limit_is_its_slowest_landed_landing_and_none_before_the_first()
+    {
+        Assert.Null(_svc.SlowestLanding(Repo));
+        await _svc.SubmitAsync(Change("first", ("a.txt", "ONE\ntwo\nthree\n")));
+        var slowest = _svc.SlowestLanding(Repo);
+        Assert.NotNull(slowest);
+        Assert.True(slowest > TimeSpan.Zero);
+        Assert.Null(_svc.SlowestLanding("other/repo"));
+    }
+
     /// <summary>A check that never ends until it is told to: the hung check of chargehand#1274.</summary>
     private sealed class BlockingRunner : ICheckRunner
     {

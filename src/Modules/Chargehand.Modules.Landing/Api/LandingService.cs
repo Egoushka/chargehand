@@ -114,6 +114,27 @@ public sealed class LandingService
         return pending.Done.Task.WaitAsync(ct);
     }
 
+    /// <summary>The longest this repository's landed landings took from submit to verdict, from the ledger; null with no landed landing yet. A check that
+    /// shows no sign of life for longer than the slowest landing ever took is dead, not slow: the bound is the repository's own record, not a number.</summary>
+    public TimeSpan? SlowestLanding(string repo)
+    {
+        var submitted = new Dictionary<string, DateTimeOffset>();
+        TimeSpan? slowest = null;
+        foreach (var r in Ledger.Rows().Where(r => Field(r, "repo").Equals(repo, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!DateTimeOffset.TryParse(Field(r, "at"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when))
+                continue;
+            var id = Field(r, "id");
+            if (Field(r, "kind") == "stage" && Field(r, "what") == "submitted")
+                submitted.TryAdd(id, when);   // a resend keeps the first time
+            else if (Field(r, "kind") == "verdict" && Field(r, "outcome").Equals("landed", StringComparison.OrdinalIgnoreCase) && submitted.TryGetValue(id, out var from))
+                slowest = slowest is { } so && so >= when - from ? so : when - from;
+        }
+        return slowest;
+    }
+
+    private static string Field(Dictionary<string, string[]> row, string key) => row.TryGetValue(key, out var v) && v.Length > 0 ? v[0] : "";
+
     /// <summary>Ends one landing: a queued one leaves its queue, a running one has its check's whole process group killed; either gets a recorded
     /// verdict (rejected, reason <c>cancelled</c>), so its submitter wakes. -> what was done.</summary>
     public string Cancel(string id)

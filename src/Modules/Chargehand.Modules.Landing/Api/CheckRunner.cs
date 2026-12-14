@@ -24,6 +24,69 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     private const string Setsid = "/usr/bin/setsid";
 
+    /// <summary>How long a repository's check may show no sign of life, from that repository's own record (null: no record, so no cut). Set by the host
+    /// after it has built the service. A sign of life is a chunk of output or any change in the CPU time of the check's process group.</summary>
+    public Func<string, TimeSpan?>? SilenceLimit { get; set; }
+
+    /// <summary>CPU ticks (user + system) of every live process in the group; any change is life. Zero when /proc cannot be read.</summary>
+    internal static long GroupCpu(int group)
+    {
+        long sum = 0;
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(dir), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+                    continue;
+                string stat;
+                try
+                {
+                    stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                }
+                catch (IOException)
+                {
+                    continue;   // gone between the listing and the read
+                }
+                var f = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');   // state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime
+                if (f.Length > 12 && int.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture) == group)
+                    sum += long.Parse(f[11], System.Globalization.CultureInfo.InvariantCulture) + long.Parse(f[12], System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentOutOfRangeException)
+        {
+            return 0;
+        }
+        return sum;
+    }
+
+    private static async Task WatchAsync(int group, TimeSpan limit, Func<long> seen, CancellationTokenSource hung, CancellationToken stop)
+    {
+        var last = (Cpu: GroupCpu(group), Seen: seen());
+        var alive = Stopwatch.StartNew();
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await Task.Delay(limit / 10, stop);
+                var now = (Cpu: GroupCpu(group), Seen: seen());
+                if (now != last)
+                {
+                    last = now;
+                    alive.Restart();
+                }
+                else if (alive.Elapsed >= limit)
+                {
+                    await hung.CancelAsync();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The check ended.
+        }
+    }
+
     /// <summary>Ends the check and everything in its group, at once and for good. A check that already ended leaves nothing to end.</summary>
     private static void EndGroup(Process p, bool grouped)
     {
@@ -67,15 +130,34 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             long seen = 0;
             var readers = Task.WhenAll(PumpAsync(p.StandardOutput, stdout, () => Interlocked.Increment(ref seen), reading.Token),
                 PumpAsync(p.StandardError, stderr, () => Interlocked.Increment(ref seen), reading.Token));
+            var limit = SilenceLimit?.Invoke(env.GetValueOrDefault("LAND_REPO", ""));
+            using var hung = new CancellationTokenSource();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, hung.Token);
+            var watch = grouped && limit is { } w && w > TimeSpan.Zero ? WatchAsync(p.Id, w, () => Interlocked.Read(ref seen), hung, linked.Token) : Task.CompletedTask;
             try
             {
-                await p.WaitForExitAsync(ct);
+                await p.WaitForExitAsync(linked.Token);
+            }
+            catch (OperationCanceledException) when (hung.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                EndGroup(p, grouped);
+                await reading.CancelAsync();
+                string said;
+                lock (stdout)
+                    lock (stderr)
+                        said = stdout + "\n" + stderr;
+                return new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's process group for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed);
             }
             catch (OperationCanceledException)
             {
                 EndGroup(p, grouped);
                 await reading.CancelAsync();
                 throw;
+            }
+            finally
+            {
+                await linked.CancelAsync();   // stops the watch
+                await watch;
             }
             // The check has exited, so what it wrote is already in the pipes. A child it left behind (a build server, a gradle daemon) holds the
             // pipes open and the end of the stream never comes: read on only while chunks still arrive, then stop reading. Not a deadline on the check.
