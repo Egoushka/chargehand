@@ -33,7 +33,7 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     /// <summary>The CPU time the box has spent idle, sampled at each ask: what the room is measured from.</summary>
     public CpuWindow Cpu { get; } = new();
 
-    private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
+    internal DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
     /// <summary>Cores of the leases the CPU window cannot show yet: for each lease that is not inside another, its width less the share of it that has aged into the window (<c>width * (1 - age / window)</c>), so an idle
     /// lease stops holding cores once the window has passed over it.</summary>
