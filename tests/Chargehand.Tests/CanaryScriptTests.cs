@@ -22,7 +22,8 @@ public sealed class CanaryScriptTests : IDisposable
             + "  *--socks5-hostname*) [ \"$SOCKS_OK\" = 1 ] && exit 0 || exit 7;;\n"
             + "  *) [ \"$DIRECT_OK\" = 1 ] && exit 0 || exit 7;;\n"
             + "esac\n");
-        File.SetUnixFileMode(curl, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(curl, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var psi = new ProcessStartInfo("bash") { WorkingDirectory = _dir.Path, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add(Repo.Path("scripts", "canary.sh"));
         psi.ArgumentList.Add("local");
