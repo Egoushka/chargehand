@@ -317,8 +317,8 @@ public sealed class LandingServiceTests : IDisposable
     [Fact]
     public async Task A_check_that_leaves_a_child_holding_its_pipes_still_gets_its_verdict()
     {
-        var run = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("leaky", "sh -c \"sleep 20 & echo done\""), new Dictionary<string, string>(), CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(60));
+        var run = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("leaky", "sh -c \"sleep 120 & echo done\""), new Dictionary<string, string>(), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(30)); // the child outlives this wait: only a bounded drain returns in time
 
         Assert.True(run.Passed);
         Assert.Equal("done", run.Tail);

@@ -12,10 +12,11 @@ public sealed class LandingService
     private readonly LandingOptions _options;
     private readonly ILandingMirror? _mirror;
     private readonly LandingRun _run;
-    private readonly Dictionary<string, RepoQueue> _queues = [];
+    // One queue and one init lock per repository whatever the letter case: on a case-blind disk both spellings open one store.
+    private readonly Dictionary<string, RepoQueue> _queues = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly object _lock = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
     {
