@@ -32,7 +32,7 @@ public class PoolServerTests
             }),
             new McpClientOptions { ProtocolVersion = "2026-07-28", DiscoverProbeTimeout = TimeSpan.FromSeconds(60) });
 
-    private static Task<TestServer> StartWithPool(IReadOnlyList<AccountSettings>? accounts = null) =>
+    internal static Task<TestServer> StartWithPool(IReadOnlyList<AccountSettings>? accounts = null) =>
         TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply), accounts: accounts,
             tweak: (root, settings) => settings with
             {

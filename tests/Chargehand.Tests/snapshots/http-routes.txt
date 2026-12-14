@@ -46,6 +46,7 @@ DELETE /v1/mcp/
 GET /v1/mcp/
 POST /v1/mcp/
 GET /v1/overview
+POST /v1/pool/items
 GET /v1/prices
 GET /v1/pulls
 POST /v1/pulls/{owner}/{repo}/{number:int}/checks/rerun
