@@ -9,8 +9,6 @@ public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Run
 /// <summary>One answer to "may one more agent start on this box now?" from the live probes chargehand already uses to admit its own runs (ADR 0099, 0103), so a second implementation of admission is not needed. It peeks: nothing is counted as started.</summary>
 internal static class ConsoleAdmit
 {
-    private static readonly TimeSpan Probe = TimeSpan.FromSeconds(3);
-
     public static async Task<AdmitBody> BuildAsync(ConsoleContext c, string? kind, long? requestBytes, CancellationToken ct)
     {
         var settings = c.Profile?.Driven?.Admission ?? new DrivenAdmission();
@@ -33,7 +31,7 @@ internal static class ConsoleAdmit
     private static async Task<HostSnapshot?> ReadAsync(IHostSource source, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Probe);
+        limit.CancelAfter(ConsoleSystem.Probe);
         try
         {
             return await source.ReadAsync(limit.Token);

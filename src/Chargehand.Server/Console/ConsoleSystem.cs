@@ -70,7 +70,7 @@ internal static class ConsoleSystem
 {
     public const string Contract = "system/v1";
 
-    private static readonly TimeSpan Probe = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan Probe = TimeSpan.FromSeconds(3);
 
     private static readonly IReadOnlyList<string> NotRecorded =
     [
