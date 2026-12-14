@@ -59,6 +59,19 @@ public sealed partial class ReleaseWorkflowTests
         Assert.Contains("\"$SERVER_IMAGE:$VERSION\"", text[text.IndexOf("Digests to pin", StringComparison.Ordinal)..]);
     }
 
+    /// <summary>A tag pushed twice has two digests, and every deployment that pins by digest gets a pull request for each.</summary>
+    [Fact]
+    public void The_release_job_pushes_the_amd64_images_under_an_amd64_tag_and_only_the_index_gets_the_version_tag()
+    {
+        var release = Job("release");
+        foreach (var name in new[] { "IMAGE", "SESSION_IMAGE", "SESSION_JDK_IMAGE", "SESSION_MISE_IMAGE" })
+        {
+            var line = Assert.Single(release, l => l.TrimStart().StartsWith($"echo \"{name}=ghcr.io/", StringComparison.Ordinal));
+            Assert.Contains(":$version-amd64\"", line);
+        }
+        Assert.DoesNotContain(release, l => l.Contains(":$version\"", StringComparison.Ordinal) && l.Contains("ghcr.io/", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_new_job_pins_its_actions_and_keeps_expressions_out_of_shell_commands()
     {

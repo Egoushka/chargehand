@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The linux/amd64 images go out under "<version>-amd64"; "<version>" is published once, by the session-arm64 job, as the index of both platforms. A tag that is pushed twice has two digests, and a digest-pinning deployment (Renovate) opens a pull request for each.
       - name: Check the tag against Directory.Build.props and the changelog
         run: |
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
@@ -72,10 +73,10 @@ jobs:
           fi
           scripts/release-notes.sh "$version" > /dev/null
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:$version" >> "$GITHUB_ENV"
-          echo "SESSION_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session:$version" >> "$GITHUB_ENV"
-          echo "SESSION_JDK_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-jdk:$version" >> "$GITHUB_ENV"
-          echo "SESSION_MISE_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-mise:$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:$version-amd64" >> "$GITHUB_ENV"
+          echo "SESSION_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session:$version-amd64" >> "$GITHUB_ENV"
+          echo "SESSION_JDK_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-jdk:$version-amd64" >> "$GITHUB_ENV"
+          echo "SESSION_MISE_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-mise:$version-amd64" >> "$GITHUB_ENV"
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
@@ -91,7 +92,7 @@ jobs:
       # The mise base image of ADR 0078 (driven.environment: "mise"), from the same checkout, so its driver and plugin match the server's version.
       - run: docker build -f images/session-mise/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_MISE_IMAGE" .
       - run: docker push "$SESSION_MISE_IMAGE"
-      # The server and session images are linux/amd64 here; the session-arm64 job moves their tags to indexes of both platforms and prints the digests to pin.
+      # The server and session images are linux/amd64 here, under "<version>-amd64"; the session-arm64 job publishes "<version>" as an index of both platforms and prints the digests to pin.
       - name: Digests to pin
         id: digests
         run: |
