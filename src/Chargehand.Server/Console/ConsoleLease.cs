@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Chargehand.Modules.Runners.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using HttpResults = Microsoft.AspNetCore.Http.Results;
@@ -93,8 +94,8 @@ internal static class ConsoleLease
         var room = Math.Max(0, parent.Cores - held);
         var running = c.Runs.Running;
         var requestMb = ask.RequestMb ?? 0;
-        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null, int? retry = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
-            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id, RetryAfterSeconds: retry);
+        AdmitBody Answer(bool admit, string limit, string? detail, int? granted = null, AdmitLease? lease = null, int? retry = null, string? bound = null, long? cgroupRoom = null) => new(admit, limit, detail, running, ask.Class, requestMb, null, live.Count(l => l.ParentId is null), 0, 0,
+            room, granted, lease?.Id, lease?.ExpiresAt, "parent", ParentLeaseId: parent.Id, RetryAfterSeconds: retry, Bound: bound, CgroupRoomMb: cgroupRoom);
         if (c.Runs.Halted)
             return Json(Answer(false, "halt", RunService.HaltedMessage), StatusCodes.Status200OK);
         var wanted = Math.Max(ask.Cores, ask.MinCores);
@@ -105,8 +106,13 @@ internal static class ConsoleLease
                 retry: (int)Math.Ceiling(Math.Max(0, lapse.TotalSeconds))), StatusCodes.Status200OK);
         }
         var granted = Math.Min(wanted, room);
-        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id);
-        return Json(Answer(true, "none", null, granted, lease), StatusCodes.Status201Created);
+        // The parent's cores are the box's already; its memory is the caller's container's, so a child lease asks the container the same question a top lease does.
+        var reserveMb = (c.Profile?.Driven?.Admission ?? new DrivenAdmission()).ReserveMb;
+        long? cgroupRoom = ask.Cgroup?.RoomMb(reserveMb, live.Where(l => l.InCgroup).Sum(l => l.PendingMb));
+        if (cgroupRoom is { } left && left < requestMb)
+            return Json(Answer(false, "memory", $"the caller's cgroup has {left} MiB left of its maximum after the {reserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", bound: "cgroup", cgroupRoom: cgroupRoom), StatusCodes.Status200OK);
+        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id, inCgroup: ask.Cgroup is not null);
+        return Json(Answer(true, "none", null, granted, lease, cgroupRoom: cgroupRoom), StatusCodes.Status201Created);
     }
 
     private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null);
