@@ -157,6 +157,20 @@ internal static class ConsoleRoutes
             return Json(Chargehand.Modules.Economics.Api.LedgerReportBuilder.Build(data, c.Profile?.Pools, new Chargehand.Modules.Ledger.Api.PriceTable(Chargehand.Modules.Ledger.Api.PriceCatalog.Shipped), from, to, c.Now));
         });
 
+        // The one door to the budget router: what it would decide for a call of this kind, size and data class (a peek; nothing is taken).
+        app.MapGet("/v1/route", async (HttpContext ctx) =>
+        {
+            if (ChargehandServer.OwnerOnly(ctx) is { } refused)
+                return refused;
+            var kind = ctx.Request.Query.TryGetValue("kind", out var k) ? k.ToString() : "";
+            if (kind.Length == 0)
+                return Json(ChargehandServer.Problem("kind is required: the route key (a preset name, or intake)"), StatusCodes.Status400BadRequest);
+            var size = ctx.Request.Query.TryGetValue("size", out var z) ? z.ToString() : null;
+            if (!ConsoleRoute.TryClass(ctx.Request.Query.TryGetValue("data_class", out var d) ? d.ToString() : null, out var dataClass))
+                return Json(ChargehandServer.Problem("data_class is restricted, public or owner_private"), StatusCodes.Status400BadRequest);
+            return Json(await ConsoleRoute.BuildAsync(Context(ctx), kind, size, dataClass, ctx.RequestAborted));
+        });
+
         app.MapGet("/v1/repositories", async (HttpContext ctx) =>
         {
             return Json(await ConsoleRepositories.BuildAsync(Context(ctx), PrincipalHttp.Of(ctx), ctx.RequestAborted));
