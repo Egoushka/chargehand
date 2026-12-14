@@ -4,7 +4,8 @@ namespace Chargehand.Modules.Landing.Api;
 /// from any older state of the repository's main. The service merges it onto its own main; the submitter never rebases.</summary>
 /// <param name="Incident">The change is the fix for an open incident: it goes to the head of the repository's queue.</param>
 /// <param name="IsRevert">An undo: it also goes to the head of the queue.</param>
-public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false);
+/// <param name="BoardItemId">The board item id that triggered this landing, if any. When set, the service posts the landing status to this board item.</param>
+public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false, string? BoardItemId = null);
 
 public enum LandOutcome { Landed, Rejected, Held }
 
@@ -31,6 +32,12 @@ public sealed record LandResult(
 public interface IBaselineReporter
 {
     Task FileAsync(string repo, string check, IReadOnlyList<string> failed, string mainCommit, CancellationToken ct);
+}
+
+/// <summary>Where a finished landing's status goes when its submission names a board item.</summary>
+public interface ILandingBoardPoster
+{
+    Task PostAsync(string itemId, string text, CancellationToken ct);
 }
 
 /// <param name="Root">The service's directory: <c>repos/&lt;owner&gt;/&lt;name&gt;.git</c>, <c>ledger.jsonl</c>, <c>verdicts.jsonl</c>, <c>work/</c>. Keep it where a deploy does not wipe it.</param>
