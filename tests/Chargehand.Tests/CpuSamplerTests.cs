@@ -33,3 +33,20 @@ public sealed class CpuSamplerTests
         Assert.Contains("top_threads=[]", line);
     }
 }
+
+public sealed class AllocSamplerTests
+{
+    [Fact]
+    public void A_listener_reports_what_the_process_allocated_while_it_listened()
+    {
+        using var listener = new AllocSampler.Listener();
+        var keep = new List<byte[]>();
+        for (var i = 0; i < 400; i++)
+            keep.Add(new byte[50_000]);
+        Thread.Sleep(300);
+        var line = listener.Report(1);
+        Assert.StartsWith("alloc-sample window=1s total=", line);
+        Assert.Contains("System.Byte[]", line);
+        GC.KeepAlive(keep);
+    }
+}
