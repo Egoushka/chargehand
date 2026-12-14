@@ -39,7 +39,7 @@ public static class ReportCli
                     return 2;
             }
         }
-        var configured = (host.EnvironmentVariable("CHARGEHAND_REPORT_REDACT") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var configured = SupportBundle.ConfiguredTerms(host);
         var context = host.Redaction with { Terms = [.. host.Redaction.Terms, .. configured, .. extra] };
         var doctor = await Doctor.RunAsync(profilePath, doctorEnv, presetAllow, ct);
         var bundle = await SupportBundle.BuildAsync(profilePath, runLogPath, doctor, host, context, ct);

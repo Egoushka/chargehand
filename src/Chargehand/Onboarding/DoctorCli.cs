@@ -54,13 +54,6 @@ public static class DoctorCli
         var (_, hidden) = SupportBundle.ProfileView(host.ReadFile(profilePath));
         // A credential's value is never printed above; it is also a term to hide, so a check message that quotes it is masked too.
         var values = SupportBundle.Variables.Select(host.EnvironmentVariable).Where(v => !string.IsNullOrEmpty(v)).Select(v => v!);
-        var body = text.ToString();
-        foreach (var value in hidden.Where(h => h.Length >= 3).OrderByDescending(h => h.Length))
-        {
-            // A secret item name also shows as the environment variable doctor suggests (acme-key -> ACME_KEY): hide both forms.
-            foreach (var form in new[] { value, value.Replace('-', '_').ToUpperInvariant() })
-                body = body.Replace(form, "<hidden>", StringComparison.OrdinalIgnoreCase);
-        }
-        return BundleRedactor.Text(body, host.Redaction with { Terms = [.. hidden.OrderByDescending(h => h.Length), .. values, .. host.Redaction.Terms] });
+        return SupportBundle.Mask(text.ToString(), hidden, host.Redaction with { Terms = [.. values, .. host.Redaction.Terms, .. SupportBundle.ConfiguredTerms(host)] });
     }
 }

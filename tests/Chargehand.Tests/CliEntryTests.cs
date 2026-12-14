@@ -31,6 +31,8 @@ public sealed partial class CliEntryTests
         psi.Environment["HOME"] = home.Path;
         psi.Environment["USERPROFILE"] = home.Path;
         psi.Environment["XDG_CONFIG_HOME"] = Path.Combine(home.Path, "config");
+        // No agent CLI is reachable whatever the machine has installed: doctor's runtime check then fails the same way everywhere.
+        psi.Environment["PATH"] = home.Path;
         foreach (var name in new[] { "CHARGEHAND_PROFILE", "CHARGEHAND_RUNTIME" })
             psi.Environment.Remove(name);
         foreach (var (name, value) in env ?? new Dictionary<string, string>())
@@ -73,15 +75,19 @@ public sealed partial class CliEntryTests
             ["ANTHROPIC_API_KEY"] = FakeToken,
             ["CLAUDE_CODE_OAUTH_TOKEN"] = FakeToken + "-oauth",
             ["GITHUB_TOKEN"] = "ghp_" + FakeToken,
+            ["CHARGEHAND_REPORT_REDACT"] = "acmecorp, other-name",
         };
 
-        var (code, output, error) = Run(["doctor"], env);
+        var (code, output, error) = Run(["doctor", "--profile", "acmecorp-prod.json"], env);
         var all = output + error;
 
         Assert.Equal(1, code);
         foreach (var heading in new[] { "## Tool", "## Platform", "## Configuration", "## Checks" })
             Assert.Contains(heading + "\n", output.Replace("\r\n", "\n"), StringComparison.Ordinal);
         Assert.DoesNotContain(FakeToken, all, StringComparison.Ordinal);
+        // The profile path is printed; a name CHARGEHAND_REPORT_REDACT lists is hidden in it, as in `chargehand report`.
+        Assert.Contains("- profile ", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("acmecorp", all, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("- ANTHROPIC_API_KEY is set", output, StringComparison.Ordinal);
         Assert.Contains("fail", output, StringComparison.Ordinal);
     }

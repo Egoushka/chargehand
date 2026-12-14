@@ -72,7 +72,16 @@ public static class SupportBundle
         text.AppendLine("```json");
         text.AppendLine(LastRun(runLogPath is null ? null : host.ReadFile(runLogPath)));
         text.AppendLine("```");
-        var body = text.ToString();
+        return Mask(text.ToString(), hidden, context);
+    }
+
+    /// <summary>The comma-separated terms <c>CHARGEHAND_REPORT_REDACT</c> names: a project or company name to hide in every report and doctor output.</summary>
+    internal static IReadOnlyList<string> ConfiguredTerms(IReportHost host) =>
+        (host.EnvironmentVariable("CHARGEHAND_REPORT_REDACT") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Hides the profile's secret values in <paramref name="body"/>, then applies the redaction rules. The one path both the report and doctor print through.</summary>
+    internal static string Mask(string body, IReadOnlyList<string> hidden, RedactionContext context)
+    {
         foreach (var value in hidden.Where(h => h.Length >= 3).OrderByDescending(h => h.Length))
         {
             // A secret item name also shows as the environment variable doctor suggests (acme-key -> ACME_KEY): hide both forms before any other rule runs.
