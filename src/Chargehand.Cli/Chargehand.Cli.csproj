@@ -7,6 +7,8 @@
   <!-- The dnx tool and MCP server package (ADR 0027): framework-dependent, run by dnx with the argument mcp. -->
   <PropertyGroup>
     <PackAsTool>true</PackAsTool>
+    <!-- A machine with only a newer .NET (the SDK global.json pins is one major ahead of the target) still runs the tool; without this dnx stops with "You must install or update .NET". -->
+    <RollForward>Major</RollForward>
     <ToolCommandName>chargehand</ToolCommandName>
     <PackageId>Chargehand</PackageId>
     <PackageType>McpServer</PackageType>
