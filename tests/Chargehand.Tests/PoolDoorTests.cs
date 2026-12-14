@@ -48,6 +48,8 @@ public class PoolDoorTests
     [Theory]
     [InlineData("""{"repository":"owner/repo","area":"docs","title":"T","body":"B","priority":"high"}""")]
     [InlineData("""{"repository":"someone/else","area":"docs","title":"T","body":"B"}""")]
+    [InlineData("{}")]
+    [InlineData("""{"repository":"owner/repo","area":"docs","title":"T","body":"B","priority":101}""")]
     [InlineData("[1]")]
     [InlineData("not json")]
     public async Task A_body_that_is_not_a_valid_task_is_a_bad_request(string body)
