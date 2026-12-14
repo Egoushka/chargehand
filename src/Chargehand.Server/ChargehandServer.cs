@@ -122,7 +122,7 @@ public static partial class ChargehandServer
                 settings.Accounts, notify, new RunApprovalGate(settings.RunApprovalPath), settings.Events?.Log)
             // Hybrid: 2026-07-28 clients run stateless (tasks, input_required results); initialize clients get a session.
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.StatefulForInitializeClients)
-            .WithTools(settings.Pool is null ? [] : [EnqueueTool.Create()]);
+            .WithTools(settings.Pool is null ? [] : [EnqueueTool.Create(), WaitTool.Create()]);
 
         // Before the listener opens: interrupted batches are taken up and leftovers swept, so no new batch can be mistaken for one.
         builder.Services.AddHostedService(_ => new CpuSampler(line => Console.Error.WriteLine($"chargehand serve: {line}")));

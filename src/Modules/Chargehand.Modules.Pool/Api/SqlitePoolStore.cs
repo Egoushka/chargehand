@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 2;
+    public const int Version = 3;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -77,7 +77,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -219,7 +219,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         {
             foreach (var key in keys)
             {
-                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done';",
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done'; DELETE FROM waits WHERE item_key = $key;",
                     ("$reason", reason), ("$at", Stamp(now)), ("$key", key));
                 cmd.ExecuteNonQuery();
             }
@@ -338,6 +338,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     {
         "queued" => PoolStatus.Queued,
         "claimed" => PoolStatus.Claimed,
+        "waiting" => PoolStatus.Waiting,
         "done" => PoolStatus.Done,
         _ => throw new InvalidOperationException($"unknown item status '{s}'"),
     };

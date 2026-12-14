@@ -5,6 +5,8 @@ public enum PoolStatus
 {
     Queued,
     Claimed,
+    /// <summary>The worker ended its turn on a result it does not hold; the pool waiter resolves it (ADR 0106).</summary>
+    Waiting,
     Done,
 }
 
@@ -54,3 +56,9 @@ public sealed record PoolRefusal(int Status, string Code, string Message);
 
 /// <summary>The written item and where it sits among its scope's queued items (1 = next).</summary>
 public sealed record Enqueued(PoolItem Item, int Position);
+
+/// <summary>Something a pool item can end its turn on: the kind says how to look, the key says what to look at (ADR 0106).</summary>
+public sealed record WaitCondition(string Kind, string Key);
+
+/// <summary>An item waiting on a condition, and the worker that handed it over.</summary>
+public sealed record PoolWait(PoolItem Item, WaitCondition Condition, string Worker, DateTimeOffset WaitedAt);

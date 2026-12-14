@@ -156,4 +156,14 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     public Task<PoolWorker?> WorkerAsync(string worker, CancellationToken ct) => store.WorkerAsync(worker, ct);
 
     public Task<ResumeCard?> CardAsync(PoolScope scope, CancellationToken ct) => store.CardAsync(scope, ct);
+
+    /// <summary>The worker ends its turn on <paramref name="condition"/>: its item waits, the card is written, no model is kept (ADR 0106). False when the worker does not hold the item.</summary>
+    public Task<bool> WaitAsync(string worker, string itemKey, WaitCondition condition, ResumeCard card, CancellationToken ct) =>
+        store.WaitAsync(worker, itemKey, condition, card, time.GetUtcNow(), ct);
+
+    public Task<IReadOnlyList<PoolWait>> WaitingAsync(CancellationToken ct) => store.WaitingAsync(ct);
+
+    /// <summary>Ends one wait and queues its continuation item; null when the item is not waiting (already resolved).</summary>
+    public Task<PoolItem?> ResolveWaitAsync(string itemKey, string brief, CancellationToken ct) =>
+        store.ResolveWaitAsync(itemKey, brief, time.GetUtcNow(), ct);
 }
