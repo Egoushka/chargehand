@@ -22,13 +22,38 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 {
     private static readonly string[] InfraText = ["No space left on device", "Cannot allocate memory", "Out of memory", "Resource temporarily unavailable"];
 
+    private const string Setsid = "/usr/bin/setsid";
+
+    /// <summary>Ends the check and everything in its group, at once and for good. A check that already ended leaves nothing to end.</summary>
+    private static void EndGroup(Process p, bool grouped)
+    {
+        try
+        {
+            if (grouped)
+            {
+                using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-KILL", "--", "-" + p.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) }, RedirectStandardError = true });
+                kill?.WaitForExit();
+            }
+            p.Kill(entireProcessTree: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Gone already.
+        }
+    }
+
     public async Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
     {
         var args = Split(check.Command, env);
         var clock = Stopwatch.StartNew();
         if (args.Count == 0)
             return new CheckRun(false, [], "empty command", null, clock.Elapsed);
-        var psi = new ProcessStartInfo(args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        // Its own session and process group (setsid execs in place when it is not a group leader, so the pid is the group id): ending the check ends
+        // everything it started, and nothing it left behind keeps the pipes or the service's lock (chargehand#1274, a check hung 50 minutes).
+        var grouped = OperatingSystem.IsLinux() && File.Exists(Setsid);
+        var psi = new ProcessStartInfo(grouped ? Setsid : args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        if (grouped)
+            psi.ArgumentList.Add(args[0]);
         foreach (var a in args.Skip(1))
             psi.ArgumentList.Add(a);
         foreach (var (k, v) in env)
@@ -42,7 +67,16 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             long seen = 0;
             var readers = Task.WhenAll(PumpAsync(p.StandardOutput, stdout, () => Interlocked.Increment(ref seen), reading.Token),
                 PumpAsync(p.StandardError, stderr, () => Interlocked.Increment(ref seen), reading.Token));
-            await p.WaitForExitAsync(ct);
+            try
+            {
+                await p.WaitForExitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                EndGroup(p, grouped);
+                await reading.CancelAsync();
+                throw;
+            }
             // The check has exited, so what it wrote is already in the pipes. A child it left behind (a build server, a gradle daemon) holds the
             // pipes open and the end of the stream never comes: read on only while chunks still arrive, then stop reading. Not a deadline on the check.
             for (var before = -1L; !readers.IsCompleted && before != Interlocked.Read(ref seen);)

@@ -15,6 +15,7 @@ public sealed class LandingService
     // One queue and one init lock per repository whatever the letter case: on a case-blind disk both spellings open one store.
     private readonly Dictionary<string, RepoQueue> _queues = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<LandResult>> _known = [];
+    private readonly Dictionary<string, Running> _running = [];
     private readonly object _lock = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
@@ -113,6 +114,65 @@ public sealed class LandingService
         return pending.Done.Task.WaitAsync(ct);
     }
 
+    /// <summary>Ends one landing: a queued one leaves its queue, a running one has its check's whole process group killed; either gets a recorded
+    /// verdict (rejected, reason <c>cancelled</c>), so its submitter wakes. -> what was done.</summary>
+    public string Cancel(string id)
+    {
+        Pending? queued = null;
+        string? where = null;
+        lock (_lock)
+        {
+            foreach (var (repo, q) in _queues)
+                for (var n = q.Items.First; n is not null; n = n.Next)
+                    if (n.Value.Sub.Id == id)
+                    {
+                        queued = n.Value;
+                        where = repo;
+                        q.Items.Remove(n);
+                        _known.Remove(id);
+                        break;
+                    }
+            if (queued is null && _running.TryGetValue(id, out var run))
+            {
+                run.Ending.Cancel();
+                return "cancelling: it is running, its check's process group is being killed";
+            }
+        }
+        if (queued is null)
+            return "no such landing in flight";
+        var result = Fail(queued.Sub, LandOutcome.Rejected, "cancelled", "removed from the queue by land cancel before its check ran");
+        Ledger.Append("verdict", queued.Sub.Id, where!, Fields(result));
+        queued.Done.SetResult(result);
+        return "cancelled: it was queued and has its verdict";
+    }
+
+    /// <summary>Ends every landing now (a service stop): nothing a check started outlives the service. Returns when each has its verdict.</summary>
+    public Task CancelAllAsync()
+    {
+        lock (_lock)
+        {
+            foreach (var r in _running.Values)
+                r.Ending.Cancel();
+            return Task.WhenAll(_running.Keys.Select(id => _known.TryGetValue(id, out var t) ? t : Task.CompletedTask));
+        }
+    }
+
+    /// <summary>What runs and what waits, per repository, oldest first: one line each.</summary>
+    public IReadOnlyList<string> Queue()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var lines = new List<string>();
+        lock (_lock)
+        {
+            foreach (var (id, r) in _running.OrderBy(x => x.Value.Since))
+                lines.Add($"running {r.Repo} {id} for {(long)(now - r.Since).TotalSeconds}s");
+            foreach (var (repo, q) in _queues.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+                foreach (var p in q.Items)
+                    lines.Add($"waiting {repo} {p.Sub.Id} for {(long)(now - p.At).TotalSeconds}s");
+        }
+        return lines;
+    }
+
     public string? Report(string id) => Ledger.Report(id);
 
     /// <summary>The verdict a landing already has in the ledger (also from before a restart), or null.</summary>
@@ -143,9 +203,12 @@ public sealed class LandingService
                 q.Items.RemoveFirst();
             }
             LandResult result;
+            using var ending = new CancellationTokenSource();
+            lock (_lock)
+                _running[next.Sub.Id] = new Running(repo, ending, DateTimeOffset.UtcNow);
             try
             {
-                result = await LandAsync(repo, next.Sub);
+                result = await LandAsync(repo, next.Sub, ending.Token);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -154,18 +217,25 @@ public sealed class LandingService
                 result = Fail(next.Sub, LandOutcome.Held, "error", e.GetType().Name);
             }
             lock (_lock)
+            {
+                _running.Remove(next.Sub.Id);
                 _known.Remove(next.Sub.Id);
+            }
             next.Done.SetResult(result);
         }
     }
 
-    private async Task<LandResult> LandAsync(string repo, LandSubmission sub)
+    private async Task<LandResult> LandAsync(string repo, LandSubmission sub, CancellationToken ct)
     {
         LandResult result;
         try
         {
             sub = sub with { Checks = RequiredChecks.Merge(_options.Root, Named(repo), sub.Checks) };
-            result = await _run.RunAsync(OpenRepo(repo), sub, CancellationToken.None);
+            result = await _run.RunAsync(OpenRepo(repo), sub, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            result = Fail(sub, LandOutcome.Rejected, "cancelled", "ended by land cancel or a service stop: the check's whole process group was killed");
         }
         catch (InvalidSubmissionException e)
         {
@@ -213,7 +283,12 @@ public sealed class LandingService
         ["mirror"] = [r.Mirror],
     };
 
-    private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done);
+    private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done)
+    {
+        public DateTimeOffset At { get; } = DateTimeOffset.UtcNow;
+    }
+
+    private sealed record Running(string Repo, CancellationTokenSource Ending, DateTimeOffset Since);
 
     private sealed class RepoQueue
     {
