@@ -6,6 +6,8 @@ GET /v1/admit/leases
 POST /v1/admit/leases
 DELETE /v1/admit/leases/{id}
 POST /v1/admit/leases/{id}/renew
+GET /v1/admit/plan
+POST /v1/admit/plan
 GET /v1/analytics
 POST /v1/approvals/{id}/approve
 POST /v1/approvals/{id}/decline
