@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.57](https://github.com/Egoushka/chargehand/compare/v0.19.56...v0.19.57) (2026-12-14)
+
+
+### Bug Fixes
+
+* **cli:** --version prints 'chargehand &lt;version&gt;'; doctor prints a redacted report ([#1205](https://github.com/Egoushka/chargehand/issues/1205)) ([#1233](https://github.com/Egoushka/chargehand/issues/1233)) ([1d23418](https://github.com/Egoushka/chargehand/commit/1d234185287857dac52b48300535ab3ff1177678))
+* **cli:** the packed tool runs on a newer major .NET runtime ([#1270](https://github.com/Egoushka/chargehand/issues/1270)) ([e117cdf](https://github.com/Egoushka/chargehand/commit/e117cdf8a5b1288d06de09f9882460f0bd423b6c))
+
 ## [0.19.56](https://github.com/Egoushka/chargehand/compare/v0.19.55...v0.19.56) (2026-12-14)
 
 
