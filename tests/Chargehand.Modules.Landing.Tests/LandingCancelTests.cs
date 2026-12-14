@@ -42,4 +42,31 @@ public sealed class LandingCancelTests
             return false;
         }
     }
+
+    [Fact]
+    public async Task A_check_silent_for_longer_than_its_limit_is_killed_whole_and_says_why_while_a_working_one_is_left_alone()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var dir = new TempDir();
+        var pidFile = Path.Combine(dir.Path, "child.pid");
+        File.WriteAllText(Path.Combine(dir.Path, "hang.sh"), $"sleep 100000 &\necho $! > '{pidFile}'\nwait\n");
+        File.WriteAllText(Path.Combine(dir.Path, "busy.sh"), "i=0\nwhile [ $i -lt 40 ]; do i=$((i+1)); echo tick $i; sleep 0.1; done\n");
+        var runner = new ProcessCheckRunner { SilenceLimit = _ => TimeSpan.FromSeconds(2) };
+        var env = new Dictionary<string, string> { ["LAND_REPO"] = "o/r" };
+
+        var busy = await runner.RunAsync(dir.Path, new LandingCheck("busy", "sh busy.sh"), env, CancellationToken.None);
+        Assert.True(busy.Passed, "a check that keeps printing is alive for longer than the limit");
+
+        var hung = await runner.RunAsync(dir.Path, new LandingCheck("hang", "sh hang.sh"), env, CancellationToken.None);
+        Assert.False(hung.Passed);
+        Assert.Contains("check-hung", hung.Tail, StringComparison.Ordinal);
+        var child = int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        for (var i = 0; i < 100 && Alive(child); i++)
+            await Task.Delay(50);
+        Assert.False(Alive(child), "what the hung check started is gone");
+
+        var unbounded = new ProcessCheckRunner();   // no record, no limit: nothing is cut
+        Assert.True((await unbounded.RunAsync(dir.Path, new LandingCheck("busy", "sh busy.sh"), env, CancellationToken.None)).Passed);
+    }
 }

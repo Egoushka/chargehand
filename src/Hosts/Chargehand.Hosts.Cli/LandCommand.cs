@@ -31,7 +31,9 @@ internal static class LandCommand
     {
         var literals = new[] { Environment.GetEnvironmentVariable("GH_TOKEN"), Environment.GetEnvironmentVariable("GITHUB_TOKEN") }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
         var terms = termsFile is not null && File.Exists(termsFile) ? File.ReadAllLines(termsFile).Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).ToList() : [];
-        var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), new ProcessCheckRunner(), new WhBoardReporter());
+        var runner = new ProcessCheckRunner();
+        var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), runner, new WhBoardReporter());
+        runner.SilenceLimit = service.SlowestLanding;
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
