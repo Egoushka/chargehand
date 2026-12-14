@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.59](https://github.com/Egoushka/chargehand/compare/v0.19.58...v0.19.59) (2026-12-14)
+
+
+### Features
+
+* **landing:** a finished landing posts its status to the board item that triggered it ([#1283](https://github.com/Egoushka/chargehand/issues/1283)) ([673fbc8](https://github.com/Egoushka/chargehand/commit/673fbc8b5ed7cfaa36abe0b1fcdb2463746cdaa4))
+
+
+### Bug Fixes
+
+* **pool:** a worker on a read-only mount starts from the managed clone at a fresh commit ([#1285](https://github.com/Egoushka/chargehand/issues/1285)) ([857bd95](https://github.com/Egoushka/chargehand/commit/857bd95ff688f35fbe4ba759429fedc7b5457092))
+
 ## [0.19.58](https://github.com/Egoushka/chargehand/compare/v0.19.57...v0.19.58) (2026-12-14)
 
 
