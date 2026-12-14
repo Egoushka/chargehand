@@ -8,7 +8,7 @@ namespace Chargehand.Server;
 /// <c>used</c> a fraction 0 to 1, <c>resets_at</c> epoch ms), <c>sessions</c> (<c>id</c>, <c>working</c>, <c>has_wait</c>, <c>typing</c>, <c>updated_at</c> epoch ms), <c>pause_percent</c> (the owner's five-hour knob, null = none),
 /// <c>lifted</c> (the owner lifted the derived holds), <c>opus_share</c> (<c>five_hour</c>, <c>seven_day</c>: Opus as a fraction of recent spend) and <c>cache_ttl_ms</c>. With windows the call is a reading (kept for the pace,
 /// the spread and the per-session use); without it only the sessions and knobs refresh. <c>GET /v1/admit/plan</c> answers from the last state. The answer carries <c>start</c> and <c>urgent_start</c>
-/// (<c>wait</c>, <c>why</c>), the <c>level</c> (ok, watch, tight, hold) and the <c>reasons</c>. Owner only. No reading yet means no hold.</summary>
+/// (<c>wait</c>, <c>why</c>), the <c>level</c> (ok, watch, tight, hold), the <c>reasons</c> and <c>age_seconds</c> (how old the last reading is; it survives a restart). Owner only. No reading yet means no hold.</summary>
 internal static class ConsolePlan
 {
     public static void Map(WebApplication app, Func<HttpContext, ConsoleContext> context)
@@ -132,6 +132,7 @@ internal static class ConsolePlan
             lifted = s.Lifted,
             pause_percent = s.PausePercent,
             updated = s.UpdatedSeconds,
+            age_seconds = s.AgeSeconds,
             start = new { wait = s.Start.Wait, why = s.Start.Why },
             urgent_start = new { wait = s.Urgent.Wait, why = s.Urgent.Why },
         };

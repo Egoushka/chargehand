@@ -212,7 +212,7 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     internal AdmitLeases Leases { get; } = new(clock);
 
     /// <summary>The plan-window hold: the samples and the rule table behind <c>POST /v1/admit/plan</c>.</summary>
-    internal PlanHold Plan { get; } = new(clock);
+    internal PlanHold Plan { get; } = PlanHold.Open(clock, stateDirectory);
 
     /// <summary>Runs the main governor counts as started and not yet ended.</summary>
     public int Running => _gate.Running;
