@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.55](https://github.com/Egoushka/chargehand/compare/v0.19.54...v0.19.55) (2026-12-14)
+
+
+### Bug Fixes
+
+* **images:** a Dockerfile build stage on an older SDK than global.json pins fails a test, not the release ([#1266](https://github.com/Egoushka/chargehand/issues/1266)) ([4010b0b](https://github.com/Egoushka/chargehand/commit/4010b0b1885352b1bb27c89fc4ed3afc373ea4fc))
+
+## [0.19.54](https://github.com/Egoushka/chargehand/compare/v0.19.53...v0.19.54) (2026-12-14)
+
+
+### Features
+
+* **pool:** items a named session runs and a done route ([#1261](https://github.com/Egoushka/chargehand/issues/1261)) ([3aa5707](https://github.com/Egoushka/chargehand/commit/3aa5707147565459d2d3962a00172d64227cd9fd))
+* **server:** read-only cgroup answer on the admit peek and the cgroup bound on a child lease ([#1263](https://github.com/Egoushka/chargehand/issues/1263)) ([52e787d](https://github.com/Egoushka/chargehand/commit/52e787dcd9ed2e48194433f5c9f5064ccd3ee8a7))
+
 ## [0.19.53](https://github.com/Egoushka/chargehand/compare/v0.19.52...v0.19.53) (2026-12-14)
 
 
