@@ -32,7 +32,7 @@ internal static class LandCommand
         var literals = new[] { Environment.GetEnvironmentVariable("GH_TOKEN"), Environment.GetEnvironmentVariable("GITHUB_TOKEN") }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
         var terms = termsFile is not null && File.Exists(termsFile) ? File.ReadAllLines(termsFile).Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).ToList() : [];
         var runner = new ProcessCheckRunner { OutputDir = Path.Combine(root, "outputs") };
-        var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), runner, new WhBoardReporter());
+        var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
         runner.SilenceLimit = service.SlowestLanding;
         var back = service.Recover();
         if (back > 0)
@@ -108,5 +108,21 @@ internal sealed class WhBoardReporter : IBaselineReporter
         await p.WaitForExitAsync(ct);
         if (p.ExitCode != 0)
             throw new InvalidOperationException("wh board add failed: " + (await err).Trim());
+    }
+}
+
+internal sealed class WhBoardPoster : ILandingBoardPoster
+{
+    public async Task PostAsync(string itemId, string text, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo("wh") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "board", "post", itemId, text })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("could not start wh");
+        var err = p.StandardError.ReadToEndAsync(ct);
+        await p.StandardOutput.ReadToEndAsync(ct);
+        await p.WaitForExitAsync(ct);
+        if (p.ExitCode != 0)
+            throw new InvalidOperationException("wh board post failed: " + (await err).Trim());
     }
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Engine;
 
@@ -11,6 +13,7 @@ public sealed class LandingService
 {
     private readonly LandingOptions _options;
     private readonly ILandingMirror? _mirror;
+    private readonly ILandingBoardPoster? _board;
     private readonly LandingRun _run;
     // One queue and one init lock per repository whatever the letter case: on a case-blind disk both spellings open one store.
     private readonly Dictionary<string, RepoQueue> _queues = new(StringComparer.OrdinalIgnoreCase);
@@ -19,10 +22,11 @@ public sealed class LandingService
     private readonly object _lock = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
-    public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null)
+    public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null, ILandingBoardPoster? boardPoster = null)
     {
         _options = options;
         _mirror = mirror;
+        _board = boardPoster;
         Ledger = new LandingLedger(Path.Combine(options.Root, "ledger.jsonl"), clock);
         Verdicts = new VerdictStore(Path.Combine(options.Root, "verdicts.jsonl"));
         _run = new LandingRun(options, mirror, runner, reporter, Verdicts, Ledger);
@@ -299,7 +303,30 @@ public sealed class LandingService
         if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
             await TidyAsync(repo, sub);
         Ledger.Append("verdict", sub.Id, sub.Repo, Fields(result));
+        if (sub.BoardItemId is not null && _board is not null)
+            await PostBoardStatusAsync(sub, result, ct);
         return result;
+    }
+
+    private async Task PostBoardStatusAsync(LandSubmission sub, LandResult result, CancellationToken ct)
+    {
+        try
+        {
+            var status = result.Outcome == LandOutcome.Landed ? "landed" : "failed";
+            var message = new StringBuilder()
+                .Append(CultureInfo.InvariantCulture, $"Landing {sub.Id} ").Append(status);
+            if (result.Commit is not null)
+                message.Append(CultureInfo.InvariantCulture, $" at commit {result.Commit}");
+            if (result.Reason.Length > 0)
+                message.Append(CultureInfo.InvariantCulture, $": {result.Reason}");
+            if (result.Detail.Length > 0)
+                message.Append(CultureInfo.InvariantCulture, $" - {result.Detail}");
+            await _board!.PostAsync(sub.BoardItemId!, message.ToString(), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A board post failure does not fail the landing: the ledger has the verdict.
+        }
     }
 
     private ServiceRepo OpenRepo(string repo)

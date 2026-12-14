@@ -55,6 +55,8 @@ public static class LandingWire
         w.WriteEndArray();
         w.WriteBoolean("incident", s.Incident);
         w.WriteBoolean("revert", s.IsRevert);
+        if (s.BoardItemId is not null)
+            w.WriteString("board_item_id", s.BoardItemId);
     });
 
     /// <summary>The submission a <c>submit</c> line carries, or null with the reason it is not one.</summary>
@@ -77,7 +79,8 @@ public static class LandingWire
             error = "id is not a safe ref component";
             return null;
         }
-        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"));
+        string? boardItemId = e.TryGetProperty("board_item_id", out var boardId) && boardId.ValueKind == JsonValueKind.String ? boardId.GetString() : null;
+        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId);
     }
 
     public static string Prop(JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
