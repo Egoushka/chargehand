@@ -31,6 +31,12 @@ public sealed record RungData
 
     public IReadOnlyList<string> Rules { get; init; } = [];
 
+    /// <summary>Engines beyond the four rungs of the ladder that the policy names (a class's chain may start with one, and a pin to one is honoured); they sit outside "step up" and "at most".</summary>
+    public IReadOnlyList<string> Engines { get; init; } = [];
+
+    /// <summary>The owner's share per engine. A share of zero turns the engine off by default: a class that would start on it starts on its next rung instead. A pin still returns it. Any other share leaves it on.</summary>
+    public IReadOnlyDictionary<string, double> ModelShare { get; init; } = new Dictionary<string, double>();
+
     /// <summary>False turns every untagged class's free route off.</summary>
     public bool? FreeFirst { get; init; }
 
@@ -47,6 +53,8 @@ public sealed record RungData
         Up = Up ?? new Dictionary<string, int>(),
         Rules = Rules ?? [],
         ClassFreeFirst = ClassFreeFirst ?? new Dictionary<string, bool>(),
+        Engines = Engines ?? [],
+        ModelShare = ModelShare ?? new Dictionary<string, double>(),
     };
 #pragma warning restore CS8601, CS8604
 }

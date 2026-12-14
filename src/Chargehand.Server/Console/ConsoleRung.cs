@@ -58,12 +58,16 @@ internal static class ConsoleRung
     {
         if (await ReadAsync(ctx, RungJsonContext.Default.RungAsk) is not { } b)
             return Bad("the body must be a JSON object: {title, text, tags, kind, cwd, paths, pin, pin_class, classified}");
-        if (b.Pin is { Length: > 0 } && !RungRouter.IsEngine(b.Pin))
-            return Bad("pin must be one of free, haiku, sonnet, opus");
         var ask = b with { Pin = string.IsNullOrEmpty(b.Pin) ? null : b.Pin };
-        return With(c, s => RungRouter.Decide(s.Read(), ask) is { } d
-            ? Json(JsonSerializer.Serialize(d, RungJsonContext.Default.RungDecision), 200)
-            : ChargehandServer.Json(ChargehandServer.Problem("no rung data is set (PUT /v1/route/rungs first)"), StatusCodes.Status409Conflict));
+        return With(c, s =>
+        {
+            var data = s.Read();
+            if (ask.Pin is not null && !RungRouter.IsEngine(data, ask.Pin))
+                return Bad($"pin must be one of {string.Join(", ", RungRouter.Ladder.Concat(data.Engines))}");
+            return RungRouter.Decide(data, ask) is { } d
+                ? Json(JsonSerializer.Serialize(d, RungJsonContext.Default.RungDecision), 200)
+                : ChargehandServer.Json(ChargehandServer.Problem("no rung data is set (PUT /v1/route/rungs first)"), StatusCodes.Status409Conflict);
+        });
     }
 
     private static async Task<IResult> PutAsync(ConsoleContext c, HttpContext ctx)
