@@ -12,7 +12,7 @@ namespace Chargehand.Server;
 /// when it ends, its token use is reported and the worker is released so items enqueued into the scope meanwhile start a successor at the next tick. A batch stopped at the
 /// worker's token ceiling hands its items back with a resume card; any other end marks them done (with the status when it did not complete).</summary>
 internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, IReadOnlyDictionary<string, AutomationRepository>? repositories, Func<TaskPool> pool,
-    TaskPoolSettings settings, Action<string> log, PoolBreakerCheck? breaker = null) : IPoolStarter
+    TaskPoolSettings settings, Action<string> log, PoolBreakerCheck? breaker = null, IRepositoryHeads? heads = null, ManagedClones? clones = null) : IPoolStarter
 {
     /// <summary>The longest one-line title a pool batch gets; pull request titles are cut shorter anyway.</summary>
     public const int MaxTitle = 72;
@@ -49,10 +49,10 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         ArgumentNullException.ThrowIfNull(request);
         if (repositories?.GetValueOrDefault(request.Scope.Repository) is not { } repository)
             return $"repository '{request.Scope.Repository}' is not in automation.github.repositories";
-        string commit;
+        RepositoryRef checkout;
         try
         {
-            commit = await new GitRepositoryHeads(log).CurrentCommitAsync(repository.Path, ct).ConfigureAwait(false);
+            checkout = await CheckoutAsync(request.Scope.Repository, repository, ct).ConfigureAwait(false);
         }
         catch (IntakeException e)
         {
@@ -60,7 +60,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
             return e.Message;
         }
         var run = new RunRequest("request/v1", $"Pool: {request.Scope.Repository} {request.Scope.Area}.",
-            new RequestContext(false, Scheduler.DrivenPreset, Repository: new RepositoryRef(repository.Path, commit)),
+            new RequestContext(false, Scheduler.DrivenPreset, Repository: checkout),
             Driven: new RequestDriven([new DrivenTask(request.Worker, Goal: Goal(request), Size: LargestSize(request.Items), Title: Title(request))], MaxParallel: 1, MaxTokensTotal: settings.WorkerTokens));
         var started = await new RunServiceStarter(runs, account).StartAsync(run, false, ct).ConfigureAwait(false);
         if (started.RunId is not { } id)
@@ -72,6 +72,11 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         _ = Task.Run(() => FinishAsync(id, request.Worker, request.Items), CancellationToken.None);
         return null;
     }
+
+    /// <summary>The checkout and commit a worker starts from. A mount git cannot write (the server's checkouts are read-only) is not fetched into: the repository's managed clone is, as for intake;
+    /// without clones the mount's own commit is used and the log says so.</summary>
+    internal Task<RepositoryRef> CheckoutAsync(string name, AutomationRepository repository, CancellationToken ct) =>
+        new CheckoutSources(heads ?? new GitRepositoryHeads(log, clones), clones, "pool", log, log).CurrentAsync(name, repository.Path, ct);
 
     /// <summary>After a restart: each live worker whose batch the run service took up again stays live, and its end is watched as if this process had started it.
     /// Returns those workers; the caller releases the rest as lost.</summary>

@@ -6,7 +6,7 @@ namespace Chargehand.Automation;
 
 /// <summary>Where a batch or a review reads a repository from: the profile's checkout, fetched now. A checkout git cannot write (a read-only mount) is not fetched into: the repository's managed
 /// clone is, cloned the first time, and later reads go to it directly. Without a clone, a batch starts from the commit the checkout has. <paramref name="source"/> prefixes the lines it writes.</summary>
-internal sealed class CheckoutSources(IRepositoryHeads heads, ManagedClones? clones, string source, Action<string> warn, Action<string> info)
+public sealed class CheckoutSources(IRepositoryHeads heads, ManagedClones? clones, string source, Action<string> warn, Action<string> info)
 {
     private readonly Dictionary<string, string> _cloned = new(StringComparer.Ordinal);
 
