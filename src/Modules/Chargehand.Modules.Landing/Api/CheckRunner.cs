@@ -28,6 +28,10 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     /// after it has built the service. A sign of life is a chunk of output or any change in the CPU time of the check's process group.</summary>
     public Func<string, TimeSpan?>? SilenceLimit { get; set; }
 
+    /// <summary>Where the full output of a failed check is kept, one file per tree and check (null: only the tail is carried). The verdict's tail ends with the path,
+    /// so a red that needs more than 40 lines can be read after the fact (2026-12-14: a 26-test failure could not be read in full).</summary>
+    public string? OutputDir { get; set; }
+
     /// <summary>CPU ticks (user + system) of every live process in the group; any change is life. Zero when /proc cannot be read.</summary>
     internal static long GroupCpu(int group)
     {
@@ -146,7 +150,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 lock (stdout)
                     lock (stderr)
                         said = stdout + "\n" + stderr;
-                return new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's process group for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed);
+                return Kept(env, check, said, new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's process group for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed));
             }
             catch (OperationCanceledException)
             {
@@ -173,7 +177,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             lock (stdout)
                 lock (stderr)
                     text = stdout + "\n" + stderr;
-            return Judge(p.ExitCode, text, clock.Elapsed);
+            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed));
         }
         catch (Win32Exception e)
         {
@@ -199,6 +203,27 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or IOException)
         {
             // The check is over and a leftover child still holds the pipe (or the process was disposed under a read that did not stop): what was read stands.
+        }
+    }
+
+    /// <summary>A failed check's whole output goes to a file named by its tree and check, and the verdict's tail ends with that path. Passing checks keep nothing.
+    /// A write that fails leaves the verdict as it was: keeping output must never turn a verdict into an error.</summary>
+    private CheckRun Kept(IReadOnlyDictionary<string, string> env, LandingCheck check, string text, CheckRun run)
+    {
+        if (run.Passed || OutputDir is null)
+            return run;
+        try
+        {
+            Directory.CreateDirectory(OutputDir);
+            var tree = env.GetValueOrDefault("LAND_TREE", "") is { Length: > 0 } t ? t[..Math.Min(12, t.Length)] : "no-tree";
+            var safe = new string(check.Id.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_').ToArray());
+            var path = Path.Combine(OutputDir, $"{tree}-{safe}.log");
+            File.WriteAllText(path, text);
+            return run with { Tail = run.Tail + "\nfull output: " + path };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return run;
         }
     }
 
