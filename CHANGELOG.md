@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.53](https://github.com/Egoushka/chargehand/compare/v0.19.52...v0.19.53) (2026-12-14)
+
+
+### Features
+
+* **server:** keep the plan reading and rung data across a restart, with the reading's age ([#1259](https://github.com/Egoushka/chargehand/issues/1259)) ([51255a2](https://github.com/Egoushka/chargehand/commit/51255a288f60444ffb552e7be81f5a34fb3f4e85))
+
 ## [0.19.52](https://github.com/Egoushka/chargehand/compare/v0.19.51...v0.19.52) (2026-12-14)
 
 
