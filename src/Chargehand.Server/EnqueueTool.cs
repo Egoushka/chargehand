@@ -60,7 +60,7 @@ public static class EnqueueTool
             return new(null, "invalid: repository is not one of automation.github.repositories", EnqueueFailure.Invalid);
         var result = await pool.EnqueueAsync(request, ct).ConfigureAwait(false);
         if (result.Refusal is { } refusal)
-            return new(null, $"{refusal.Code}: {refusal.Message}", EnqueueFailure.Refused);
+            return new(null, $"{refusal.Code}: {refusal.Message}", refusal.Status == 400 ? EnqueueFailure.Invalid : EnqueueFailure.Refused);
         var item = result.Item!;
         return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position), null, EnqueueFailure.None);
     }
