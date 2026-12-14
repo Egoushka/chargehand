@@ -2,7 +2,7 @@
 # installed into its home volume (/home/session) by an install helper that runs this same image. Build from the repository root:
 #   docker build -f images/session-mise/Dockerfile -t chargehand-session-mise .
 # The `chargehand session` driver is published self-contained, so the image holds no .NET a repository's own pin could collide with; Claude Code is its native binary.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY . .
