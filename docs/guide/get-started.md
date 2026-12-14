@@ -49,7 +49,7 @@ mkdir -p "$(dirname "$CHARGEHAND_PROFILE")"
 chargehand doctor
 ```
 
-`doctor` prints one `ok`, `warn` or `fail` line per check, each with the fix, and exits 1 when a check fails. With no profile yet it warns that defaults apply: that is fine. A `fail` on `runtime` means no agent CLI is on `PATH`; install one (step 1) and run it again. Without `CHARGEHAND_PROFILE`, chargehand reads `profiles/local.json` in the directory you run it from, which is not where you want a profile for your own repository.
+`doctor` prints a short report (Tool, Platform, Configuration, Checks) with one `ok`, `warn` or `fail` line per check, each with the fix, and exits 1 when a check fails. It shows whether a credential is set, never its value. With no profile yet it warns that defaults apply: that is fine. A `fail` on `runtime` means no agent CLI is on `PATH`; install one (step 1) and run it again. Without `CHARGEHAND_PROFILE`, chargehand reads `profiles/local.json` in the directory you run it from, which is not where you want a profile for your own repository.
 <!-- cites: src/Chargehand/Onboarding/DoctorCli.cs -->
 
 ## 3. Write a profile for your repository

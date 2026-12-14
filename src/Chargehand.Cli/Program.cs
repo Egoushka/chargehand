@@ -279,7 +279,8 @@ if (argv is ["adopt", .. var adoptArgs])
 }
 if (argv is ["version" or "--version" or "-v"])
 {
-    Console.WriteLine(new Chargehand.Onboarding.SystemReportHost().ToolVersion);
+    var versionHost = new Chargehand.Onboarding.SystemReportHost();
+    Console.WriteLine(versionHost.ToolCommit is { } commit ? $"chargehand {versionHost.ToolVersion} ({commit})" : $"chargehand {versionHost.ToolVersion}");
     return 0;
 }
 if (argv is ["report", .. var reportArgs])
@@ -304,7 +305,8 @@ if (argv is ["doctor", .. var doctorArgs])
 {
     using var stop = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-    return await Chargehand.Onboarding.DoctorCli.RunAsync(doctorArgs, profilePath, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(), Console.Out, Console.Error, stop.Token);
+    return await Chargehand.Onboarding.DoctorCli.RunAsync(doctorArgs, profilePath, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(), Console.Out, Console.Error, stop.Token,
+        new Chargehand.Onboarding.SystemReportHost());
 }
 if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "escalations" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
 {

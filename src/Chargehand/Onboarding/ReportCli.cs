@@ -39,7 +39,7 @@ public static class ReportCli
                     return 2;
             }
         }
-        var configured = (host.EnvironmentVariable("CHARGEHAND_REPORT_REDACT") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var configured = SupportBundle.ConfiguredTerms(host);
         var context = host.Redaction with { Terms = [.. host.Redaction.Terms, .. configured, .. extra] };
         var doctor = await Doctor.RunAsync(profilePath, doctorEnv, presetAllow, ct);
         var bundle = await SupportBundle.BuildAsync(profilePath, runLogPath, doctor, host, context, ct);
@@ -61,6 +61,10 @@ public sealed class SystemReportHost : IReportHost
 {
     public string ToolVersion { get; } = typeof(SystemReportHost).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
         is [System.Reflection.AssemblyInformationalVersionAttribute v, ..] ? v.InformationalVersion.Split('+')[0] : "unknown";
+
+    /// <summary>The short commit the build was made from (the source revision after the <c>+</c> of the informational version), or null when the build carries none.</summary>
+    public string? ToolCommit { get; } = typeof(SystemReportHost).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        is [System.Reflection.AssemblyInformationalVersionAttribute v, ..] && v.InformationalVersion.Split('+') is [_, { Length: >= 7 } revision, ..] ? revision[..7] : null;
 
     public string Os => RuntimeInformation.OSDescription;
 
