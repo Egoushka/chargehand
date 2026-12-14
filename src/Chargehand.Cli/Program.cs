@@ -884,6 +884,8 @@ async Task<int> Serve()
     using var tracing = Tracing();
     foreach (var deprecated in profile.Automation?.Deprecations() ?? [])
         Console.Error.WriteLine($"chargehand serve: {deprecated}");
+    foreach (var deprecated in AccountSettings.Deprecations(http.Accounts ?? []))
+        Console.Error.WriteLine($"chargehand serve: {deprecated}");
     var (runtime, runtimeVersion) = await Connect();
     if (Chargehand.ClaudeCode.AccountRuntimes.Unsupported(runtime, http.Accounts) is { } unsupported)
     {
