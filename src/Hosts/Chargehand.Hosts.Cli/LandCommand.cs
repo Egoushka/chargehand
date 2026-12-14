@@ -34,6 +34,9 @@ internal static class LandCommand
         var runner = new ProcessCheckRunner { OutputDir = Path.Combine(root, "outputs") };
         var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), runner, new WhBoardReporter());
         runner.SilenceLimit = service.SlowestLanding;
+        var back = service.Recover();
+        if (back > 0)
+            Console.WriteLine($"land: put back {back} landing(s) that had no verdict when the last server ended");
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {

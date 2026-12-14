@@ -86,7 +86,28 @@ public sealed class LandingService
     }
 
     /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
-    public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default)
+    public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default) => SubmitAsync(sub, recovered: false, ct);
+
+    /// <summary>The queue lives in memory, so a restart used to lose every waiting landing and its client had to send it again (chargehand#1274: ghosts for
+    /// hours). Each submission is written to the ledger; a start puts back every one that has no verdict, in the order they came. A client that asks again
+    /// with the same id gets the same landing. Returns how many were put back.</summary>
+    public int Recover()
+    {
+        var done = Ledger.Rows("verdict").Select(r => r["id"][0]).ToHashSet(StringComparer.Ordinal);
+        var back = Ledger.Rows("submission").Where(r => !done.Contains(r["id"][0])).GroupBy(r => r["id"][0]).Select(g => g.Last()).ToList();
+        foreach (var r in back)
+        {
+            string[] V(string k) => r.TryGetValue(k, out var v) ? v : [];
+            var ids = V("check_id");
+            var cmds = V("check_cmd");
+            var checks = ids.Select((id, i) => new LandingCheck(id, i < cmds.Length ? cmds[i] : "")).ToList();
+            _ = SubmitAsync(new LandSubmission(r["repo"][0], r["id"][0], V("head").FirstOrDefault() ?? "", checks, V("incident").FirstOrDefault() == "1", V("revert").FirstOrDefault() == "1"),
+                recovered: true, CancellationToken.None);
+        }
+        return back.Count;
+    }
+
+    private Task<LandResult> SubmitAsync(LandSubmission sub, bool recovered, CancellationToken ct)
     {
         if (Recorded(sub.Id) is { Outcome: not LandOutcome.Held } done)
             return Task.FromResult(done);
@@ -110,7 +131,16 @@ public sealed class LandingService
                 _ = Task.Run(() => DrainAsync(sub.Repo, q), CancellationToken.None);
             }
         }
-        Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["submitted"], ["detail"] = [sub.Head] });
+        if (!recovered)
+            Ledger.Append("submission", sub.Id, sub.Repo, new Dictionary<string, string[]>
+            {
+                ["head"] = [sub.Head],
+                ["incident"] = [sub.Incident ? "1" : "0"],
+                ["revert"] = [sub.IsRevert ? "1" : "0"],
+                ["check_id"] = [.. sub.Checks.Select(c => c.Id)],
+                ["check_cmd"] = [.. sub.Checks.Select(c => c.Command)],
+            });
+        Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
         return pending.Done.Task.WaitAsync(ct);
     }
 
