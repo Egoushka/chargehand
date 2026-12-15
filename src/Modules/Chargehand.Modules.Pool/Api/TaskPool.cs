@@ -185,6 +185,10 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>The unreleased workers with the count of items each holds.</summary>
     public Task<IReadOnlyList<PoolLiveWorker>> LiveWorkersAsync(int limit, CancellationToken ct) => store.LiveWorkersAsync(limit, ct);
 
+    /// <summary>Takes the repository's queued sweep items whose issue is not in <paramref name="open"/> out of the line (done, reason <see cref="SqlitePoolStore.IssueClosedReason"/>); returns how many.</summary>
+    public Task<int> RetireClosedSweepItemsAsync(string repository, IReadOnlySet<int> open, CancellationToken ct) =>
+        store.CloseStaleSweepItemsAsync(repository, open, time.GetUtcNow(), ct);
+
     /// <summary>Whether a queued or claimed item already works on the issue.</summary>
     public Task<bool> HasOpenItemAsync(string repository, int issue, CancellationToken ct) => store.HasOpenItemAsync(repository, issue, ct);
 

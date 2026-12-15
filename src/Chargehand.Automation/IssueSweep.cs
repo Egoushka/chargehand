@@ -76,6 +76,7 @@ public sealed partial class IssueSweep(
         foreach (var label in SweepLabels.All)
             await host.SyncLabelAsync(repository, label, ct);
         var issues = await host.OpenIssuesAsync(repository, ct);
+        await pool.RetireClosedSweepItemsAsync(repository, issues.Select(i => i.Number).ToHashSet(), ct);
         var chargehandPulls = await ChargehandPullIssuesAsync(repository, ct);
         var context = new RepositoryContext(repository, checkout, chargehandPulls);
         foreach (var issue in issues.Where(i => !i.IsPullRequest).OrderBy(i => i.UpdatedAt))

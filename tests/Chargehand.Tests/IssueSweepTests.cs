@@ -71,6 +71,22 @@ public sealed class IssueSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task A_queued_sweep_item_for_a_closed_issue_is_cancelled_with_its_reason_and_one_for_an_open_issue_is_not()
+    {
+        _github.OpenIssuesByRepo[App] = [Issue(8)];
+        await _pool.EnqueueAsync(new EnqueueRequest(App, "issue-7", "Closed since", "body", Source: "sweep", Issue: 7), CancellationToken.None);
+        await _pool.EnqueueAsync(new EnqueueRequest(App, "issue-8", "Still open", "body", Source: "sweep", Issue: 8), CancellationToken.None);
+
+        await Sweep(200, App).RunAsync("schedule", CancellationToken.None);
+
+        var items = await _pool.ItemsAsync(null, CancellationToken.None);
+        var closed = items.Single(i => i.Area == "issue-7");
+        Assert.Equal(PoolStatus.Done, closed.Status);
+        Assert.Equal(SqlitePoolStore.IssueClosedReason, closed.Reason);
+        Assert.Equal(PoolStatus.Queued, items.Single(i => i.Area == "issue-8").Status);
+    }
+
+    [Fact]
     public async Task Second_sweep_unchanged_makes_no_calls()
     {
         Seed();
