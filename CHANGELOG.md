@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.60](https://github.com/Egoushka/chargehand/compare/v0.19.59...v0.19.60) (2026-12-15)
+
+
+### Features
+
+* **pool:** start by live capacity, hold globally in one write, drop closed issues ([#1291](https://github.com/Egoushka/chargehand/issues/1291)) ([b8040ed](https://github.com/Egoushka/chargehand/commit/b8040ed87aac8f22737f1f9992394d10002efb6d))
+
+
+### Bug Fixes
+
+* **pool:** hold new workers while a subscription window is forecast to close before its reset ([#1292](https://github.com/Egoushka/chargehand/issues/1292)) ([0bab9a4](https://github.com/Egoushka/chargehand/commit/0bab9a4b4cd18f9af388b8a8ac8c54ff3cbc0670))
+* **pool:** the held log line says why the starter refused ([#1287](https://github.com/Egoushka/chargehand/issues/1287)) ([f5a7a7b](https://github.com/Egoushka/chargehand/commit/f5a7a7b810b24c2709f472d65205a9e3af5d6410))
+
 ## [0.19.59](https://github.com/Egoushka/chargehand/compare/v0.19.58...v0.19.59) (2026-12-14)
 
 
