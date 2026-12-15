@@ -43,6 +43,14 @@ public class PoolServerTests
                 },
             });
 
+    private static Dictionary<string, object?> CancelArgs(string? reason, params string[] keys)
+    {
+        var args = new Dictionary<string, object?> { ["keys"] = keys.ToList() };
+        if (reason is not null)
+            args["reason"] = reason;
+        return args;
+    }
+
     private static Dictionary<string, object?> Enqueue(string repository = "owner/repo", string title = "T", string body = "B") =>
         new() { ["repository"] = repository, ["area"] = "docs", ["title"] = title, ["body"] = body };
 
@@ -223,6 +231,44 @@ public class PoolServerTests
         Assert.StartsWith("not_held:", Text(stranger), StringComparison.Ordinal);
         Assert.StartsWith("no_probe:", Text(unwatched), StringComparison.Ordinal);
         Assert.StartsWith("invalid:", Text(incomplete), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_cancel_tool_is_listed_with_the_pool_cancels_a_queued_item_and_refuses_one_a_worker_holds()
+    {
+        await using var s = await StartWithPool();
+        await using var client = await Connect(s, TestServer.Key);
+        Assert.Contains(CancelTool.Name, (await client.ListToolsAsync()).Select(t => t.Name));
+        var queued = JsonDocument.Parse(Text(await client.CallToolAsync(EnqueueTool.Name, Enqueue(title: "one")))).RootElement.GetProperty("key").GetString()!;
+        var held = JsonDocument.Parse(Text(await client.CallToolAsync(EnqueueTool.Name, new Dictionary<string, object?> { ["repository"] = "owner/repo", ["area"] = "api", ["title"] = "two", ["body"] = "b" }))).RootElement.GetProperty("key").GetString()!;
+        using (var store = SqlitePoolStore.Open(Path.Combine(s.WorkerRoot, "pool.db")))
+            await store.StartWorkerAsync(new PoolScope("owner/repo", "api"), "w-held", 1 << 20, DateTimeOffset.UtcNow, CancellationToken.None);
+
+        var ok = await client.CallToolAsync(CancelTool.Name, CancelArgs("not needed", queued));
+        var again = await client.CallToolAsync(CancelTool.Name, CancelArgs("not needed", queued));
+        var refused = await client.CallToolAsync(CancelTool.Name, CancelArgs("stale", held, "p-nothing"));
+        var invalid = await client.CallToolAsync(CancelTool.Name, CancelArgs(null, queued));
+
+        Assert.True(ok.IsError != true, Text(ok));
+        Assert.Equal($"{queued}: cancelled", Text(ok));
+        Assert.True(again.IsError != true);
+        Assert.Equal($"{queued}: already cancelled", Text(again));
+        Assert.True(refused.IsError);
+        Assert.Equal($"{held}: refused, worker w-held holds it; stop the worker first\np-nothing: unknown item", Text(refused));
+        Assert.StartsWith("invalid:", Text(invalid), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_sessions_run_token_may_not_cancel_items()
+    {
+        await using var s = await StartWithPool();
+        var token = s.Tokens.Issue(new RunTokenClaims("run-parent", s.WorkerRoot, "0000000", null, null, DateTimeOffset.UtcNow.AddHours(1)), DateTimeOffset.UtcNow);
+        await using var client = await Connect(s, token);
+
+        var call = await client.CallToolAsync(CancelTool.Name, CancelArgs("r", "k"));
+
+        Assert.True(call.IsError);
+        Assert.StartsWith("forbidden:", Text(call), StringComparison.Ordinal);
     }
 
     [Fact]
