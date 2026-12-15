@@ -19,21 +19,10 @@ public static class SubscriptionCap
     public const string NotMeasurable = "not_measurable";
     public const string Uncapped = "uncapped";
 
-    /// <summary>Points of a window used in the day: per distinct reset, the last reading minus the first (the first reset) or minus 0 (a later one began at 0); the resets add.</summary>
-    public static decimal? UsedPoints(IReadOnlyList<SubscriptionReading> readings, Func<SubscriptionUsage, UsageWindow?> window)
-    {
-        var seen = readings.Select(r => (r.At, W: window(r.Usage))).Where(r => r.W is not null).OrderBy(r => r.At).ToList();
-        if (seen.Count == 0)
-            return null;
-        var groups = seen.GroupBy(r => r.W!.ResetsAt).OrderBy(g => g.First().At).ToList();
-        var total = 0d;
-        for (var i = 0; i < groups.Count; i++)
-        {
-            var last = groups[i].Last().W!.Utilization;
-            total += i == 0 ? last - groups[i].First().W!.Utilization : last;
-        }
-        return (decimal)Math.Max(0, total * 100);
-    }
+    /// <summary>Points of a window used in the day; the arithmetic is shared (<see cref="SubscriptionShare.UsedPoints"/>) with a stats read that
+    /// breaks the same share down by model.</summary>
+    public static decimal? UsedPoints(IReadOnlyList<SubscriptionReading> readings, Func<SubscriptionUsage, UsageWindow?> window) =>
+        SubscriptionShare.UsedPoints(readings, window);
 
     /// <summary>The account's standing; null when it sets no percent cap. <paramref name="credential"/> and <paramref name="provider"/> come from the account's runtime.</summary>
     public static async Task<SubscriptionStanding?> ReadAsync(AccountSettings? account, string? credential, string? provider, IRunLog? log, DateTimeOffset now, CancellationToken ct)
