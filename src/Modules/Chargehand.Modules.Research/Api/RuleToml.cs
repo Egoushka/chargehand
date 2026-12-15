@@ -93,6 +93,8 @@ internal sealed class RuleToml(string text)
                 while (end < text.Length && text[end] is not ('\n' or '#' or ',' or ']' or '}'))
                     end++;
                 var bare = text[_at..end].Trim();
+                if (bare.Length == 0)
+                    throw Error($"unexpected '{(end < text.Length ? text[end] : ' ')}' where a value belongs");
                 _at = end;
                 return bare;
         }
