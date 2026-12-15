@@ -100,6 +100,9 @@ public class PoolReadDoorTests
         Assert.Equal("same", groups[0].GetProperty("duplicate_titles")[0].GetProperty("title").GetString());
         Assert.True(groups[0].GetProperty("oldest_age_seconds").GetInt64() >= 0);
         Assert.False(triage.GetProperty("window").GetProperty("holding").GetBoolean());
+        var idle = triage.GetProperty("idle");
+        Assert.Equal(0, idle.GetProperty("running").GetArrayLength());
+        Assert.Equal("owner/repo/issue-1", idle.GetProperty("next").GetProperty("key").GetString());
     }
 
     [Fact]

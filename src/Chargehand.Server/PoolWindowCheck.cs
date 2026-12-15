@@ -19,6 +19,10 @@ namespace Chargehand.Server;
 /// <param name="workers">Every worker of the pool, finished and live.</param>
 /// <param name="routesFree">Whether the scope's queued items all run on free models.</param>
 /// <param name="freeItemWaiting">Whether any scope that could start holds only free-model items.</param>
+/// <summary>The limiting window in numbers. <paramref name="Window"/> is the provider's window name (<c>five_hour</c> or <c>seven_day</c>), <paramref name="Headroom"/> the fraction of it left,
+/// <paramref name="Allowed"/> the subscription workers it allows until it resets and <paramref name="Live"/> those running. A subscription is a share of a window, not dollars: there is no dollar figure here.</summary>
+internal sealed record WindowReading(string Window, double Headroom, DateTimeOffset ResetsAt, double HoursLeft, long Allowed, int Live, double? BurnPerWorkerHour);
+
 internal sealed class PoolWindowCheck(
     Func<CancellationToken, Task<IReadOnlyList<(DateTimeOffset At, SubscriptionUsage Usage)>>> readings,
     Func<CancellationToken, Task<IReadOnlyList<PoolWorker>>> workers,
@@ -34,6 +38,28 @@ internal sealed class PoolWindowCheck(
     {
         if (await routesFree(scope, ct).ConfigureAwait(false))
             return null;
+        if (await TightAsync(ct).ConfigureAwait(false) is not { } now)
+            return null;
+        var (tight, live) = now;
+        if (live < tight.Allowed)
+            return null;
+        if (live == 0)
+        {
+            if (!await freeItemWaiting(ct).ConfigureAwait(false))
+                return null;
+            return Reason(tight, live) + "; a free-model item starts first, so no subscription worker starts";
+        }
+        return Reason(tight, live) + "; the next subscription worker waits for one to end";
+    }
+
+    /// <summary>The window that limits the account now, as numbers, for a reader of the queue; null when the log has no reading to forecast from. Reads what <see cref="HoldAsync"/> reads and decides nothing.</summary>
+    public async Task<WindowReading?> ReadAsync(CancellationToken ct) =>
+        await TightAsync(ct).ConfigureAwait(false) is { } r
+            ? new WindowReading(r.Tight.Window.Window, r.Tight.Headroom, r.Tight.Window.ResetsAt, r.Tight.HoursLeft, r.Tight.Allowed, r.Live, r.Tight.Burn?.PerWorkerHour)
+            : null;
+
+    private async Task<(Limit Tight, int Live)?> TightAsync(CancellationToken ct)
+    {
         var now = clock.GetUtcNow();
         var history = await readings(ct).ConfigureAwait(false);
         if (UsageForecasts.Of(history, now) is not { } forecast)
@@ -44,15 +70,7 @@ internal sealed class PoolWindowCheck(
             .Where(w => w.Window is not null)
             .Select(w => Limited(w.Window!, PoolWindowBurn.Measure(history, w.Of, all, now), live, now))
             .MinBy(l => l.Allowed)!;
-        if (live < tight.Allowed)
-            return null;
-        if (live == 0)
-        {
-            if (!await freeItemWaiting(ct).ConfigureAwait(false))
-                return null;
-            return Reason(tight, live) + "; a free-model item starts first, so no subscription worker starts";
-        }
-        return Reason(tight, live) + "; the next subscription worker waits for one to end";
+        return (tight, live);
     }
 
     private static Limit Limited(UsageWindowForecast window, WindowBurn? burn, int live, DateTimeOffset now)

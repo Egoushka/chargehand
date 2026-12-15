@@ -191,6 +191,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>The unreleased workers with the count of items each holds.</summary>
     public Task<IReadOnlyList<PoolLiveWorker>> LiveWorkersAsync(int limit, CancellationToken ct) => store.LiveWorkersAsync(limit, ct);
 
+    /// <summary>The scopes that may start, in the order the governor takes them.</summary>
+    public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct) => store.StartableAsync(ct);
+
     /// <summary>The queued sweep items and the sweep items finished so far; see <see cref="SweepFlow"/>.</summary>
     public Task<SweepFlow> SweepFlowAsync(CancellationToken ct) => store.SweepFlowAsync(ct);
 

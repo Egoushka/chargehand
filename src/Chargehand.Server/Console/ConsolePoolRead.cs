@@ -49,7 +49,7 @@ internal static class ConsolePoolRead
                 .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = w.Tokens, started_at = w.StartedAt, items = w.Items });
             return ChargehandServer.Json(new { at = now, queue, done, workers }, StatusCodes.Status200OK);
         });
-        // The queue sorted out for a person: by repository and area with count, oldest age and repeated titles, and whether the window throttle holds and why.
+        // The queue sorted out for a person: by repository and area with count, oldest age and repeated titles, and whether the window throttle holds and why, with the window's share left, source and reset, the workers running with their age, and the scope that starts next.
         app.MapGet("/v1/pool/triage", async (HttpContext ctx) =>
         {
             if (Refuse(ctx) is { } refused)
@@ -57,9 +57,12 @@ internal static class ConsolePoolRead
             if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
                 return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
             var now = pool.Now;
-            var report = PoolTriage.Build(await pool.OpenAndDoneSinceAsync(DateTimeOffset.MaxValue, ctx.RequestAborted).ConfigureAwait(false), now);
+            var items = await pool.OpenAndDoneSinceAsync(DateTimeOffset.MaxValue, ctx.RequestAborted).ConfigureAwait(false);
+            var report = PoolTriage.Build(items, now);
             var window = ctx.RequestServices.GetService<PoolWindowCheck>();
-            var why = window is null ? null : await window.HoldAsync(new PoolScope("", ""), ctx.RequestAborted).ConfigureAwait(false);
+            var idle = window is null ? null : await PoolIdle.BuildAsync(window, items, await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false),
+                await pool.StartableAsync(ctx.RequestAborted).ConfigureAwait(false), report.Holds, now, ctx.RequestAborted).ConfigureAwait(false);
+            var why = idle?.Why;
             return ChargehandServer.Json(new
             {
                 at = now,
@@ -74,7 +77,23 @@ internal static class ConsolePoolRead
                     duplicate_titles = g.Duplicates.Select(d => new { title = d.Title, count = d.Count }),
                 }),
                 holds = report.Holds.Select(h => new { check = h.Check, count = h.Count }),
-                window = new { holding = why is not null, why, held = report.Holds.Where(h => h.Check == window?.Name).Sum(h => h.Count) },
+                window = new
+                {
+                    holding = why is not null,
+                    why,
+                    held = report.Holds.Where(h => h.Check == window?.Name).Sum(h => h.Count),
+                    source = idle?.Window?.Window,
+                    left = idle?.Window?.Headroom,
+                    resets_at = idle?.Window?.ResetsAt,
+                    allowed_workers = idle?.Window?.Allowed,
+                    burn_per_worker_hour = idle?.Window?.BurnPerWorkerHour,
+                },
+                idle = idle is null ? null : new
+                {
+                    reason = idle.Reason,
+                    running = idle.Running.Select(w => new { repository = w.Scope.Repository, area = w.Scope.Area, age_seconds = (long)w.Age.TotalSeconds }),
+                    next = idle.Next is { } n ? new { repository = n.Scope.Repository, area = n.Scope.Area, key = $"{n.Scope.Repository}/{n.Scope.Area}", priority = n.Priority } : null,
+                },
             }, StatusCodes.Status200OK);
         });
 

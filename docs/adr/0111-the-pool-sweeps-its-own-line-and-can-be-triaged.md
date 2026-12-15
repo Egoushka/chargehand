@@ -30,6 +30,8 @@ Not searched: the change applies the pool's own records to its own queue.
    A Ready issue past the room is not queued; its verdict stays cached, so a later sweep admits it without a sort. With nothing finished, or a schedule with fewer than two slots, there is no pace to read and every open Ready issue is admitted. Rounding up keeps one place open while the pool finishes anything.
 3. **Triage.** `GET /v1/pool/triage` (owner only) returns the queued items grouped by repository and area, with count, oldest enqueue time and age, and titles that repeat; the hold counts by check name; and `window`: whether `PoolWindowCheck` holds now and its reason text. An area that ends in a number (`issue-412`) groups under its stem (`issue`): the sweep gives each issue its own area, and one group per issue would be the queue again. `ws pool triage` reads it.
 
+   The same answer carries `idle`: why nothing starts, from live data. `reason` is `empty`, `window` (the window holds the next scope), the name of the check holding most queued items, `scope busy`, or `none`; `running` lists the live workers' scope and age; `next` is the first scope in `StartableAsync` order with its highest queued priority. `window` adds the limiting window's name (`source`), the share left, its reset time, the workers it allows and the burn per worker-hour. These are shares of the provider's window, not dollars: the pool's data holds no dollar figure for a subscription, so none is reported.
+
 `PoolWindowCheck` is unchanged apart from being registered once (`WindowCheck` in `PoolRegistration`), so the route reads the same check the pool uses.
 
 ## Consequences
