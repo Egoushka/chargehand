@@ -85,6 +85,8 @@ jobs:
         run: sh scripts/tests/pre-push-format.test.sh
       - name: The demo script's dry run calls nothing
         run: sh scripts/tests/demo.test.sh
+      - name: The release notes script reads both heading forms
+        run: sh scripts/tests/test-release-notes.sh
       - name: The current version has a changelog section
         run: scripts/release-notes.sh "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)" > /dev/null
 
