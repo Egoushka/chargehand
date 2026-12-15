@@ -1,6 +1,6 @@
 name: pr-title
 
-# A squash merge makes the pull request title the commit on main, and release-please reads only main. A workflow of its
+# A squash merge makes the pull request title the commit on main, and `ws release` reads only main. A workflow of its
 # own, so that editing the title re-runs this check and nothing else.
 on:
   pull_request:

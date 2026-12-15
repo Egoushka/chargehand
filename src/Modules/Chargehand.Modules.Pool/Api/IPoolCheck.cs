@@ -29,12 +29,12 @@ public sealed class DecisionsCheck(Func<CancellationToken, Task<int>> open, int 
     }
 }
 
-/// <summary>The host's room, read live: a worker starts only while the cores not yet busy, less the workers started within the load average's own window (their load has not
+/// <summary>The host's room, read live: a worker starts only while the cores not busy, less the workers started within the load average's own window (their load has not
 /// shown yet), leave a whole core free. No configured number: the machine and what already runs decide, and a long queue is started one worker at a time as room appears.</summary>
-/// <param name="load">The host's one-minute load average.</param>
+/// <param name="load">The host's busy cores: measured CPU time where the host gives it, the one-minute load average otherwise.</param>
 /// <param name="cores">The cores the process may use.</param>
 /// <param name="recentStarts">Workers started within the last minute, whose load the average has not caught up with.</param>
-public sealed class CapacityCheck(Func<double> load, int cores, Func<CancellationToken, Task<int>> recentStarts) : IPoolCheck
+public sealed class CapacityCheck(Func<double> load, int cores, Func<CancellationToken, Task<int>> recentStarts, Func<CancellationToken, Task<int>>? liveWorkers = null) : IPoolCheck
 {
     public string Name => "capacity";
 
@@ -42,36 +42,14 @@ public sealed class CapacityCheck(Func<double> load, int cores, Func<Cancellatio
 
     public async Task<string?> HoldAsync(PoolScope scope, CancellationToken ct)
     {
+        // A host the pool's own workers do not load can never be lowered by the pool: hold then and the queue stalls for as long as other work runs. With none of its workers live it throttles to one instead.
+        if (liveWorkers is not null && await liveWorkers(ct).ConfigureAwait(false) == 0)
+            return null;
         var settling = await recentStarts(ct).ConfigureAwait(false);
         var busy = load();
         var free = cores - busy - settling;
         return free < 1
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the host has {free:0.#} of {cores} cores free (load {busy:0.#}, {settling} worker(s) just started); the pool starts the next when one is free")
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the host has {free:0.#} of {cores} cores free ({busy:0.#} busy, {settling} worker(s) just started); the pool starts the next when one is free")
             : null;
-    }
-}
-
-/// <summary>The issues of a repository that are open now, or null when they cannot be read (offline, no credential).</summary>
-public interface IOpenIssues
-{
-    Task<IReadOnlySet<int>?> OpenAsync(string repository, CancellationToken ct);
-}
-
-/// <summary>Before a scope starts, its queued items for issues that have since closed leave the queue. A scope left with nothing is held with the reason; an issue list that cannot be
-/// read lets the scope go on, because a closed issue costs one wasted session and an unreadable list must not stop all work.</summary>
-public sealed class IssueOpenCheck(SqlitePoolStore store, IOpenIssues issues, TimeProvider time) : IPoolCheck
-{
-    public string Name => "issue closed";
-
-    public async Task<string?> HoldAsync(PoolScope scope, CancellationToken ct)
-    {
-        var open = await issues.OpenAsync(scope.Repository, ct).ConfigureAwait(false);
-        if (open is null)
-            return null;
-        var closed = await store.CloseStaleIssuesAsync(scope, open, time.GetUtcNow(), ct).ConfigureAwait(false);
-        if (closed == 0)
-            return null;
-        var left = (await store.ItemsAsync(scope, ct).ConfigureAwait(false)).Count(i => i.Status == PoolStatus.Queued);
-        return left == 0 ? $"{closed} item(s) closed with their issue; nothing left to start here" : null;
     }
 }

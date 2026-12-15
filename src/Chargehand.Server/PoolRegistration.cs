@@ -19,12 +19,7 @@ internal static class PoolRegistration
         services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
             sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>(), clones: settings.PoolClones));
-        services.AddSingleton(sp =>
-        {
-            var store = sp.GetRequiredService<SqlitePoolStore>();
-            return new PoolWindowCheck(sp.GetRequiredService<RunService>().SubscriptionForecastAsync,
-                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count, settings.Clock ?? TimeProvider.System);
-        });
+        services.AddSingleton(sp => WindowCheck(log, sp.GetRequiredService<SqlitePoolStore>(), settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp =>
         {
             var runs = sp.GetRequiredService<RunService>();
@@ -34,9 +29,11 @@ internal static class PoolRegistration
                 ? new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, maxDecisions) : null;
             var store = sp.GetRequiredService<SqlitePoolStore>();
             var clock = settings.Clock ?? TimeProvider.System;
-            var capacity = new CapacityCheck(HostLoad.OneMinute, HostLoad.Cores(),
-                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)));
-            return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, sp.GetRequiredService<PoolWindowCheck>(), new IssueOpenCheck(store, new GhOpenIssues("gh", PoolService.Period, clock), clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock);
+            var capacity = new CapacityCheck(HostLoad.Busy, HostLoad.Cores(),
+                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)),
+                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count);
+            return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, sp.GetRequiredService<PoolWindowCheck>(), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
+                new PoolSweep(store, new GhIssueFacts("gh", PoolService.Period, clock), clock));
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>()));
@@ -45,5 +42,22 @@ internal static class PoolRegistration
                 new BoardProducer(WorkKinds.Parse(File.ReadAllText(board.KindsFile!)), new WhBoardSource(board.Wh!, board.KindsFile!), sp.GetRequiredService<TaskPool>(),
                     new HourNightWindow(board.NightStartHourUtc, board.NightEndHourUtc), settings.Clock ?? TimeProvider.System, write),
                 TimeSpan.FromSeconds(board.EverySeconds), write));
+    }
+
+    private static PoolWindowCheck WindowCheck(IRunLog log, SqlitePoolStore store, TimeProvider clock)
+    {
+        Func<PoolScope, CancellationToken, Task<bool>> routesFree = async (scope, ct) => PoolFreeKinds.ScopeIsFree(await store.ItemsAsync(scope, ct).ConfigureAwait(false));
+        return new PoolWindowCheck(
+            ct => log.SubscriptionUsageAsync(clock.GetUtcNow().AddDays(-UsageForecasts.SevenDayLength.Days), ct),
+            ct => store.WorkersAsync(ct),
+            routesFree,
+            async ct =>
+            {
+                foreach (var scope in await store.StartableAsync(ct).ConfigureAwait(false))
+                    if (await routesFree(scope, ct).ConfigureAwait(false))
+                        return true;
+                return false;
+            },
+            clock);
     }
 }

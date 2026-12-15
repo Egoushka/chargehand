@@ -5,7 +5,10 @@ namespace Chargehand.Modules.Landing.Api;
 /// <param name="Incident">The change is the fix for an open incident: it goes to the head of the repository's queue.</param>
 /// <param name="IsRevert">An undo: it also goes to the head of the queue.</param>
 /// <param name="BoardItemId">The board item id that triggered this landing, if any. When set, the service posts the landing status to this board item.</param>
-public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false, string? BoardItemId = null);
+/// <param name="Derive">Commands that regenerate files derived from what the change touched, run on the merged commit before the scan and the checks
+/// (<c>{base}</c> is the service main before the landing). What they commit lands with the change; nothing new means nothing lands extra.</param>
+public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false, string? BoardItemId = null,
+    IReadOnlyList<LandingCheck>? Derive = null);
 
 public enum LandOutcome { Landed, Rejected, Held }
 

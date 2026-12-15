@@ -60,7 +60,7 @@ public static partial class ReplayImporter
     private static async Task<Planned> PlanAsync(string repo, ReplayPr pr, CancellationToken ct)
     {
         ReplayRejection Reject(string reason, string detail) => new(pr.Number, reason, detail);
-        if (pr.Title.StartsWith("chore(main): release", StringComparison.Ordinal))
+        if (pr.Title.StartsWith("chore(main): release", StringComparison.Ordinal) || pr.Title.StartsWith("chore(release):", StringComparison.Ordinal))
             return new(null, Reject(ReplayRejection.ReleasePr, "a release pull request changes versions, not behaviour"));
         var parent = (await Git(repo, ["rev-parse", "--verify", "--quiet", $"{pr.MergeCommit}^1"], ct)).Trim();
         if (parent.Length != 40)

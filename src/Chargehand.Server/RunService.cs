@@ -35,11 +35,11 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     /// <summary>How many unfinished top-level runs the server can hold now, derived from live memory (ADR 0106). A session's research and review runs do not count: the child gate and the session count bound them.</summary>
     public int UnfinishedBound() => RoomBound.Derive(_memory.Read(), _runs.Values.Count(r => !r.IsChild), Interlocked.Read(ref _finished));
 
-    private readonly ILoadGovernor _gate = governor ?? new LoadGovernor([new ProcLoadProbe()], maxConcurrentRuns);
+    private readonly ILoadGovernor _gate = governor ?? new LoadGovernor([ProcCpuProbe.Shared], maxConcurrentRuns);
 
     /// <summary>Runs a driven session starts through its token (research, review) use this governor, not the main one: the batch that holds a start of the main one
     /// is waiting for them, so one child is always admitted (ADR 0039). <c>driven.max_session_calls</c> is the operator's ceiling on them, shared by every session.</summary>
-    private readonly ILoadGovernor _childGate = childGovernor ?? new LoadGovernor([new ProcLoadProbe()], maxSessionCalls);
+    private readonly ILoadGovernor _childGate = childGovernor ?? new LoadGovernor([ProcCpuProbe.Shared], maxSessionCalls);
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new();
 
     /// <summary>The runs' background work until it ends, so a stop can wait for it.</summary>

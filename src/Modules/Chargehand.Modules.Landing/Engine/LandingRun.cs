@@ -41,6 +41,10 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
 
     private async Task<Step> LandOneAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, string? remote, string? lastRemote, CancellationToken ct)
     {
+        var derived = await new DeriveStep(options, runner, ledger).RunAsync(repo, sub, main, merged, ct);
+        if (derived.Verdict is not null)
+            return new Step(derived.Verdict, null);
+        merged = derived.Merged;
         var scan = await ScanAsync(repo, main, merged.Commit!, ct);
         if (scan is not null)
             return new Step(Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), null);

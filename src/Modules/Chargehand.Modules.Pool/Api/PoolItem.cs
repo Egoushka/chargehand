@@ -1,6 +1,6 @@
 namespace Chargehand.Modules.Pool.Api;
 
-/// <summary>Where an item is in its life: waiting, held by a live worker, or finished.</summary>
+/// <summary>Where an item is in its life: waiting, held by a live worker, finished, or withdrawn.</summary>
 public enum PoolStatus
 {
     Queued,
@@ -8,6 +8,8 @@ public enum PoolStatus
     /// <summary>The worker ended its turn on a result it does not hold; the pool waiter resolves it (ADR 0106).</summary>
     Waiting,
     Done,
+    /// <summary>Taken out of the queue unworked: the owner cancelled it, or the sweep found it obsolete. <c>Reason</c> says why and <c>DoneAt</c> is when it left the queue.</summary>
+    Cancelled,
 }
 
 /// <summary>What one worker takes as a batch: a repository and a short area label the producer chose (ADR 0099).</summary>

@@ -1,35 +1,33 @@
 # Releasing
 
-[release-please](https://github.com/googleapis/release-please) keeps one pull request open against `main`
-([`release-please.yml`](../.github/workflows/release-please.yml)); merging it cuts a release
-([`release.yml`](../.github/workflows/release.yml)). This page says which version number a change gets.
+`ws release` (the workspace tool, `bin/ws_release.py`) owns the version, the `CHANGELOG.md` and the tags of this
+repository. It reads the conventional commits on `main` since the last `v*` tag; git-cliff writes the changelog.
+A signed tag push starts [`release.yml`](../.github/workflows/release.yml), which publishes the images, the NuGet
+packages, the MCP Registry entry and the GitHub Release.
 
-## Features and fixes bump the patch
+## Cut a release
 
-Before 1.0, `release-please-config.json` sets both:
+1. `ws release chargehand` prints the plan: last tag, commits since, proposed version.
+2. `ws release chargehand --yes` opens the release pull request (branch `release/vX.Y.Z`): the new `<Version>` in
+   `Directory.Build.props` and the new section in `CHANGELOG.md`, in one commit. Run `scripts/sync-version.sh` on that
+   branch first, so the plugin manifest, `plugins/chargehand/.mcp.json` and the compose image tags carry the same
+   version (`PluginManifestTests` fails otherwise). Label the pull request `needs-approval` to make the publish wait for
+   the owner's approval (environment `release`); without the label it runs in `release-auto`.
+3. After it merges, `ws release chargehand --tag vX.Y.Z` cuts the signed tag on the squashed commit and pushes it.
+   The tag push is the only trigger of `release.yml`; it fails first when the tag disagrees with `Directory.Build.props`
+   or the changelog has no section for it.
 
-- `"bump-minor-pre-major": true` — a commit with a `!` (a breaking change) still bumps the minor version.
-- `"bump-patch-for-minor-pre-major": true` — everything else, including a `feat:` commit, bumps the patch.
+## Which version a change gets
 
-So `feat:` and `fix:` commits land in the open release-please pull request as today and ship as patch releases
-(`0.N.x`) when it merges. A feature no longer moves the minor version on its own.
+- `feat:` raises the minor version; `fix:` and `perf:` raise the patch.
+- A breaking change (`!` or a `BREAKING CHANGE:` footer) raises the major version, the minor while the version is below 1.0.
+- Any other type (`docs`, `chore`, `ci`, `build`, `test`, `style`, `refactor`, `revert`) or a subject that is not
+  conventional makes no release. The pull request title becomes the commit on `main`, so
+  [`pr-title.yml`](../.github/workflows/pr-title.yml) checks it.
+- To choose the version yourself: `ws release chargehand --yes --version X.Y.Z`.
 
-## A milestone cuts the minor by hand
-
-A minor version marks a milestone closing, not a count of features shipped since the last one. To cut one, push an
-empty commit to `main` whose message ends with the footer `Release-As: 0.<N+1>.0`:
-
-```bash
-git commit --allow-empty -m "chore: release 0.<N+1>.0
-
-Release-As: 0.<N+1>.0"
-```
-
-release-please reads the footer on its next run and sets that version instead of the patch bump, in the same pull
-request flow.
-
-A milestone is a named goal — tracked as a milestone of the repository's GitHub issues, or
-in [`ROADMAP.md`](../ROADMAP.md) — not a round number or a tally of merged pull requests.
+A minor version marks a milestone closing, not a count of features shipped since the last one. A milestone is a named
+goal, tracked as a milestone of the repository's GitHub issues or in [`ROADMAP.md`](../ROADMAP.md).
 
 ## Publish the merge rate
 

@@ -5,6 +5,37 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.64](https://github.com/Egoushka/chargehand/compare/v0.19.63...v0.19.64) (2026-12-15)
+
+
+### Features
+
+* **pool:** cancel a queued item and sweep stale ones ([#1315](https://github.com/Egoushka/chargehand/issues/1315)) ([9461e48](https://github.com/Egoushka/chargehand/commit/9461e48b92c0c6633e19ebce9066c834288605f0))
+
+## [0.19.63](https://github.com/Egoushka/chargehand/compare/v0.19.62...v0.19.63) (2026-12-15)
+
+
+### Features
+
+* **landing:** a submitter-supplied derive step runs before the scan and checks, and what it commits lands with the change ([#1303](https://github.com/Egoushka/chargehand/issues/1303)) ([65e1936](https://github.com/Egoushka/chargehand/commit/65e193631c80b3ae692f795fbc14c4e999c444f3))
+* **pool:** derive the subscription worker count from the forecast's headroom ([#1312](https://github.com/Egoushka/chargehand/issues/1312)) ([0f7b8c7](https://github.com/Egoushka/chargehand/commit/0f7b8c737d33173d8079e6be61ff641611e78134))
+
+## [0.19.62](https://github.com/Egoushka/chargehand/compare/v0.19.61...v0.19.62) (2026-12-15)
+
+
+### Bug Fixes
+
+* **pool:** admit starts on measured busy cores and age waiting items ([#1299](https://github.com/Egoushka/chargehand/issues/1299)) ([0f0ffe7](https://github.com/Egoushka/chargehand/commit/0f0ffe735176bd3364a3ea329fcfb351f6e82658))
+* **pool:** capacity reads real CPU use and throttles to one worker when none is live ([#1298](https://github.com/Egoushka/chargehand/issues/1298)) ([45e0c00](https://github.com/Egoushka/chargehand/commit/45e0c00411b7a79a9c8f0a7a74456225e83f8c50))
+
+## [0.19.61](https://github.com/Egoushka/chargehand/compare/v0.19.60...v0.19.61) (2026-12-15)
+
+
+### Bug Fixes
+
+* **pool:** make the decisions valve opt-in so open decisions never idle the pool ([#1295](https://github.com/Egoushka/chargehand/issues/1295)) ([9505ce2](https://github.com/Egoushka/chargehand/commit/9505ce2b77daefe963068e908640861f7aa94d0c))
+* **pool:** run one worker at a time under a window forecast, never none ([#1297](https://github.com/Egoushka/chargehand/issues/1297)) ([f4135a7](https://github.com/Egoushka/chargehand/commit/f4135a7af5f9d1c3da84486f664e5c07e1904dd6))
+
 ## [0.19.60](https://github.com/Egoushka/chargehand/compare/v0.19.59...v0.19.60) (2026-12-15)
 
 

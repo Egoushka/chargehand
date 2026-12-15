@@ -1,6 +1,6 @@
 namespace Chargehand.Tests;
 
-/// <summary>A squash merge makes the pull request title the commit on main, which release-please reads. The title check
+/// <summary>A squash merge makes the pull request title the commit on main, which `ws release` (git-cliff) reads. The title check
 /// runs on its own workflow so that editing the title re-runs it without re-running CI.</summary>
 public sealed class PrTitleWorkflowTests
 {

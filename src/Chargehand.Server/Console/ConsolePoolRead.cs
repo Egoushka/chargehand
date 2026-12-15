@@ -42,7 +42,7 @@ internal static class ConsolePoolRead
                     var scope = (item.Repository, item.Area);
                     places[scope] = place = places.GetValueOrDefault(scope) + 1;
                 }
-                (item.Status == PoolStatus.Done ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key)));
+                (item.Status is PoolStatus.Done or PoolStatus.Cancelled ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key)));
             }
             done.Reverse();
             var workers = (await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false))
@@ -120,6 +120,6 @@ internal static class ConsolePoolRead
         enqueued_at = i.EnqueuedAt,
         claimed_at = i.ClaimedAt,
         done_at = i.DoneAt,
-        finished = i.Status == PoolStatus.Done,
+        finished = i.Status is PoolStatus.Done or PoolStatus.Cancelled,
     };
 }

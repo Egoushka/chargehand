@@ -79,6 +79,16 @@ export interface OverviewPoolDone {
   done_at: string;
 }
 
+export interface OverviewPoolRetired {
+  key: string;
+  repository: string;
+  area: string;
+  title: string;
+  /** Why it left the queue unworked: the owner's words for a cancel, `issue closed`, or `built elsewhere: pull request #n closes the issue`. */
+  reason?: string | null;
+  at: string;
+}
+
 /** The task pool; lists are capped at 50, oldest first, and never carry an item's body. */
 export interface OverviewPool {
   ceiling: OverviewPoolCeiling;
@@ -86,6 +96,8 @@ export interface OverviewPool {
   workers: OverviewPoolWorker[];
   /** Items done since `?since=` (default the last 24 hours): the newest 50 in the window, listed oldest first. */
   done: OverviewPoolDone[];
+  /** Items cancelled since `?since=`, newest 50, oldest first, each with the reason it left the queue. */
+  retired?: OverviewPoolRetired[];
 }
 
 /** `overview/v1`: the console's first screen. An account's body holds its own runs, spend and inbox, and no host, runner or other account. */
