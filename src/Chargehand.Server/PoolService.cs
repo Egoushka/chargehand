@@ -48,7 +48,7 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
                         log($"pool: a wait ended; queued {continued.Key} for {continued.Repository} {continued.Area}");
                 var tick = await pool.TickAsync(ct).ConfigureAwait(false);
                 var line = tick.Worker is not null ? $"pool: started worker {tick.Worker} for {tick.Scope!.Repository} {tick.Scope.Area}"
-                    : tick.Reason is not "empty" ? $"pool: held {tick.Scope?.Repository} {tick.Scope?.Area}: {tick.Reason}" : null;
+                    : tick.Reason is not "empty" ? $"pool: held {tick.Scope?.Repository} {tick.Scope?.Area}: {tick.Reason}{(tick.Detail is { Length: > 0 } detail ? $" ({detail})" : "")}" : null;
                 // A hold repeats every tick while it lasts; it is said once.
                 if (line is not null && line != held)
                     log(line);

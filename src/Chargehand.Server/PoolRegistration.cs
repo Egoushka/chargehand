@@ -18,14 +18,18 @@ internal static class PoolRegistration
         services.AddSingleton(_ => SqlitePoolStore.Open(path));
         services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
-            sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>()));
+            sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>(), clones: settings.PoolClones));
         services.AddSingleton(sp =>
         {
             var runs = sp.GetRequiredService<RunService>();
             var dismissals = settings.InboxDismissalsPath is { } file ? new InboxDismissals(file) : null;
             var context = new ConsoleContext(settings, runs, log, driven, new SecretPresence(settings.SecretPresent), dismissals);
             var decisions = new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, pool.MaxOpenDecisions);
-            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, new PoolWindowCheck(runs.SubscriptionForecastAsync, settings.Clock ?? TimeProvider.System), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
+            var store = sp.GetRequiredService<SqlitePoolStore>();
+            var clock = settings.Clock ?? TimeProvider.System;
+            var capacity = new CapacityCheck(HostLoad.OneMinute, HostLoad.Cores(),
+                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)));
+            return new TaskPool(store, pool, [decisions, capacity, new PoolWindowCheck(runs.SubscriptionForecastAsync, clock), new IssueOpenCheck(store, new GhOpenIssues("gh", PoolService.Period, clock), clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock);
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>()));

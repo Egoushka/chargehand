@@ -5,7 +5,8 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="Worker">The started worker; null when nothing started.</param>
 /// <param name="Reason"><c>empty</c>, a check's name, or <c>starter</c>; null when a worker started.</param>
 /// <param name="Detail">The check's or the starter's text.</param>
-public sealed record PoolTick(PoolScope? Scope, string? Worker, string? Reason, string? Detail = null);
+/// <param name="Stops">The hold is one no scope escapes (a global check), so the tick tries no other scope.</param>
+public sealed record PoolTick(PoolScope? Scope, string? Worker, string? Reason, string? Detail = null, bool Stops = false);
 
 /// <summary>The items a worker receives next, or why it receives none (<c>ceiling</c>, <c>released</c>).</summary>
 public sealed record PoolNext(IReadOnlyList<PoolItem> Items, string? Reason);
@@ -48,6 +49,8 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
             if (tick.Worker is not null)
                 return tick;
             first ??= tick;
+            if (tick.Stops)
+                break;
             if (tick is not { Reason: "starter", Detail: { } detail })
                 continue;
             if (!refusedBy.TryAdd(detail, scope.Repository))
@@ -76,8 +79,11 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
             }
             if (detail is null)
                 continue;
-            await store.HoldAsync(scope, check.Name, ct).ConfigureAwait(false);
-            return new PoolTick(scope, null, check.Name, detail);
+            if (check.Global)
+                await store.HoldAllAsync(check.Name, ct).ConfigureAwait(false);
+            else
+                await store.HoldAsync(scope, check.Name, ct).ConfigureAwait(false);
+            return new PoolTick(scope, null, check.Name, detail, check.Global);
         }
         PoolTick tick;
         try
