@@ -3,7 +3,7 @@ using Chargehand.Evals;
 namespace Chargehand.Tests;
 
 /// <summary>The gate reads eval items from the repository first, so it runs where Langfuse is gone (issue #1323).</summary>
-public class LocalEvalItemsTests : IDisposable
+public sealed class LocalEvalItemsTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("evals-").FullName;
 
