@@ -461,6 +461,12 @@
               "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
               "description": "Per owner/repo: the command that verifies a branch when the request has no context.verify, as an argument vector.",
               "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+            },
+            "changed_tests": {
+              "type": "object",
+              "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+              "description": "Per owner/repo: the command that verifies only a branch's changed paths (and whatever typecheck it runs for them), as an argument vector the paths are appended to. The verifier runs it instead of verify when the branch's diff names changed paths; the full suite still runs in the pull request's CI.",
+              "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } }
             }
           }
         },
