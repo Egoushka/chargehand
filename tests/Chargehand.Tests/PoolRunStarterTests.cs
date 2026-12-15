@@ -98,7 +98,6 @@ public sealed class PoolRunStarterTests
         var watching = PoolRunStarter.FreeOnVerifyAsync(run, pool, worker, _ => { });
 
         run.Publish(RunStatus.Of("run-1", RunState.Running, RunEventKind.Plan));
-        await Task.Delay(50);
         Assert.Single(await pool.AllLiveWorkersAsync(default));
 
         run.Publish(RunStatus.Of("run-1", RunState.Running, RunEventKind.VerifyStarted));

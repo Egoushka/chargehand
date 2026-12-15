@@ -74,7 +74,7 @@ public sealed class VerifyTiming(string? path = null, Func<LoadReading>? host = 
     private static LoadReading Live()
     {
         var cores = Environment.ProcessorCount;
-        var load = new ProcLoadProbe().ReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        var load = new ProcLoadProbe().Read();
         var used = ProcCpuProbe.Shared.Read()?.Used is { } measured && load is { } l ? Math.Min(l.Used, measured) : load?.Used ?? 0;
         return new LoadReading(used, load?.Capacity ?? cores);
     }
