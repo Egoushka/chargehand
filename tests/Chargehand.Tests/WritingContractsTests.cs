@@ -23,7 +23,7 @@ public class WritingContractsTests
         var kind = PresetRoot.Load("plain-test", "").NodeKinds["worker"];
         Assert.False(kind.Writes);
         Assert.Null(kind.Verify);
-        Assert.Equal(new VerifySettings(), new VerifySettings(600, 2));
+        Assert.Equal(new VerifySettings(), new VerifySettings(null, 2));
     }
 
     [Fact]

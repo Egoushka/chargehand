@@ -46,7 +46,7 @@ public sealed record RunStatus(
 public enum RunState { Queued, Running, Lost, Completed, NeedsInput, Failed, Denied }
 
 [JsonConverter(typeof(SnakeCaseEnumConverter<RunEventKind>))]
-public enum RunEventKind { Accepted, Started, Intake, NodeStarted, NodeFinished, RunFinished, ContainerStarted, SessionProgress, VerifyFinished, Pushed, PrOpened, TaskFinished, Governor, Integrated, Question, Plan, Operator }
+public enum RunEventKind { Accepted, Started, Intake, NodeStarted, NodeFinished, RunFinished, ContainerStarted, SessionProgress, VerifyFinished, Pushed, PrOpened, TaskFinished, Governor, Integrated, Question, Plan, Operator, VerifyStarted }
 
 /// <summary>The <c>change</c> skill's step a driven session is on, by its latest tool call: research, write, test, review (the order <c>chargehand runs adherence</c> checks).</summary>
 [JsonConverter(typeof(SnakeCaseEnumConverter<SessionStage>))]

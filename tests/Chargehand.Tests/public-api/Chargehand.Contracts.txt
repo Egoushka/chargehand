@@ -509,6 +509,8 @@ Chargehand.Contracts.RunEventKind.TaskFinished
 Chargehand.Contracts.RunEventKind.TaskFinished = 11
 Chargehand.Contracts.RunEventKind.VerifyFinished
 Chargehand.Contracts.RunEventKind.VerifyFinished = 8
+Chargehand.Contracts.RunEventKind.VerifyStarted
+Chargehand.Contracts.RunEventKind.VerifyStarted = 17
 type Chargehand.Contracts.RunNames
 Chargehand.Contracts.RunNames extends System.Object
 Chargehand.Contracts.RunNames is static class

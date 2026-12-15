@@ -9,19 +9,22 @@ public sealed class ProcLoadProbe(Func<string?>? readLoadAverage = null, int? pr
 {
     public string Name => "load";
 
-    public ValueTask<LoadReading?> ReadAsync(CancellationToken ct)
+    public ValueTask<LoadReading?> ReadAsync(CancellationToken ct) => ValueTask.FromResult(Read());
+
+    /// <summary>The reading now, for a caller that cannot await (the file read is local and quick).</summary>
+    public LoadReading? Read()
     {
         try
         {
             var text = readLoadAverage is null ? SystemLoadAverage() : readLoadAverage();
             var first = text?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(part => part is not "{");
             return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var load)
-                ? ValueTask.FromResult<LoadReading?>(new LoadReading(load, processors ?? Environment.ProcessorCount, 1))
-                : ValueTask.FromResult<LoadReading?>(null);
+                ? new LoadReading(load, processors ?? Environment.ProcessorCount, 1)
+                : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            return ValueTask.FromResult<LoadReading?>(null);
+            return null;
         }
     }
 

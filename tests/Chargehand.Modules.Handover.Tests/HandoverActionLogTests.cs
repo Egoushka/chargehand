@@ -16,9 +16,10 @@ public class HandoverActionLogTests
         await new Handover(new HandoverTests.FakeVerifier(), new HandoverTests.FakePullRequests()).RunAsync(input, default);
 
         var steps = ActionLog.Replay(File.ReadLines(Path.Combine(input.OutDirectory, ActionLog.FileName))).ToList();
-        Assert.Equal(3, steps.Count);
-        Assert.Contains(" chargehand.handover.verify_finished verify_finished: tests passed", steps[0], StringComparison.Ordinal);
-        Assert.Contains(" chargehand.handover.pushed pushed: pushed chargehand/run1", steps[1], StringComparison.Ordinal);
-        Assert.Contains(" chargehand.handover.pr_opened pr_opened: draft pull request opened", steps[2], StringComparison.Ordinal);
+        Assert.Equal(4, steps.Count);
+        Assert.Contains(" chargehand.handover.verify_started verify_started:", steps[0], StringComparison.Ordinal);
+        Assert.Contains(" chargehand.handover.verify_finished verify_finished: tests passed", steps[1], StringComparison.Ordinal);
+        Assert.Contains(" chargehand.handover.pushed pushed: pushed chargehand/run1", steps[2], StringComparison.Ordinal);
+        Assert.Contains(" chargehand.handover.pr_opened pr_opened: draft pull request opened", steps[3], StringComparison.Ordinal);
     }
 }

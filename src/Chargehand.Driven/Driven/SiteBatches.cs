@@ -273,7 +273,8 @@ internal sealed class SiteBatches
             return handover;
         var container = new ContainerVerifier(site.Engine, steps is null ? site.Workspace : new JournaledVerifierWorkspace(site.Workspace, steps, _c.RunId), verifier, files: site.Engine as IOutVolumeEngine);
         return new Handover(container, _checkout.Forge ?? s.PullRequestsFor(_checkout.Push), _setup.Settings.Forge, steps, _c.RunId,
-            mutation: preset.MutationShare is null ? null : new StrykerMutationTester(container));
+            mutation: preset.MutationShare is null ? null : new StrykerMutationTester(container),
+            timing: new VerifyTiming(Path.Combine(_parts.Profile.WorkerRoot, ".driven", "verify-history")));
     }
 
     private TaskRunnerSettings SettingsOf(SiteRoute route, BatchNetworkInfo net, string siteImage)

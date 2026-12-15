@@ -76,4 +76,61 @@ public sealed class PoolRunStarterTests
         Assert.Equal(new RepositoryRef("/srv/repos/app", "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), at);
         Assert.Contains(lines, l => l.Contains("cannot be written", StringComparison.Ordinal));
     }
+
+    private sealed class AcceptingStarter : IPoolStarter
+    {
+        public Task<string?> StartAsync(PoolStartRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+    }
+
+    private static async Task<(TaskPool Pool, string Worker)> StartedAsync(string directory)
+    {
+        var pool = new TaskPool(SqlitePoolStore.Open(Path.Combine(directory, "pool.db")), new TaskPoolSettings(), [], new AcceptingStarter(), TimeProvider.System);
+        Assert.Null((await pool.EnqueueAsync(new EnqueueRequest("owner/app", "docs", "One", "body", 0, null), default)).Refusal);
+        return (pool, (await pool.TickAsync(default)).Worker!);
+    }
+
+    [Fact]
+    public async Task A_workers_slot_is_freed_when_its_run_starts_verifying_and_not_before()
+    {
+        using var dir = new TempDir();
+        var (pool, worker) = await StartedAsync(dir.Path);
+        using var run = new RunHandle("run-1", CancellationToken.None) { IsBatch = true };
+        var watching = PoolRunStarter.FreeOnVerifyAsync(run, pool, worker, _ => { });
+
+        run.Publish(RunStatus.Of("run-1", RunState.Running, RunEventKind.Plan));
+        Assert.Single(await pool.AllLiveWorkersAsync(default));
+
+        run.Publish(RunStatus.Of("run-1", RunState.Running, RunEventKind.VerifyStarted));
+        await watching.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(await pool.AllLiveWorkersAsync(default));
+        Assert.Equal(SqlitePoolStore.VerifyingReason, (await pool.WorkerAsync(worker, default))!.Reason);
+        Assert.Equal(PoolStatus.Claimed, Assert.Single(await pool.ItemsAsync(null, default)).Status);
+    }
+
+    [Fact]
+    public async Task A_run_that_ends_without_verifying_leaves_its_slot_to_the_release()
+    {
+        using var dir = new TempDir();
+        var (pool, worker) = await StartedAsync(dir.Path);
+        using var run = new RunHandle("run-2", CancellationToken.None) { IsBatch = true };
+        var watching = PoolRunStarter.FreeOnVerifyAsync(run, pool, worker, _ => { });
+
+        run.Fail(new InvalidOperationException("the run was lost"));
+        await watching.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Single(await pool.AllLiveWorkersAsync(default));
+    }
+
+    [Fact]
+    public void After_a_restart_a_worker_that_was_verifying_is_still_a_resumed_batchs_worker()
+    {
+        var scope = new PoolScope("owner/app", "docs");
+        PoolWorker Worker(string id, string reason) => new(id, scope, 0, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, reason);
+        using var resumed = new RunHandle("run-3", CancellationToken.None) { IsBatch = true, ResumedTasks = ["w-verifying", "w-done"] };
+
+        var found = PoolRunStarter.Resumed([resumed], [Worker("w-verifying", SqlitePoolStore.VerifyingReason), Worker("w-done", "done")]);
+
+        Assert.Equal("w-verifying", Assert.Single(found).Worker.Id);
+    }
 }
