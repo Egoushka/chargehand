@@ -28,8 +28,9 @@ internal static class PoolRegistration
                 ? new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, maxDecisions) : null;
             var store = sp.GetRequiredService<SqlitePoolStore>();
             var clock = settings.Clock ?? TimeProvider.System;
-            var capacity = new CapacityCheck(HostLoad.OneMinute, HostLoad.Cores(),
-                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)));
+            var capacity = new CapacityCheck(HostLoad.Busy, HostLoad.Cores(),
+                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)),
+                async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count);
             return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, new PoolWindowCheck(runs.SubscriptionForecastAsync, async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count, clock), new IssueOpenCheck(store, new GhOpenIssues("gh", PoolService.Period, clock), clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock);
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));

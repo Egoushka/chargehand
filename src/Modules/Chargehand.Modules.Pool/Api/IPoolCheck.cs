@@ -34,7 +34,7 @@ public sealed class DecisionsCheck(Func<CancellationToken, Task<int>> open, int 
 /// <param name="load">The host's one-minute load average.</param>
 /// <param name="cores">The cores the process may use.</param>
 /// <param name="recentStarts">Workers started within the last minute, whose load the average has not caught up with.</param>
-public sealed class CapacityCheck(Func<double> load, int cores, Func<CancellationToken, Task<int>> recentStarts) : IPoolCheck
+public sealed class CapacityCheck(Func<double> load, int cores, Func<CancellationToken, Task<int>> recentStarts, Func<CancellationToken, Task<int>>? liveWorkers = null) : IPoolCheck
 {
     public string Name => "capacity";
 
@@ -42,6 +42,9 @@ public sealed class CapacityCheck(Func<double> load, int cores, Func<Cancellatio
 
     public async Task<string?> HoldAsync(PoolScope scope, CancellationToken ct)
     {
+        // A host the pool's own workers do not load can never be lowered by the pool: hold then and the queue stalls for as long as other work runs. With none of its workers live it throttles to one instead.
+        if (liveWorkers is not null && await liveWorkers(ct).ConfigureAwait(false) == 0)
+            return null;
         var settling = await recentStarts(ct).ConfigureAwait(false);
         var busy = load();
         var free = cores - busy - settling;
