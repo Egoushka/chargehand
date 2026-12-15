@@ -44,15 +44,9 @@ public static class LandingWire
         w.WriteString("repo", s.Repo);
         w.WriteString("id", s.Id);
         w.WriteString("head", s.Head);
-        w.WriteStartArray("checks");
-        foreach (var c in s.Checks)
-        {
-            w.WriteStartObject();
-            w.WriteString("id", c.Id);
-            w.WriteString("command", c.Command);
-            w.WriteEndObject();
-        }
-        w.WriteEndArray();
+        Commands(w, "checks", s.Checks);
+        if (s.Derive is { Count: > 0 })
+            Commands(w, "derive", s.Derive);
         w.WriteBoolean("incident", s.Incident);
         w.WriteBoolean("revert", s.IsRevert);
         if (s.BoardItemId is not null)
@@ -65,10 +59,7 @@ public static class LandingWire
         error = "";
         string Str(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         bool Flag(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-        var checks = new List<LandingCheck>();
-        if (e.TryGetProperty("checks", out var arr) && arr.ValueKind == JsonValueKind.Array)
-            foreach (var c in arr.EnumerateArray())
-                checks.Add(new LandingCheck(Prop(c, "id"), Prop(c, "command")));
+        var checks = ReadCommands(e, "checks");
         if (Str("repo").Length == 0 || Str("id").Length == 0 || Str("head").Length == 0)
         {
             error = "submit needs repo, id and head";
@@ -80,7 +71,29 @@ public static class LandingWire
             return null;
         }
         string? boardItemId = e.TryGetProperty("board_item_id", out var boardId) && boardId.ValueKind == JsonValueKind.String ? boardId.GetString() : null;
-        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId);
+        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId, ReadCommands(e, "derive"));
+    }
+
+    private static void Commands(Utf8JsonWriter w, string name, IReadOnlyList<LandingCheck> commands)
+    {
+        w.WriteStartArray(name);
+        foreach (var c in commands)
+        {
+            w.WriteStartObject();
+            w.WriteString("id", c.Id);
+            w.WriteString("command", c.Command);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static List<LandingCheck> ReadCommands(JsonElement e, string name)
+    {
+        var list = new List<LandingCheck>();
+        if (e.TryGetProperty(name, out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var c in arr.EnumerateArray())
+                list.Add(new LandingCheck(Prop(c, "id"), Prop(c, "command")));
+        return list;
     }
 
     public static string Prop(JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";

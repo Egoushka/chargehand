@@ -288,6 +288,46 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal(LandOutcome.Landed, again.Outcome);
     }
 
+    /// <summary>Derived files are regenerated on the merged commit and land with the change; when nothing derived moved, nothing extra lands.</summary>
+    [Fact]
+    public async Task A_derive_command_that_commits_lands_its_commit_with_the_change_and_a_quiet_one_adds_nothing()
+    {
+        // Stands for `ws context land`: gen.txt mirrors a.txt, committed only when it is out of date.
+        _runner.OnDerive = dir =>
+        {
+            var want = File.ReadAllText(Path.Combine(dir, "a.txt"));
+            var gen = Path.Combine(dir, "gen.txt");
+            if (File.Exists(gen) && File.ReadAllText(gen) == want)
+                return;
+            File.WriteAllText(gen, want);
+            Git(dir, "add", "gen.txt");
+            Git(dir, "commit", "-q", "-m", "chore: regenerate gen");
+        };
+        var derive = new[] { new LandingCheck("gen", "derive --base {base}") };
+        var before = ServiceMain();
+
+        var first = await _svc.SubmitAsync(Change("d1", ("a.txt", "new source\n")) with { Derive = derive });
+        var second = await _svc.SubmitAsync(Change("d2", ("b.txt", "other\n")) with { Derive = derive });
+
+        Assert.Equal((LandOutcome.Landed, "landed"), (first.Outcome, first.Reason));
+        Assert.Equal("new source\n", Git(_svc.DirOf(Repo), "show", "refs/heads/main:gen.txt") + "\n");
+        Assert.Equal("2", Git(_svc.DirOf(Repo), "rev-list", "--count", $"{before}..{first.Commit}"));
+        Assert.Equal((LandOutcome.Landed, "landed"), (second.Outcome, second.Reason));
+        Assert.Equal("1", Git(_svc.DirOf(Repo), "rev-list", "--count", $"{first.Commit}..{second.Commit}"));
+        Assert.Contains(_runner.Runs, r => r.Env["LAND_BASE"] == before);
+    }
+
+    [Fact]
+    public async Task A_failing_derive_command_rejects_the_landing_and_main_does_not_move()
+    {
+        _runner.FailWith = ["x"];
+        _runner.OnDerive = null;
+        var before = ServiceMain();
+        var r = await _svc.SubmitAsync(Change("d3", ("a.txt", "z\n")) with { Derive = [new LandingCheck("gen", "run-gen")], Checks = [] });
+        Assert.Equal((LandOutcome.Rejected, "derive"), (r.Outcome, r.Reason));
+        Assert.Equal(before, ServiceMain());
+    }
+
     [Fact]
     public async Task The_services_required_checks_run_whatever_the_submitter_sent()
     {
@@ -582,6 +622,9 @@ public sealed class LandingServiceTests : IDisposable
 
         public List<string> Commands { get; } = [];
 
+        /// <summary>What a derive command does in the checkout (writes and commits); the runner then reports it passed.</summary>
+        public Action<string>? OnDerive { get; set; }
+
         public List<(string Dir, IReadOnlyDictionary<string, string> Env)> Runs { get; } = [];
 
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
@@ -589,6 +632,11 @@ public sealed class LandingServiceTests : IDisposable
             Calls++;
             Runs.Add((dir, env));
             Commands.Add(check.Command);
+            if (check.Command.StartsWith("derive", StringComparison.Ordinal) && OnDerive is { } derive)
+            {
+                derive(dir);
+                return Task.FromResult(new CheckRun(true, [], "ok", null, TimeSpan.Zero));
+            }
             if (ThrowOnce is { } thrown)
             {
                 ThrowOnce = null;

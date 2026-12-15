@@ -86,6 +86,25 @@ internal sealed class ServiceRepo(string dir, string branch)
         return new() { ["GIT_AUTHOR_NAME"] = f[0], ["GIT_AUTHOR_EMAIL"] = f[1], ["GIT_AUTHOR_DATE"] = f[2] };
     }
 
+    /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>): landings of one
+    /// repository are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
+    /// the second check of a repository incremental. Tracked files are reset and untracked, non-ignored files removed.</summary>
+    public async Task<string> CheckoutAsync(string root, string repoName, string commit, string label, CancellationToken ct)
+    {
+        var dir = Path.Combine(root, "work", repoName.Replace('/', '_'), label);
+        if (File.Exists(Path.Combine(dir, ".git")))
+        {
+            await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
+            await GitRunner.RunAsync(dir, ["clean", "-fdq"], ct);
+            return dir;
+        }
+        if (Directory.Exists(dir))
+            Directory.Delete(dir, recursive: true);
+        Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
+        await WorktreeAddAsync(dir, commit, ct);
+        return dir;
+    }
+
     public Task WorktreeAddAsync(string path, string commit, CancellationToken ct) => GitAsync(ct, "worktree", "add", "-q", "--detach", path, commit);
 
     public async Task WorktreeRemoveAsync(string path, CancellationToken ct)
