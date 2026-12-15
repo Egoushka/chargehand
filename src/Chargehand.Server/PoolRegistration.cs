@@ -25,7 +25,7 @@ internal static class PoolRegistration
             var dismissals = settings.InboxDismissalsPath is { } file ? new InboxDismissals(file) : null;
             var context = new ConsoleContext(settings, runs, log, driven, new SecretPresence(settings.SecretPresent), dismissals);
             var decisions = new DecisionsCheck(async ct => (await ConsoleInbox.CountsAsync(context, null, ct).ConfigureAwait(false)).Decide, pool.MaxOpenDecisions);
-            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
+            return new TaskPool(sp.GetRequiredService<SqlitePoolStore>(), pool, [decisions, new PoolWindowCheck(runs.SubscriptionForecastAsync, settings.Clock ?? TimeProvider.System), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), settings.Clock ?? TimeProvider.System);
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>()));
