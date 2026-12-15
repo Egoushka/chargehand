@@ -231,6 +231,7 @@ The profile is `profile/v1` JSON; `profiles/example.json` fills in most fields w
 | `intake_model` | unset: the runtime's default model | the model intake runs on |
 | `run_cap_usd` | 1.00 | hard cap per run in USD, divided evenly across a split's nodes |
 | `max_parallel_nodes` | 2 | worker nodes of one run that run at once (1 or 2); `serve` already runs one request at a time, so 1 means one worker process on the host |
+| `rules_file` | unset | path of a TOML file of `[[rule]]` rows (`id`, `text`, optional `scope.paths` globs; the agent-checks `rule` kind), read on every run. A worker gets the rows with no scope and those whose `scope.paths` match a path in the request's `context.paths` as instructions, and the result's `prompt_chain` lists them as `rule/<id>` ([ADR 0112](../adr/0112-rule-rows-in-the-worker-prompt-chain.md)). A file that cannot be read fails the run. <!-- cites: src/Modules/Chargehand.Modules.Research/Api/RuleSet.cs --> |
 | `run_log` | see [Run log](#run-log) | the JSONL run log's path |
 | `telemetry` | unset | `otlp_endpoint`, `public_key_secret` and `secret_key_secret` send OTLP traces to Langfuse; `usage_on_spans` (default false) puts tokens and cost on call spans for calls no gateway records |
 | `prices` | empty: cost unknown | USD per 1M tokens per `provider/model`: `input`, `output`, `cache_read`, `cache_write` (with the provider's cache-write surcharge) |

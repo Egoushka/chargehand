@@ -235,6 +235,11 @@ public sealed class Orchestrator(
                     var blocks = new List<(PromptBlock, BlockSource)> { (registry.Get($"core/{kindName}"), BlockSource.Registry), (registry.Get($"preset/{presetName}"), BlockSource.Registry) };
                     blocks.AddRange(callerBlocks.Select(b => (b, BlockSource.Caller)));
                     var instructions = new List<(string Key, string Value)> { ("chargehand-core", blocks[0].Item1.Text), ("chargehand-preset", blocks[1].Item1.Text) };
+                    // Rule rows scoped to the task's paths ride in the instructions and the chain (ADR 0112); no rules_file, no change.
+                    var rules = RuleSet.Load(profile.RulesFile).For(request.Context.Paths);
+                    if (rules.Instruction is { } rulesText)
+                        instructions.Add((RuleSelection.InstructionKey, rulesText));
+                    blocks.AddRange(rules.Blocks.Select(b => (b, BlockSource.Runtime)));
                     var chain = PromptChains.Build(blocks, new AsSent(opencodeVersion, kind.OpencodeAgent, workerModel ?? "auto", date,
                         BasePromptVariant: kind.OpencodeAgent,
                         InstructionFilesSha256: PromptChains.InstructionsSha256(instructions),
