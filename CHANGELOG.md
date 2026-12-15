@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.63](https://github.com/Egoushka/chargehand/compare/v0.19.62...v0.19.63) (2026-12-15)
+
+
+### Features
+
+* **landing:** a submitter-supplied derive step runs before the scan and checks, and what it commits lands with the change ([#1303](https://github.com/Egoushka/chargehand/issues/1303)) ([65e1936](https://github.com/Egoushka/chargehand/commit/65e193631c80b3ae692f795fbc14c4e999c444f3))
+* **pool:** derive the subscription worker count from the forecast's headroom ([#1312](https://github.com/Egoushka/chargehand/issues/1312)) ([0f7b8c7](https://github.com/Egoushka/chargehand/commit/0f7b8c737d33173d8079e6be61ff641611e78134))
+
 ## [0.19.62](https://github.com/Egoushka/chargehand/compare/v0.19.61...v0.19.62) (2026-12-15)
 
 
