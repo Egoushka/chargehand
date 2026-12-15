@@ -37,7 +37,7 @@ Option 3. A module `Chargehand.Modules.Pool` (layer 3 in `Skeleton.Layers`: on C
 - **Governor.** On each tick, the governor takes the first startable scope in order (work on open pull requests first, then priority, then oldest item) and starts one worker if every check passes, in this order: money (API-billed accounts only), subscription headroom, the box (memory, container count), and **decisions waiting on the owner ≤ 5 system-wide**. A failed check leaves the scope queued with the check's name as its reason; nothing is handled or dropped. "Slots" is not a setting: the checks are the capacity.
 - **Ceiling.** A worker that has used 150k tokens (`pool.worker_tokens`) finishes the item it is on, writes a resume card (what is done, what is left, where it stopped) and ends; the governor starts a successor for the scope, which gets the card in its request. The ceiling, not a timer, bounds a context's life.
 - **Durability.** Queue, claims and cards are rows in one SQLite file; a restart releases claims whose worker is gone and starts nothing twice.
-- **Decisions, not reviews.** The owner reviews research and specs, not code; the valve that keeps the system from outrunning him counts open items in the inbox's `decide` lane, not pull requests.
+- **Decisions, not reviews.** The owner reviews research and specs, not code; the valve that keeps the system from outrunning him counts open items in the inbox's `decide` lane, not pull requests. The valve is opt-in (`max_open_decisions`, unset by default since 2026-12-15): a held pool idled for a whole night on ten open decisions, and the owner's attention is advisory, so it warns and never stops work.
 
 ## Consequences
 

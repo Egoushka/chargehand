@@ -8,6 +8,14 @@ public sealed class PoolCapacityTests
     private static readonly CancellationToken None = CancellationToken.None;
 
     [Fact]
+    public void The_decisions_valve_is_off_unless_the_profile_sets_it()
+    {
+        Assert.Null(new TaskPoolSettings().MaxOpenDecisions);
+        Assert.Empty(new TaskPoolSettings().Problems());
+        Assert.Single(new TaskPoolSettings(MaxOpenDecisions: -1).Problems());
+    }
+
+    [Fact]
     public async Task A_long_queue_in_many_areas_starts_one_worker_per_free_core_never_all_at_once()
     {
         double load = 23.5;
