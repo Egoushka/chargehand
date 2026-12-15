@@ -19,6 +19,7 @@ internal static class PoolRegistration
         services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
             sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>(), clones: settings.PoolClones));
+        services.AddSingleton(sp => WindowCheck(log, sp.GetRequiredService<SqlitePoolStore>(), settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp =>
         {
             var runs = sp.GetRequiredService<RunService>();
@@ -31,7 +32,7 @@ internal static class PoolRegistration
             var capacity = new CapacityCheck(HostLoad.Busy, HostLoad.Cores(),
                 async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)),
                 async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count);
-            return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, WindowCheck(log, store, clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
+            return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, sp.GetRequiredService<PoolWindowCheck>(), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
                 new PoolSweep(store, new GhIssueFacts("gh", PoolService.Period, clock), clock));
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));

@@ -32,7 +32,8 @@ public sealed partial class IssueSweep(
         id ??= NewId();
         var started = clock.GetUtcNow();
         await EmitAsync(id, "chargehand.sweep.started", "started", w => w.WriteString("trigger", trigger), ct);
-        var budget = new Budget(settings.MaxSortsPerSweep);
+        var room = SweepAdmission.Room(await pool.SweepFlowAsync(ct), SweepAdmission.Interval(settings, started), started);
+        var budget = new Budget(settings.MaxSortsPerSweep, room);
         var rows = new List<SweepRepoRow>();
         var needsYou = new List<SweepNeedsYou>();
         foreach (var (repository, checkout) in repositories.OrderBy(r => r.Key, StringComparer.Ordinal))
@@ -140,10 +141,16 @@ public sealed partial class IssueSweep(
         tally.Count(repository, issue, result);
         if (result.Verdict == SweepVerdict.Epic && !issue.Body.Contains(SplitMarker, StringComparison.Ordinal))
             await splitter.SplitAsync(repository, issue, ct);
-        else if (result.Verdict == SweepVerdict.Ready && !await QueuedOrRunningAsync(context, issue.Number, ct) && await EnqueueAsync(repository, issue, result, ct))
+        else if (result.Verdict == SweepVerdict.Ready && !await QueuedOrRunningAsync(context, issue.Number, ct))
         {
-            await state.MarkQueuedAsync(key, hash);
-            tally.Enqueued++;
+            // The line is as long as the pool finishes in one interval: a Ready issue past that waits for a later sweep (its verdict is cached, so it costs no sort).
+            if (!budget.TryAdmit())
+                tally.Deferred++;
+            else if (await EnqueueAsync(repository, issue, result, ct))
+            {
+                await state.MarkQueuedAsync(key, hash);
+                tally.Enqueued++;
+            }
         }
     }
 
@@ -171,8 +178,10 @@ public sealed partial class IssueSweep(
 
     private static bool Has(IntakeIssue issue, string label) => issue.Labels.Contains(label, StringComparer.OrdinalIgnoreCase);
 
-    private sealed class Budget(int left)
+    private sealed class Budget(int left, int room)
     {
         public bool TryTake() => left > 0 && left-- > 0;
+
+        public bool TryAdmit() => room == SweepAdmission.Unlimited || (room > 0 && room-- > 0);
     }
 }

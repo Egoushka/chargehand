@@ -83,6 +83,43 @@ public class PoolReadDoorTests
     }
 
     [Fact]
+    public async Task The_triage_groups_the_queue_and_says_the_window_is_not_holding_when_no_forecast_closes()
+    {
+        await using var s = await PoolServerTests.StartWithPool();
+        using var http = s.As(TestServer.Key);
+        await Put(http, Task("same", "issue-1"));
+        await Put(http, Task("same", "issue-2"));
+        await Put(http, Task("other", "docs"));
+
+        var triage = await Get(http, "/v1/pool/triage");
+
+        Assert.Equal(3, triage.GetProperty("queued").GetInt32());
+        var groups = triage.GetProperty("groups").EnumerateArray().ToList();
+        Assert.Equal(["issue", "docs"], groups.Select(g => g.GetProperty("area").GetString()));
+        Assert.Equal(2, groups[0].GetProperty("count").GetInt32());
+        Assert.Equal("same", groups[0].GetProperty("duplicate_titles")[0].GetProperty("title").GetString());
+        Assert.True(groups[0].GetProperty("oldest_age_seconds").GetInt64() >= 0);
+        Assert.False(triage.GetProperty("window").GetProperty("holding").GetBoolean());
+        var idle = triage.GetProperty("idle");
+        Assert.Equal(0, idle.GetProperty("running").GetArrayLength());
+        Assert.Equal("owner/repo/issue-1", idle.GetProperty("next").GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task The_triage_is_for_the_owner_only_and_needs_the_pool()
+    {
+        await using var s = await PoolServerTests.StartWithPool(accounts: [new("bare")]);
+        using var owner = s.As(TestServer.Key);
+        using var account = s.As(s.Keys.Create("bare", null).Key);
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/v1/pool/triage")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await account.GetAsync("/v1/pool/triage")).StatusCode);
+        await using var off = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply));
+        using var http = off.As(TestServer.Key);
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/v1/pool/triage")).StatusCode);
+    }
+
+    [Fact]
     public async Task With_the_pool_off_there_is_no_read()
     {
         await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply));

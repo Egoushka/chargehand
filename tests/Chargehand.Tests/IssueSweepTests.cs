@@ -70,6 +70,56 @@ public sealed class IssueSweepTests : IDisposable
         Assert.Equal(1, _events.Count("chargehand.sweep.finished"));
     }
 
+    private async Task QueueSweepItemsAsync(int from, int count)
+    {
+        for (var n = from; n < from + count; n++)
+            await _pool.EnqueueAsync(new EnqueueRequest(App, $"issue-{n}", $"Queued {n}", "body", Source: "sweep", Issue: n), CancellationToken.None);
+    }
+
+    private async Task FinishTwoInTheLastIntervalAsync()
+    {
+        await QueueSweepItemsAsync(900, 2);
+        _time.Advance(TimeSpan.FromHours(8));
+        var keys = (await _pool.ItemsAsync(null, CancellationToken.None)).Select(i => i.Key).ToList();
+        await _pool.DoneAsync(keys, "merged", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_pool_that_finishes_two_per_interval_with_ten_queued_gets_no_new_items()
+    {
+        await FinishTwoInTheLastIntervalAsync();
+        await QueueSweepItemsAsync(100, 10);
+        _github.OpenIssuesByRepo[App] = [.. Enumerable.Range(100, 10).Select(n => Issue(n)), Issue(1), Issue(2), Issue(3)];
+
+        var report = await Sweep(200, App).RunAsync("schedule", CancellationToken.None);
+
+        Assert.Equal(0, report.Repositories.Sum(r => r.Enqueued));
+        Assert.Equal(10, (await _pool.ItemsAsync(null, CancellationToken.None)).Count(i => i.Status == PoolStatus.Queued));
+    }
+
+    [Fact]
+    public async Task A_pool_that_finishes_two_per_interval_admits_only_what_fits_beside_what_is_queued()
+    {
+        await FinishTwoInTheLastIntervalAsync();
+        await QueueSweepItemsAsync(100, 1);
+        _github.OpenIssuesByRepo[App] = [Issue(100), Issue(1), Issue(2), Issue(3)];
+
+        var report = await Sweep(200, App).RunAsync("schedule", CancellationToken.None);
+
+        Assert.Equal(1, report.Repositories.Sum(r => r.Enqueued));
+    }
+
+    [Fact]
+    public async Task With_no_history_every_open_ready_issue_is_admitted()
+    {
+        await QueueSweepItemsAsync(100, 10);
+        _github.OpenIssuesByRepo[App] = [.. Enumerable.Range(100, 10).Select(n => Issue(n)), Issue(1), Issue(2), Issue(3)];
+
+        var report = await Sweep(200, App).RunAsync("schedule", CancellationToken.None);
+
+        Assert.Equal(3, report.Repositories.Sum(r => r.Enqueued));
+    }
+
     [Fact]
     public async Task Second_sweep_unchanged_makes_no_calls()
     {
