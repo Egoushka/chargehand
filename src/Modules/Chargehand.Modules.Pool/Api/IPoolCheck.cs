@@ -29,9 +29,9 @@ public sealed class DecisionsCheck(Func<CancellationToken, Task<int>> open, int 
     }
 }
 
-/// <summary>The host's room, read live: a worker starts only while the cores not yet busy, less the workers started within the load average's own window (their load has not
+/// <summary>The host's room, read live: a worker starts only while the cores not busy, less the workers started within the load average's own window (their load has not
 /// shown yet), leave a whole core free. No configured number: the machine and what already runs decide, and a long queue is started one worker at a time as room appears.</summary>
-/// <param name="load">The host's one-minute load average.</param>
+/// <param name="load">The host's busy cores: measured CPU time where the host gives it, the one-minute load average otherwise.</param>
 /// <param name="cores">The cores the process may use.</param>
 /// <param name="recentStarts">Workers started within the last minute, whose load the average has not caught up with.</param>
 public sealed class CapacityCheck(Func<double> load, int cores, Func<CancellationToken, Task<int>> recentStarts, Func<CancellationToken, Task<int>>? liveWorkers = null) : IPoolCheck
@@ -49,7 +49,7 @@ public sealed class CapacityCheck(Func<double> load, int cores, Func<Cancellatio
         var busy = load();
         var free = cores - busy - settling;
         return free < 1
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the host has {free:0.#} of {cores} cores free (load {busy:0.#}, {settling} worker(s) just started); the pool starts the next when one is free")
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the host has {free:0.#} of {cores} cores free ({busy:0.#} busy, {settling} worker(s) just started); the pool starts the next when one is free")
             : null;
     }
 }

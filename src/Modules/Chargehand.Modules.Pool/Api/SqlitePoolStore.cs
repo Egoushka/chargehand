@@ -88,7 +88,9 @@ public sealed partial class SqlitePoolStore : IDisposable
         SqliteConnection.ClearPool(pooled);
     }
 
-    /// <summary>Scopes with queued items and no live worker: pull requests first, then priority, then the oldest item.</summary>
+    /// <summary>Scopes with queued items and no live worker: pull requests first, then priority raised by age, then the oldest item. An item's age is the number of items the pool
+    /// finished after it was queued, so it rises at the pool's own pace and no rate is configured: an item queued behind higher priorities overtakes them once that many have finished
+    /// ahead of it, instead of waiting for good (items queued on 2026-12-06 were still waiting on 2026-12-15 while newer ones ran).</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
     {
         using var db = Connect(connection);
@@ -97,7 +99,8 @@ public sealed partial class SqlitePoolStore : IDisposable
             WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (
                 SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.area = i.area AND w.released_at IS NULL)
             GROUP BY i.repository, i.area
-            ORDER BY MAX(i.pull_request IS NOT NULL) DESC, MAX(i.priority) DESC, MIN(i.enqueued_at), MIN(i.rowid);
+            ORDER BY MAX(i.pull_request IS NOT NULL) DESC,
+                MAX(i.priority + (SELECT COUNT(*) FROM items d WHERE d.status = 'done' AND d.done_at > i.enqueued_at)) DESC, MIN(i.enqueued_at), MIN(i.rowid);
             """);
         using var reader = cmd.ExecuteReader();
         var scopes = new List<PoolScope>();
