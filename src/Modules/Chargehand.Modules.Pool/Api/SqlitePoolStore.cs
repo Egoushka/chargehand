@@ -106,6 +106,14 @@ public sealed partial class SqlitePoolStore : IDisposable
         return Task.FromResult<IReadOnlyList<PoolScope>>(scopes);
     }
 
+    /// <summary>Records one reason on every queued item at once, touching only the rows that carry another, so a hold that stands writes nothing on the next tick.</summary>
+    public Task HoldAllAsync(string reason, CancellationToken ct) =>
+        WriteAsync((db, tx) =>
+        {
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE status = 'queued' AND kind IS NULL AND reason IS NOT $reason;", ("$reason", reason));
+            return cmd.ExecuteNonQuery();
+        }, ct);
+
     /// <summary>Records why the scope did not start on every one of its queued items.</summary>
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
