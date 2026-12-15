@@ -67,13 +67,24 @@ internal static class ConsoleAdmit
             return Refuse("cpu", "no host reading: one lease at a time");
         if (room < wantCores)
             return Refuse("cpu", measure.Detail(snapshot?.Cpus, leasedCores, running));
+        // The measured room sees only CPU already burning: a lease whose processes have not started work shows as idle once the window has passed it, so a queue of heavy asks would each be told the whole box.
+        // Heavy leases are therefore also bounded by the grants themselves: the host's cores less the cores granted to the heavy leases still live.
+        var heavyRoom = HeavyRoom(kind, ask, snapshot?.Cpus, leases);
+        if (heavyRoom < wantCores)
+            return Refuse("cpu", $"{leases.Where(l => l.Class == HeavyClass).Sum(l => l.Cores)} of {snapshot?.Cpus} cores are granted to heavy leases, {wantCores} asked at least");
         if (host?.FreeAfterReserveMb is { } free && free - leasedMb < requestMb)
             return Refuse("memory", $"{free - leasedMb} MiB free after the reserve and {leasedMb} MiB leased, {requestMb} MiB asked", "host");
         if (cgroupRoom is { } left && left < requestMb)
             return Refuse("memory", $"the caller's cgroup has {left} MiB left of its maximum after the {settings.ReserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", "cgroup");
-        var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Max(ask.Cores, wantCores), room.Value);
+        var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Min(Math.Max(ask.Cores, wantCores), room.Value), heavyRoom ?? int.MaxValue);
         return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted, CgroupRoomMb: cgroupRoom), measure);
     }
+
+    private const string HeavyClass = "heavy";
+
+    /// <summary>Cores a heavy lease may still be granted: the host's cores less those granted to the live heavy leases (leases inside another are part of it). Null when the ask is not a heavy lease or the host does not say its cores.</summary>
+    private static int? HeavyRoom(string? kind, LeaseAsk? ask, int? cpus, IReadOnlyList<AdmitLease> leases) =>
+        ask is null || kind != HeavyClass || cpus is not { } cores ? null : Math.Max(0, cores - leases.Where(l => l.Class == HeavyClass).Sum(l => l.Cores));
 
     internal static AdmitBody Shown(AdmitBody body, RoomReading measure) =>
         body with { RoomFrom = measure.From, FreeCores = measure.Free is { } f ? Math.Round(f, 2) : null, UnseenCores = measure.Unseen is { } u ? Math.Round(u, 2) : null, WindowSeconds = measure.Window is { } w ? Math.Round(w, 1) : null };
