@@ -29,10 +29,10 @@ public sealed class BoardIntake(AutomationBoard settings, IBoardHost host, IRunL
 
     private static void Warned(string message) => Console.Error.WriteLine($"chargehand: {message}");
 
-    /// <summary>The 1-minute load average over the CPU count, from the one reader every load gate uses (<see cref="ProcLoadProbe"/>); null where the host
+    /// <summary>The busy share of the CPU, from the one reader every load gate uses (<see cref="ProcCpuProbe"/>: measured busy cores, the load average until a window exists); null where the host
     /// does not say. Unknown is not idle: it used to read as 0, so a host with no <c>/proc/loadavg</c> admitted every item whatever its load.</summary>
     public static double? LoadPerCpu() =>
-        new ProcLoadProbe().ReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult() is { Capacity: > 0 } reading ? reading.Used / reading.Capacity : null;
+        ProcCpuProbe.Shared.ReadAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult() is { Capacity: > 0 } reading ? reading.Used / reading.Capacity : null;
 
     /// <summary>Polls until <paramref name="ct"/> ends. A failed poll is reported and tried again at the next one.</summary>
     public async Task RunAsync(IBatchStarter starter, CancellationToken ct)

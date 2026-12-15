@@ -81,6 +81,42 @@ public sealed class PoolTests
     }
 
     [Fact]
+    public async Task An_old_item_overtakes_a_newer_higher_priority_once_more_items_finished_ahead_of_it_than_the_gap()
+    {
+        using var kit = new PoolKit();
+        await kit.AddAsync("old", "old");
+        var finished = new List<string>();
+        for (var i = 0; i < 3; i++)
+            finished.Add((await kit.AddAsync("done", $"done {i}")).Key);
+        await kit.Pool.DoneAsync(finished, "finished", None);
+        kit.Time.Advance(TimeSpan.FromSeconds(1));
+        await kit.AddAsync("new", "new", priority: 2);
+
+        for (var i = 0; i < 2; i++)
+            await kit.Pool.TickAsync(None);
+
+        // old: priority 0 + 3 finished after it = 3; new: priority 2 + 0 = 2.
+        Assert.Equal(["old", "new"], kit.Starter.Requests.Select(r => r.Scope.Area));
+    }
+
+    [Fact]
+    public async Task An_old_item_stays_behind_a_higher_priority_while_fewer_finished_ahead_of_it_than_the_gap()
+    {
+        using var kit = new PoolKit();
+        await kit.AddAsync("old", "old");
+        var finished = (await kit.AddAsync("done", "done")).Key;
+        await kit.Pool.DoneAsync([finished], "finished", None);
+        kit.Time.Advance(TimeSpan.FromSeconds(1));
+        await kit.AddAsync("new", "new", priority: 2);
+
+        for (var i = 0; i < 2; i++)
+            await kit.Pool.TickAsync(None);
+
+        // old: 0 + 1 = 1 < new: 2.
+        Assert.Equal(["new", "old"], kit.Starter.Requests.Select(r => r.Scope.Area));
+    }
+
+    [Fact]
     public async Task Failed_check_leaves_the_scope_queued_with_its_name()
     {
         var box = new FakeCheck("box") { Detail = "memory is short" };

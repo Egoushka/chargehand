@@ -94,7 +94,7 @@ public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootD
     private readonly GatewayGate _gate = new(profile.Driven?.MaxParallelTotal is { } cap ? Math.Max(1, cap) : null, log: message => Console.Error.WriteLine($"chargehand: {message}"));
 
     /// <summary>Admits a task from the live load (the processors against the load average), with <c>driven.max_parallel_total</c> as the operator's ceiling when set; shared by every batch.</summary>
-    private readonly ILoadGovernor _tasks = tasks ?? new LoadGovernor([new ProcLoadProbe()], profile.Driven?.MaxParallelTotal);
+    private readonly ILoadGovernor _tasks = tasks ?? new LoadGovernor([ProcCpuProbe.Shared], profile.Driven?.MaxParallelTotal);
 
     /// <summary>What an operator can do to a batch this process is running now (CHARGEHAND-214); null for any other.</summary>
     public BatchControl? ControlOf(string batchRunId) => _lifecycle.ControlOf(batchRunId);
