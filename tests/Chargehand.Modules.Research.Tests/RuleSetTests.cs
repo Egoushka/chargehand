@@ -83,11 +83,9 @@ public class RuleSetTests
     [InlineData("scope = { paths = [\"src/**\" ")]
     public async Task A_row_with_a_bracket_that_never_closes_ends_in_an_error_not_a_loop(string scope)
     {
-        var parsing = Task.Run(() => Record.Exception(() => RuleSet.Parse(Row("r", scope))));
+        var parsing = Task.Run(() => RuleSet.Parse(Row("r", scope)));
 
-        var first = await Task.WhenAny(parsing, Task.Delay(TimeSpan.FromSeconds(10)));
-
-        Assert.Same(parsing, first);
-        Assert.IsType<FormatException>(await parsing);
+        // A parse that loops ends the wait with a TimeoutException instead of the FormatException.
+        await Assert.ThrowsAsync<FormatException>(() => parsing.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 }
