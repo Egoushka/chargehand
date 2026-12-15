@@ -1072,7 +1072,7 @@
             "max_open_decisions": {
               "type": "integer",
               "minimum": 0,
-              "description": "Open decisions waiting on the owner at or below which the governor may start a worker. Default: 5."
+              "description": "Opt-in valve: no worker starts while more decisions than this wait on the owner. Default: unset, the owner's attention never stops work."
             },
             "database": {
               "type": "string",

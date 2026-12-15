@@ -31,7 +31,7 @@ ceiling, then writes a resume card for its successor.
    (`starter`). A held scope does not stall the ones behind it: the tick moves to the next scope and ends at the first
    start, or, when none starts, reports the first scope's hold. One start per tick is the start-rate breaker. "Slots" is not a setting: the checks are the capacity.
 5. **Checks** are `IPoolCheck { Name; HoldAsync(scope) → detail or null }`. The module defines the shape and one check,
-   `decisions`: open decisions waiting on the owner must be ≤ `pool.max_open_decisions` (default 5, system-wide), counted
+   `decisions`: when `pool.max_open_decisions` is set (opt-in; unset by default since 2026-12-15, because a held pool idled all night on ten open decisions), open decisions waiting on the owner must be ≤ it (system-wide), counted
    by a function the host supplies (the console inbox's `decide` lane). Money, subscription headroom and the box arrive
    through the starter in this cut: the server's starter admits the run the way intake's does (ADR 0076, 0083, 0092) and
    its refusal text is the detail. Owner's rule: the valve counts decisions, not pull requests; he reviews specs and

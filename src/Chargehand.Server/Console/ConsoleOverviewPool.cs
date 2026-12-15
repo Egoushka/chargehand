@@ -4,7 +4,7 @@ using Chargehand.Modules.Pool.Api;
 
 namespace Chargehand.Server;
 
-public sealed record OverviewPoolCeiling(long WorkerTokens, int MaxOpenDecisions);
+public sealed record OverviewPoolCeiling(long WorkerTokens, int? MaxOpenDecisions);
 
 /// <param name="Reason">The check (or <c>starter</c>, <c>lost</c>, <c>ceiling</c>) that last held or released the item; its detail text is not stored.</param>
 public sealed record OverviewPoolQueued(string Key, string Repository, string Area, string Title, int Priority, int? PullRequest, DateTimeOffset EnqueuedAt, string? Reason);
