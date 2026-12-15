@@ -105,10 +105,11 @@ public sealed partial class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void A_release_published_by_release_please_starts_it_and_the_owner_approves_only_on_request()
+    public void A_version_tag_push_starts_it_and_the_owner_approves_only_on_request()
     {
-        Assert.Contains("  release:", Lines.TakeWhile(l => l != "jobs:"));      // on: release (types: [published]), not a tag push
-        Assert.DoesNotContain(Lines, l => l.Contains("tags: ['v*']", StringComparison.Ordinal));
+        var on = Lines.TakeWhile(l => l != "jobs:").ToArray();
+        Assert.Contains("    tags: ['v*']", on);      // a tag pushed by `ws release --tag`, not a published GitHub Release
+        Assert.DoesNotContain("  release:", on);
         var gate = string.Join('\n', Job("gate"));
         Assert.Contains("*,needs-approval,*) environment=release ;;", gate);
         Assert.Contains("*) environment=release-auto ;;", gate);
@@ -116,7 +117,18 @@ public sealed partial class ReleaseWorkflowTests
         var release = Job("release");
         Assert.Contains("    needs: gate", release);
         Assert.Contains("    environment: ${{ needs.gate.outputs.environment }}", release);
-        Assert.DoesNotContain(release, l => l.Contains("gh release create", StringComparison.Ordinal));      // release-please made the release
+        Assert.DoesNotContain(release, l => l.Contains("gh release create", StringComparison.Ordinal));      // the github-release job makes the release
+    }
+
+    [Fact]
+    public void The_github_release_of_the_tag_is_made_after_the_release_job_from_the_changelog_section()
+    {
+        var job = Job("github-release");
+
+        Assert.Contains("    needs: release", job);
+        Assert.Contains("      contents: write", job);
+        Assert.Contains(job, l => l.Contains("scripts/release-notes.sh", StringComparison.Ordinal));
+        Assert.Contains(job, l => l.Contains("gh release create \"$GITHUB_REF_NAME\" --verify-tag", StringComparison.Ordinal));
     }
 
     [Fact]
