@@ -1,6 +1,6 @@
 name: release
 
-# A GitHub Release vX.Y.Z, created by release-please when its pull request merges (release-please.yml), publishes the
+# A version tag vX.Y.Z (a signed tag pushed by `ws release chargehand --tag vX.Y.Z` after the release pull request merged; docs/RELEASING.md) publishes the
 # release (ADR 0024, decision D8): the server image ghcr.io/<owner>/chargehand:<Version>, the session image of driven sessions
 # ghcr.io/<owner>/chargehand-session:<Version> (ADR 0039) with its JDK variant ghcr.io/<owner>/chargehand-session-jdk:<Version> (ADR 0048) and the mise base image ghcr.io/<owner>/chargehand-session-mise:<Version> (ADR 0078), all for linux/amd64 and linux/arm64 (ADR 0058:
 # the release job pushes amd64, the session-arm64 job builds arm64 on an arm64 runner and turns each tag into an index of the two), and on nuget.org the dnx tool Chargehand (ADR 0027) and
@@ -9,8 +9,8 @@ name: release
 # When NUGET_USER is set, the mcp-registry job then lists the version in the MCP Registry (ADR 0027). The hosted Renovate app
 # opens the homelab-gitops pin pull request within minutes of the image push; nothing here asks it to.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 
 # One release can start two runs (a tag push arrived twice for v0.3.0 and v0.4.1): the later cancels the earlier one waiting at the environment gate.
 concurrency:
@@ -313,3 +313,27 @@ jobs:
             sleep 30
           done
           exit 1
+
+  # The GitHub Release of the tag, with the CHANGELOG.md section as its notes. A tag push creates none of its own, so this
+  # job makes it, after the release job (and its approval) succeeded. A re-run
+  # leaves an existing release as it is.
+  github-release:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME already has a GitHub Release"
+            exit 0
+          fi
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

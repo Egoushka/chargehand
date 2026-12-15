@@ -58,7 +58,7 @@ Option 3.
 
 - Owner pull requests (same repository, human author) run no `ci.yml` job. Their gate is the `fast-tier` commit status that
   `ws ship` posts after the local fast tier (`scripts/check.sh`, lefthook hooks: secret scan, Conventional Commits) passes.
-  Fork and bot pull requests (Dependabot, release-please) still run every job, and `ci-gate` posts `fast-tier` for the
+  Fork and bot pull requests (Dependabot) still run every job, and `ci-gate` posts `fast-tier` for the
   same-repository bot ones. The full suite runs once, on push to main. Dependency review no longer runs on owner pull
   requests (no local equivalent); it still runs on Dependabot and fork pull requests.
 - Required status checks: `ci-gate` + `prompt-ci` become `fast-tier` + `prompt-ci`. `prompt-ci` still posts its own status.
