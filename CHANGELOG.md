@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.64](https://github.com/Egoushka/chargehand/compare/v0.19.63...v0.19.64) (2026-12-15)
+
+
+### Features
+
+* **pool:** cancel a queued item and sweep stale ones ([#1315](https://github.com/Egoushka/chargehand/issues/1315)) ([9461e48](https://github.com/Egoushka/chargehand/commit/9461e48b92c0c6633e19ebce9066c834288605f0))
+
 ## [0.19.63](https://github.com/Egoushka/chargehand/compare/v0.19.62...v0.19.63) (2026-12-15)
 
 
