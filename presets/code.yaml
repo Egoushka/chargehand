@@ -10,7 +10,7 @@ node_kinds:
     model: provider/worker-model
     opencode_agent: build
     writes: true
-    verify: { timeout_seconds: 600, max_fix_rounds: 2 }
+    verify: { max_fix_rounds: 2 }
     permissions:
       - { action: "*", resource: "*", effect: allow }
       # A writer edits the working tree, never git's own files, secrets, or the workflows that run in CI.

@@ -16,7 +16,7 @@ public sealed partial class Handover
         var files = MutatedFiles(run.Changed);
         if (files.Count == 0)
             return null;
-        var report = await mutation.MutateAsync(new MutationRun(input.RunId, run.Bundle, input.Branch, input.BaseCommit, files, input.VerifyTimeout ?? TimeSpan.FromMinutes(30)), ct);
+        var report = await mutation.MutateAsync(new MutationRun(input.RunId, run.Bundle, input.Branch, input.BaseCommit, files, input.VerifyTimeout ?? _timing.For(input.RemoteUrl) * files.Count), ct);
         run.Mutation = new MutationOutcome(report.Ran, report.Score, share, report.Ran ? null : report.Detail);
         if (MutationVerdict(report, share) is not { } reason)
             return null;

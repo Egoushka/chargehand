@@ -318,6 +318,7 @@
 .ch-log[data-kind="governor"]{--k:var(--warn-text)}
 .ch-log[data-kind="question"],.ch-log[data-kind="integrated"]{--k:var(--accent-text)}
 .ch-log[data-kind="pushed"],.ch-log[data-kind="pr_opened"],.ch-log[data-kind="task_finished"]{--k:var(--ok-text)}
+.ch-log[data-kind="verify_started"]{--k:var(--text)}
 .ch-log[data-kind="verify_finished"]{--k:var(--text)}
 .ch-log[data-tone="danger"]{background:var(--danger-subtle);--k:var(--danger-text)}
 .ch-log[data-tone="warn"]{background:var(--warn-subtle)}

@@ -458,6 +458,7 @@ export const EVENT_GROUPS: ReadonlyArray<{
     kinds: [
       'session_progress',
       'container_started',
+      'verify_started',
       'verify_finished',
       'plan',
       'started',

@@ -525,7 +525,7 @@ public sealed class Orchestrator(
                     verifyPlan = VerifyCommand.Resolve(request.Context.Verify, tree.Directory);
                     if (verifyPlan is null)
                         return null;
-                    lastCheck = await verifier!.RunAsync(verifyPlan, tree.Directory, TimeSpan.FromSeconds(verify.TimeoutSeconds), token);
+                    lastCheck = await verifier!.RunAsync(verifyPlan, tree.Directory, verify.TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : new Chargehand.Kernel.VerifyTiming().For(repository), token);
                     attempts++;
                     return lastCheck.Passed ? null : ChangeRun.Feedback(lastCheck, attempts, verifier.Network);
                 },

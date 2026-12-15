@@ -299,16 +299,15 @@ public class HandoverTests
         List<HandoverEvent> seen = [];
         var outcome = await new Handover(new FakeVerifier(), new FakePullRequests()).RunAsync(f.Input(with: i => i with { Report = seen.Add }), default);
         Assert.Equal(HandoverStatus.Pushed, outcome.Status);
-        Assert.Equal([RunEventKind.VerifyFinished, RunEventKind.Pushed, RunEventKind.PrOpened], seen.Select(e => e.Kind));
-        Assert.Contains("passed", seen[0].Detail);
-        Assert.Equal("https://example.test/o/r/pull/9", seen[2].PrUrl);
+        Assert.Equal([RunEventKind.VerifyStarted, RunEventKind.VerifyFinished, RunEventKind.Pushed, RunEventKind.PrOpened], seen.Select(e => e.Kind));
+        Assert.Contains("passed", seen[1].Detail);
+        Assert.Equal("https://example.test/o/r/pull/9", seen[3].PrUrl);
 
         using var red = new Fixture();
         seen.Clear();
         await new Handover(new FakeVerifier(exit: 1), new FakePullRequests()).RunAsync(red.Input(with: i => i with { Report = seen.Add }), default);
-        var only = Assert.Single(seen);
-        Assert.Equal(RunEventKind.VerifyFinished, only.Kind);
-        Assert.Contains("failed", only.Detail);
+        Assert.Equal([RunEventKind.VerifyStarted, RunEventKind.VerifyFinished], seen.Select(e => e.Kind));
+        Assert.Contains("failed", seen[1].Detail);
     }
 
     [Fact]

@@ -21,7 +21,7 @@ namespace Chargehand.Modules.Handover.Api;
 /// <param name="AllowCiChanges">Push a branch that changes CI configuration; off by default.</param>
 /// <param name="AllowNoTests">Push a branch of a repository with no test command; off by default.</param>
 /// <param name="AllowLocalRemote">Accept a <c>file://</c> remote (tests); a real deployment pushes to https or ssh only.</param>
-/// <param name="Report">Told each step as it ends: <c>verify_finished</c>, <c>pushed</c>, <c>pr_opened</c>.</param>
+/// <param name="Report">Told each step as it starts or ends: <c>verify_started</c>, <c>verify_finished</c>, <c>pushed</c>, <c>pr_opened</c>.</param>
 /// <param name="Partial">The session did not finish (ADR 0044): the tests are run and recorded, but a failing run, a timeout or a repository with no test command does not stop the push. A secret in the diff, a CI change and every other check still do.</param>
 /// <param name="PolicyNote">What the pull request body says chargehand does next (ADR 0046), for a repository that opted in to integration; null: the draft is not merged and chargehand will not merge it.</param>
 /// <param name="UpdateReused">The title and body replace those of a pull request the host already had for the branch (a task continued on it), as a finished task's replace the <c>[partial]</c> ones. Off, a reused pull request is left as it is.</param>
@@ -87,8 +87,9 @@ public sealed record ChangeSummary(IReadOnlyList<FileChange> Files, string? Diff
 /// for the branch).</summary>
 /// <param name="pause">Waits between push attempts (<see cref="PushPauses"/>); tests pass one that does not.</param>
 public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pullRequests, DrivenForge? forge = null, DrivenJournal? steps = null, string? batchId = null,
-    Func<TimeSpan, CancellationToken, Task>? pause = null, IMutationTester? mutation = null) : IBranchHandover
+    Func<TimeSpan, CancellationToken, Task>? pause = null, IMutationTester? mutation = null, VerifyTiming? timing = null) : IBranchHandover
 {
+    private readonly VerifyTiming _timing = timing ?? new VerifyTiming();
     private readonly Func<TimeSpan, CancellationToken, Task> _pause = pause ?? ((by, ct) => Task.Delay(by, ct));
 
     private const int MaxDiffBytes = 8 * 1024 * 1024;
@@ -228,7 +229,9 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
         VerificationRecord verification;
         try
         {
-            verification = await VerifyAsync(new BranchVerification(input.RunId, run.Bundle, input.Branch, plan.Argv, input.VerifyTimeout ?? TimeSpan.FromMinutes(10), input.BlindBundles), plan.Source, run.Secrets, ct);
+            // From here the work needs no model: the pool frees the worker's slot on this event.
+            Report(input, new HandoverEvent(RunEventKind.VerifyStarted, "chargehand's own tests started"));
+            verification = await VerifyAsync(new BranchVerification(input.RunId, run.Bundle, input.Branch, plan.Argv, input.VerifyTimeout ?? _timing.For(input.RemoteUrl), input.BlindBundles), plan.Source, run.Secrets, ct);
         }
         catch (Exception e) when (input.Partial && e is not OperationCanceledException)
         {
@@ -238,6 +241,8 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
         if (input.BlindSkipped is { } skipped && verification.BlindTests is null)
             verification = verification with { BlindTests = new BlindTestResult(0, 0, [], []) { Skipped = skipped } };
         run.Verification = verification;
+        if (verification.ExitCode == 0 && !verification.TimedOut && verification.Duration > TimeSpan.Zero)
+            _timing.Record(input.RemoteUrl, verification.Duration);
         Report(input, new HandoverEvent(RunEventKind.VerifyFinished, VerifyDetail(verification)));
         if ((verification.ExitCode != 0 || verification.TimedOut) && !input.Partial)
             return run.Refuse(verification.TimedOut ? "the tests timed out in chargehand's own verification" : $"the tests failed in chargehand's own verification (exit {verification.ExitCode})", ErrorCode.VerificationFailed,
