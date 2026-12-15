@@ -189,6 +189,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     public Task<int> RetireClosedSweepItemsAsync(string repository, IReadOnlySet<int> open, CancellationToken ct) =>
         store.CloseStaleSweepItemsAsync(repository, open, time.GetUtcNow(), ct);
 
+    /// <summary>The queued sweep items and the sweep items finished so far; see <see cref="SweepFlow"/>.</summary>
+    public Task<SweepFlow> SweepFlowAsync(CancellationToken ct) => store.SweepFlowAsync(ct);
+
     /// <summary>Whether a queued or claimed item already works on the issue.</summary>
     public Task<bool> HasOpenItemAsync(string repository, int issue, CancellationToken ct) => store.HasOpenItemAsync(repository, issue, ct);
 
