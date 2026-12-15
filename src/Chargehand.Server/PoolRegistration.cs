@@ -29,7 +29,7 @@ internal static class PoolRegistration
             var clock = settings.Clock ?? TimeProvider.System;
             var capacity = new CapacityCheck(HostLoad.OneMinute, HostLoad.Cores(),
                 async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)));
-            return new TaskPool(store, pool, [decisions, capacity, new IssueOpenCheck(store, new GhOpenIssues("gh", PoolService.Period, clock), clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock);
+            return new TaskPool(store, pool, [decisions, capacity, new PoolWindowCheck(runs.SubscriptionForecastAsync, clock), new IssueOpenCheck(store, new GhOpenIssues("gh", PoolService.Period, clock), clock), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock);
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>()));
