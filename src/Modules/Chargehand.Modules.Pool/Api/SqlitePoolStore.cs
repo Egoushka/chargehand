@@ -221,7 +221,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task<int> ReleaseLostAsync(IReadOnlySet<string> live, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            var lost = ReadWorkers(db, tx, "WHERE released_at IS NULL").Where(w => !live.Contains(w.Id)).ToList();
+            var lost = ReadWorkers(db, tx, OpenOrVerifying).Where(w => !live.Contains(w.Id)).ToList();
             foreach (var w in lost)
                 Release(db, tx, w.Id, null, "lost", now);
             return lost.Count;
@@ -256,11 +256,12 @@ public sealed partial class SqlitePoolStore : IDisposable
     private static bool Release(SqliteConnection db, SqliteTransaction tx, string worker, ResumeCard? card, string reason, DateTimeOffset now)
     {
         var found = ReadWorkers(db, tx, "WHERE id = $id", ("$id", worker));
-        if (found.Count == 0 || found[0].ReleasedAt is not null)
+        if (found.Count == 0 || (found[0].ReleasedAt is not null && found[0].Reason != VerifyingReason))
             return false;
         var scope = found[0].Scope;
         var at = Stamp(now);
-        using (var end = Command(db, tx, "UPDATE workers SET released_at = $at, reason = $reason WHERE id = $id;",
+        // A worker whose slot was freed for its verification keeps the time it was freed; only its reason changes.
+        using (var end = Command(db, tx, "UPDATE workers SET released_at = COALESCE(released_at, $at), reason = $reason WHERE id = $id;",
             ("$at", at), ("$reason", reason), ("$id", worker)))
             end.ExecuteNonQuery();
         using (var requeue = Command(db, tx, "UPDATE items SET status = 'queued', worker = NULL, claimed_at = NULL, reason = $reason, claims = MAX(claims - $undo, 0) WHERE worker = $id AND status = 'claimed';",

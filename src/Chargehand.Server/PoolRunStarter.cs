@@ -96,7 +96,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
     /// <summary>Each unreleased worker that a resumed batch carries as a task, with that batch's run id; a worker counts once.</summary>
     internal static IReadOnlyList<(string RunId, PoolWorker Worker)> Resumed(IEnumerable<RunHandle> held, IEnumerable<PoolWorker> workers)
     {
-        var open = workers.Where(w => w.ReleasedAt is null).ToDictionary(w => w.Id, StringComparer.Ordinal);
+        var open = workers.Where(w => w.ReleasedAt is null || w.Reason == SqlitePoolStore.VerifyingReason).ToDictionary(w => w.Id, StringComparer.Ordinal);
         var found = new List<(string, PoolWorker)>();
         foreach (var run in held)
         {
@@ -121,7 +121,10 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         var target = pool();
         try
         {
-            var result = runs.Find(runId) is { } handle ? await handle.Done.ConfigureAwait(false) : null;
+            var handle = runs.Find(runId);
+            if (handle is not null)
+                _ = FreeOnVerifyAsync(handle, target, worker, log);
+            var result = handle is not null ? await handle.Done.ConfigureAwait(false) : null;
             if (result is not null)
                 await target.ReportAsync(worker, result.Usage.Input + result.Usage.Output, ct).ConfigureAwait(false);
             if (Card(result, worker, settings.WorkerTokens) is { } card)
@@ -154,6 +157,32 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         finally
         {
             await ReleaseQuietlyAsync(target, worker).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The worker's model work ends where chargehand's own verification of its branch begins (<c>verify_started</c>): the slot is freed then, so the scope and the window count one live
+    /// worker fewer while tests, which need CPU room and no model, run. The items stay claimed until the run ends. Stops when the run does.</summary>
+    internal static async Task FreeOnVerifyAsync(RunHandle handle, TaskPool target, string worker, Action<string> log)
+    {
+        using var over = new CancellationTokenSource();
+        _ = handle.Done.ContinueWith(_ => over.Cancel(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try
+        {
+            await foreach (var e in handle.Events(over.Token).ConfigureAwait(false))
+            {
+                if (e.Event != RunEventKind.VerifyStarted)
+                    continue;
+                await target.FreeSlotAsync(worker, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The run ended without verifying.
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log($"pool: worker {worker} slot was not freed for its verification: {e.GetType().Name}");
         }
     }
 

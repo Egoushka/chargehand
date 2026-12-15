@@ -142,6 +142,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     public Task<bool> ReleaseAsync(string worker, ResumeCard? card, CancellationToken ct) =>
         store.ReleaseAsync(worker, card, card is null ? "done" : "ceiling", time.GetUtcNow(), ct);
 
+    /// <summary>Frees the worker's slot once its branch is pushed: verification is chargehand's own work, not model work, so it holds no slot. The worker's items stay claimed until they are done.</summary>
+    public Task<bool> FreeSlotAsync(string worker, CancellationToken ct) => store.FreeSlotAsync(worker, time.GetUtcNow(), ct);
+
     /// <summary>Marks items done, with a reason when they ended without completing.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
 
