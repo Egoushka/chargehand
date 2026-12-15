@@ -47,6 +47,22 @@ public sealed class PoolCapacityTests
     }
 
     [Fact]
+    public async Task A_busy_host_holds_only_while_the_pool_has_a_worker_live_to_wait_for()
+    {
+        var live = 0;
+        using var kit = new PoolKit(new CapacityCheck(() => 50, 24, _ => Task.FromResult(0), _ => Task.FromResult(live)));
+        await kit.AddAsync("area-a", "item a");
+        await kit.AddAsync("area-b", "item b");
+
+        var alone = await kit.Pool.TickAsync(None);
+        live = 1;
+        var throttled = await kit.Pool.TickAsync(None);
+
+        Assert.NotNull(alone.Worker);
+        Assert.Equal("capacity", throttled.Reason);
+    }
+
+    [Fact]
     public async Task A_global_hold_that_stands_is_written_once_for_the_whole_queue()
     {
         using var kit = new PoolKit(new DecisionsCheck(_ => Task.FromResult(9), 5));
