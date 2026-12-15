@@ -14,10 +14,10 @@ public sealed class PoolWindowCheckTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static PoolWindowCheck Check(SubscriptionForecast? forecast) => new(_ => Task.FromResult(forecast), new FixedClock(Now));
+    private static PoolWindowCheck Check(SubscriptionForecast? forecast, int live = 1) => new(_ => Task.FromResult(forecast), _ => Task.FromResult(live), new FixedClock(Now));
 
     [Fact]
-    public async Task A_window_forecast_to_close_before_its_reset_holds_every_start_with_the_times()
+    public async Task A_window_forecast_to_close_before_its_reset_holds_the_next_start_while_a_worker_runs_with_the_times()
     {
         var seven = new UsageWindowForecast("seven_day", 0.56, Now.AddDays(5), 0.013, Now.AddHours(33));
 
@@ -26,6 +26,14 @@ public sealed class PoolWindowCheckTests
         Assert.NotNull(hold);
         Assert.Contains("seven_day", hold);
         Assert.Contains("2026-12-16 09:30Z", hold);
+    }
+
+    [Fact]
+    public async Task A_window_forecast_to_close_never_idles_the_pool_when_no_worker_runs()
+    {
+        var seven = new UsageWindowForecast("seven_day", 0.56, Now.AddDays(5), 0.013, Now.AddHours(33));
+
+        Assert.Null(await Check(new SubscriptionForecast(SevenDay: seven), live: 0).HoldAsync(Scope, CancellationToken.None));
     }
 
     [Fact]
