@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.62](https://github.com/Egoushka/chargehand/compare/v0.19.61...v0.19.62) (2026-12-15)
+
+
+### Bug Fixes
+
+* **pool:** admit starts on measured busy cores and age waiting items ([#1299](https://github.com/Egoushka/chargehand/issues/1299)) ([0f0ffe7](https://github.com/Egoushka/chargehand/commit/0f0ffe735176bd3364a3ea329fcfb351f6e82658))
+* **pool:** capacity reads real CPU use and throttles to one worker when none is live ([#1298](https://github.com/Egoushka/chargehand/issues/1298)) ([45e0c00](https://github.com/Egoushka/chargehand/commit/45e0c00411b7a79a9c8f0a7a74456225e83f8c50))
+
 ## [0.19.61](https://github.com/Egoushka/chargehand/compare/v0.19.60...v0.19.61) (2026-12-15)
 
 
