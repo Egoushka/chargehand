@@ -16,7 +16,12 @@ public sealed record RunRequest(
 /// <param name="Tier"><c>standard</c>, <c>flex</c> or <c>priority</c>: the run's place in the governor's queue (the epic's tiers). Null: <c>standard</c>.</param>
 /// <param name="Route"><c>pin</c> or <c>auto</c>: whether the run stays on the credential/runner it started on or the governor may move it. Null: <c>pin</c>.</param>
 public sealed record RequestContext(bool Interactive, string Preset, decimal? BudgetUsd = null, RepositoryRef? Repository = null, bool? Approved = null, IReadOnlyList<string>? Verify = null,
-    string? Delivery = null, bool? Enhance = null, string? ParentRequestId = null, string? Tier = null, string? Route = null);
+    string? Delivery = null, bool? Enhance = null, string? ParentRequestId = null, string? Tier = null, string? Route = null)
+{
+    /// <summary>Repository-relative paths the task touches. The profile's <c>rules_file</c> rows scoped to a matching glob go to the worker, and their ids into its prompt_chain. Null: only rules with no scope apply.</summary>
+    /// <remarks>A property, not a positional parameter, so the constructor stays as published.</remarks>
+    public IReadOnlyList<string>? Paths { get; init; }
+}
 
 public sealed record RepositoryRef(string Path, string Commit);
 

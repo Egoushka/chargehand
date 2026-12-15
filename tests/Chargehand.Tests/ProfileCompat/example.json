@@ -413,6 +413,7 @@
   "public_files": null,
   "free_first": null,
   "codex": null,
+  "rules_file": "/path/to/rules.toml",
   "roots": [
     "/srv/chargehand/work",
     "/path/to/your/repositories"

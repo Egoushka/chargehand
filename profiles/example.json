@@ -17,6 +17,7 @@
   "intake_model": "provider/small-model",
   "run_cap_usd": 1.0,
   "run_log": "runs/run-log.jsonl",
+  "rules_file": "/path/to/rules.toml",
   "telemetry": {
     "otlp_endpoint": "https://langfuse.example.com/api/public/otel/v1/traces",
     "public_key_secret": "chargehand-langfuse-public-key",

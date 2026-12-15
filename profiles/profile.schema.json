@@ -824,6 +824,11 @@
       "maximum": 2,
       "description": "Worker nodes of one run that may run at once (ADR 0011 allows 2 per model). 1 keeps one worker process at a time on a host short on memory. Default 2."
     },
+    "rules_file": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path of a TOML file of [[rule]] rows (id, text, optional scope.paths globs; the agent-checks rule kind), read on every run. A worker gets the rows whose scope.paths match a path in the request's context.paths, plus rows with no scope, as instructions; their ids are recorded in the result's prompt_chain as rule/<id>. Absent: no rules. A file that cannot be read fails the run."
+    },
     "run_log": {
       "type": "string",
       "description": "Path of the JSONL run log. Default runs/run-log.jsonl (gitignored) in a checkout, else chargehand/run-log.jsonl under the per-user data directory."

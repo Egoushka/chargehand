@@ -70,7 +70,8 @@ public sealed record Profile(
     IReadOnlyList<string>? NugetTrustedSigners = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? PublicFiles = null,
     FreeFirstSettings? FreeFirst = null,
-    CodexSettings? Codex = null)
+    CodexSettings? Codex = null,
+    string? RulesFile = null)
 {
     /// <summary>A fixed directory outside $HOME (ADR 0003 forbids worker checkouts under it), created on first use.</summary>
     public const string DefaultWorkerRoot = "/var/tmp/chargehand/work";

@@ -23,6 +23,7 @@
         "parent_request_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The prompt enhancer's request id of the prompt whose run wrote this request's text (an orchestrator prompt starting a worker), sent to the enhancer as context.parent_request_id. Ignored without a prompt enhancer or with enhance false (ADR 0070)." },
         "approved": { "type": "boolean", "description": "true: run even if the preset's approval thresholds (risk, estimate) would stop it with needs_input." },
         "tier": { "enum": ["standard", "flex", "priority"], "description": "The run's place in the governor's queue. Default standard." },
+        "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Repository-relative paths the task touches. The profile's rules_file rows whose scope.paths globs match one of them (and rows with no scope) are given to the worker and recorded in its prompt_chain as rule/<id>." },
         "route": { "enum": ["pin", "auto"], "description": "Whether the run stays on the credential/runner it started on (pin) or the governor may move it (auto). Default pin." },
         "repository": {
           "type": "object",

@@ -35,6 +35,8 @@ internal sealed class ScriptedRuntime(string reply, params string[] specs) : IWo
 
     public ConcurrentQueue<string> Prompts { get; } = new();
 
+    public ConcurrentQueue<(string Key, string Value)> Instructions { get; } = new();
+
     public ConcurrentQueue<string> IntakePrompts { get; } = new();
 
     /// <summary>Thrown, one per call, by the next generate calls (e.g. a gateway rate limit).</summary>
@@ -85,7 +87,11 @@ internal sealed class ScriptedRuntime(string reply, params string[] specs) : IWo
         return Task.FromResult(new WorkerSession(id, spec.Directory));
     }
 
-    public Task SetInstructionAsync(string sessionId, string key, string value, CancellationToken ct) => Task.CompletedTask;
+    public Task SetInstructionAsync(string sessionId, string key, string value, CancellationToken ct)
+    {
+        Instructions.Enqueue((key, value));
+        return Task.CompletedTask;
+    }
 
     public Task SubmitAsync(string sessionId, string text, CancellationToken ct)
     {

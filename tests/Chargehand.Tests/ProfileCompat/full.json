@@ -271,6 +271,7 @@
   "public_files": null,
   "free_first": null,
   "codex": null,
+  "rules_file": null,
   "roots": [
     "/srv/chargehand/work"
   ],
