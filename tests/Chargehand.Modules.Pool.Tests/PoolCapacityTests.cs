@@ -26,6 +26,7 @@ public sealed class PoolCapacityTests
         load = 20;
         var first = await kit.Pool.TickAsync(None);
         started = 1;
+        load = 22.5;
         var settling = await kit.Pool.TickAsync(None);
         started = 0;
         load = 22;
@@ -56,7 +57,7 @@ public sealed class PoolCapacityTests
     [Fact]
     public async Task A_scope_the_starter_refuses_is_not_retried_while_a_global_hold_stands()
     {
-        using var kit = new PoolKit(new CapacityCheck(() => 30, 24, _ => Task.FromResult(0)));
+        using var kit = new PoolKit(new CapacityCheck(() => 24, 24, _ => Task.FromResult(0)));
         await kit.AddAsync("a", "one");
         var tick = await kit.Pool.TickAsync(None);
 
