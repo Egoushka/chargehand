@@ -52,6 +52,8 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - Commits: Conventional Commits.
 - Dev builds skip the Roslyn analyzers when `DOTNET_FAST_COMPILE=1` (the devbox `dotnet` shim sets it outside CI); `DOTNET_FAST_COMPILE=0 dotnet build` runs them locally. CI and `scripts/check.sh` always run them (`FastBuildSwitchTests`).
 - Faster local builds: a gitignored `Directory.Build.local.props` next to `Directory.Build.props` is imported for local builds only (never when `CI=true`, `GITHUB_ACTIONS=true`, or under `scripts/check.sh`). Turning the analyzers off there cut a cold build to 18.5 s of CPU from 44 s (2026-12-08, issue #1200). `FastBuildSwitchTests` guards the import.
+- The eval gate (`prompt-ci`) builds and runs the PR branch's own code, so a fix to the gate reaches an open PR only after that branch is rebased onto main (2026-12-15: #1319 kept crashing on the retired Langfuse read until rebased onto #1324).
+- `ws ship`'s local check and the devbox `dotnet` shim skip the Roslyn analyzers, so a `-warnaserror` failure (CA1816 on a test class, #1326) shows only in CI: run `DOTNET_FAST_COMPILE=0 dotnet build` before pushing test code that implements `IDisposable`.
 
 ## Working rules
 
