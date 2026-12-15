@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
 (`Chargehand.Contracts`) is versioned separately, by schema major.
 
+## [0.19.61](https://github.com/Egoushka/chargehand/compare/v0.19.60...v0.19.61) (2026-12-15)
+
+
+### Bug Fixes
+
+* **pool:** make the decisions valve opt-in so open decisions never idle the pool ([#1295](https://github.com/Egoushka/chargehand/issues/1295)) ([9505ce2](https://github.com/Egoushka/chargehand/commit/9505ce2b77daefe963068e908640861f7aa94d0c))
+* **pool:** run one worker at a time under a window forecast, never none ([#1297](https://github.com/Egoushka/chargehand/issues/1297)) ([f4135a7](https://github.com/Egoushka/chargehand/commit/f4135a7af5f9d1c3da84486f664e5c07e1904dd6))
+
 ## [0.19.60](https://github.com/Egoushka/chargehand/compare/v0.19.59...v0.19.60) (2026-12-15)
 
 
