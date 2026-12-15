@@ -24,7 +24,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
-                dir ??= await CheckoutAsync(repo, sub, commit, "merged", ct);
+                dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, "merged", ct);
                 var run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
                 if (run.Infra is not null)
                     return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
@@ -62,7 +62,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         var known = verdicts.Get(sub.Repo, scoped, check);
         if (known is null)
         {
-            var dir = await CheckoutAsync(repo, sub, main, "main", ct);
+            var dir = await repo.CheckoutAsync(options.Root, sub.Repo, main, "main", ct);
             var run = await RunStableAsync(dir, check, sub, main, commit, mainTree, ct);
             if (run.Infra is not null)
                 return [];
@@ -104,25 +104,6 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             last = run.Infra;
             await Task.Delay(run.Elapsed, ct);
         }
-    }
-
-    /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>): landings of one
-    /// repository are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
-    /// the second check of a repository incremental. Tracked files are reset and untracked, non-ignored files removed.</summary>
-    private async Task<string> CheckoutAsync(ServiceRepo repo, LandSubmission sub, string commit, string label, CancellationToken ct)
-    {
-        var dir = Path.Combine(options.Root, "work", sub.Repo.Replace('/', '_'), label);
-        if (File.Exists(Path.Combine(dir, ".git")))
-        {
-            await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
-            await GitRunner.RunAsync(dir, ["clean", "-fdq"], ct);
-            return dir;
-        }
-        if (Directory.Exists(dir))
-            Directory.Delete(dir, recursive: true);
-        Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
-        await repo.WorktreeAddAsync(dir, commit, ct);
-        return dir;
     }
 
     private static LandResult Verdict(LandSubmission sub, LandOutcome outcome, string reason, IReadOnlyList<string> failed, string tail, string detail) =>
