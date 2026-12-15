@@ -49,6 +49,7 @@ public sealed record NodeKind(string Model, string OpencodeAgent, IReadOnlyList<
 }
 
 /// <summary>A writing node's verification (ADR 0035): how many failed runs go back to the worker, and optionally the test command's timeout: unset, it comes from the host's cores and load (<see cref="Chargehand.Kernel.VerifyTiming"/>).</summary>
+// derive: the fix rounds a writer gets when its preset names none is the count it already shipped with (unchanged by this line); a preset's max_fix_rounds overrides it.
 public sealed record VerifySettings(int? TimeoutSeconds = null, int MaxFixRounds = 2);
 
 public sealed record RuleEntry(string Action, string Resource, string Effect);
