@@ -345,10 +345,10 @@ public class McpTests
     public async Task A_run_waiting_for_a_slot_is_a_queued_answer_to_orchestrate_and_result_not_an_error()
     {
         var runtime = new ScriptedRuntime(Runs.DraftReply) { Hold = new() };
-        await using var s = await TestServer.StartAsync(runtime, tweak: (_, settings) => settings with { McpWait = TimeSpan.FromMilliseconds(300) });
+        await using var s = await TestServer.StartAsync(runtime, tweak: (_, settings) => settings with { McpWait = TimeSpan.FromMilliseconds(300), MaxConcurrentRuns = 1 });
         await using var client = await Connect(s);
         var args = Args(Runs.DraftRequest()).ToDictionary(a => a.Key, a => (object?)a.Value);
-        // The first run takes the only slot and stays held; the second waits for it.
+        // The first run takes the only slot (the operator's ceiling of one, so the test does not hang on the box's load) and stays held; the second waits for it.
         await client.CallToolAsync(OrchestrateTool.Name, args).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
         var queued = await client.CallToolAsync(OrchestrateTool.Name, args).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
