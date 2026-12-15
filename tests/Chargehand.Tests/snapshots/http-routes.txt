@@ -54,6 +54,7 @@ GET /v1/mcp/
 POST /v1/mcp/
 GET /v1/overview
 GET /v1/pool/items
+GET /v1/pool/triage
 POST /v1/pool/items
 GET /v1/pool/items/{key}
 DELETE /v1/pool/items/{key}

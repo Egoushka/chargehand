@@ -8,7 +8,7 @@ namespace Chargehand.Server;
 
 /// <summary>
 /// The queue's read side, next to <c>POST /v1/pool/items</c> (ADR 0099): <c>GET /v1/pool/items</c> is the whole line (open items with state, place and holder, the items
-/// finished since a time, and the live workers) so a client's /pool view has one source, and <c>GET /v1/pool/items/{key}</c> is one item with a <c>finished</c> flag and
+/// finished since a time, and the live workers) so a client's /pool view has one source, and <c>GET /v1/pool/triage</c> is the queue grouped for sorting out (ADR 0111), and <c>GET /v1/pool/items/{key}</c> is one item with a <c>finished</c> flag and
 /// <c>done_at</c>, so a waiter learns that its task ended by asking; with <c>?body=1</c> the answer is <c>{item, body}</c>, the item and the body it was enqueued with, so a client that restarts can take its own queued items up again. Owner only; a run token reaches nothing here.
 /// </summary>
 internal static class ConsolePoolRead
@@ -49,6 +49,35 @@ internal static class ConsolePoolRead
                 .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = w.Tokens, started_at = w.StartedAt, items = w.Items });
             return ChargehandServer.Json(new { at = now, queue, done, workers }, StatusCodes.Status200OK);
         });
+        // The queue sorted out for a person: by repository and area with count, oldest age and repeated titles, and whether the window throttle holds and why.
+        app.MapGet("/v1/pool/triage", async (HttpContext ctx) =>
+        {
+            if (Refuse(ctx) is { } refused)
+                return refused;
+            if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
+                return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
+            var now = pool.Now;
+            var report = PoolTriage.Build(await pool.OpenAndDoneSinceAsync(DateTimeOffset.MaxValue, ctx.RequestAborted).ConfigureAwait(false), now);
+            var window = ctx.RequestServices.GetService<PoolWindowCheck>();
+            var why = window is null ? null : await window.HoldAsync(new PoolScope("", ""), ctx.RequestAborted).ConfigureAwait(false);
+            return ChargehandServer.Json(new
+            {
+                at = now,
+                queued = report.Queued,
+                groups = report.Groups.Select(g => new
+                {
+                    repository = g.Repository,
+                    area = g.Area,
+                    count = g.Count,
+                    oldest_enqueued_at = g.Oldest,
+                    oldest_age_seconds = (long)g.OldestAge.TotalSeconds,
+                    duplicate_titles = g.Duplicates.Select(d => new { title = d.Title, count = d.Count }),
+                }),
+                holds = report.Holds.Select(h => new { check = h.Check, count = h.Count }),
+                window = new { holding = why is not null, why, held = report.Holds.Where(h => h.Check == window?.Name).Sum(h => h.Count) },
+            }, StatusCodes.Status200OK);
+        });
+
         app.MapGet("/v1/pool/items/{key}", async (HttpContext ctx, string key) =>
         {
             if (Refuse(ctx) is { } refused)
