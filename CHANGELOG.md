@@ -1,5 +1,20 @@
 # Changelog
 
+
+## v0.20.0 (2026-12-15)
+
+### Features
+- **pool:** Verify outside the worker slot, on affected tests, with a timeout from history (#1319)
+
+### Fixes
+- **evals:** The gate reads items from evals/items and skips a cell with none, no Langfuse needed (#1324)
+- **tests:** Seal LocalEvalItemsTests so the -warnaserror build passes (CA1816) (#1326)
+- **pool:** Admit sweep items at the pool's pace, add /v1/pool/triage (#1325)
+
+### Other
+- **release:** Ws release owns the tags, drop release-please (#1322)
+
+
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The contract package
