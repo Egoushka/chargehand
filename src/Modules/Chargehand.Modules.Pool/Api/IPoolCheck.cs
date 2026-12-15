@@ -53,28 +53,3 @@ public sealed class CapacityCheck(Func<double> load, int cores, Func<Cancellatio
             : null;
     }
 }
-
-/// <summary>The issues of a repository that are open now, or null when they cannot be read (offline, no credential).</summary>
-public interface IOpenIssues
-{
-    Task<IReadOnlySet<int>?> OpenAsync(string repository, CancellationToken ct);
-}
-
-/// <summary>Before a scope starts, its queued items for issues that have since closed leave the queue. A scope left with nothing is held with the reason; an issue list that cannot be
-/// read lets the scope go on, because a closed issue costs one wasted session and an unreadable list must not stop all work.</summary>
-public sealed class IssueOpenCheck(SqlitePoolStore store, IOpenIssues issues, TimeProvider time) : IPoolCheck
-{
-    public string Name => "issue closed";
-
-    public async Task<string?> HoldAsync(PoolScope scope, CancellationToken ct)
-    {
-        var open = await issues.OpenAsync(scope.Repository, ct).ConfigureAwait(false);
-        if (open is null)
-            return null;
-        var closed = await store.CloseStaleIssuesAsync(scope, open, time.GetUtcNow(), ct).ConfigureAwait(false);
-        if (closed == 0)
-            return null;
-        var left = (await store.ItemsAsync(scope, ct).ConfigureAwait(false)).Count(i => i.Status == PoolStatus.Queued);
-        return left == 0 ? $"{closed} item(s) closed with their issue; nothing left to start here" : null;
-    }
-}

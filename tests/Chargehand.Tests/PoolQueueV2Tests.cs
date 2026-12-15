@@ -87,7 +87,7 @@ public class PoolQueueV2Tests
     }
 
     [Fact]
-    public async Task A_queued_item_is_cancelled_ends_done_with_reason_cancelled_and_a_retry_is_safe()
+    public async Task A_queued_item_is_cancelled_ends_cancelled_with_reason_cancelled_and_a_retry_is_safe()
     {
         await using var s = await PoolServerTests.StartWithPool();
         using var http = s.As(TestServer.Key);
@@ -101,7 +101,7 @@ public class PoolQueueV2Tests
         Assert.True(JsonDocument.Parse(await first.Content.ReadAsStringAsync()).RootElement.GetProperty("cancelled").GetBoolean());
         Assert.False(JsonDocument.Parse(await retry.Content.ReadAsStringAsync()).RootElement.GetProperty("cancelled").GetBoolean());
         var item = await Get(http, $"/v1/pool/items/{key}");
-        Assert.Equal(("done", "cancelled", true), (item.GetProperty("state").GetString(), item.GetProperty("reason").GetString(), item.GetProperty("finished").GetBoolean()));
+        Assert.Equal(("cancelled", "cancelled", true), (item.GetProperty("state").GetString(), item.GetProperty("reason").GetString(), item.GetProperty("finished").GetBoolean()));
         Assert.Equal([kept], (await Get(http, "/v1/pool/items")).GetProperty("queue").EnumerateArray().Select(i => i.GetProperty("key").GetString()));
         Assert.Equal(1, (await Get(http, $"/v1/pool/items/{kept}")).GetProperty("position").GetInt32());
     }

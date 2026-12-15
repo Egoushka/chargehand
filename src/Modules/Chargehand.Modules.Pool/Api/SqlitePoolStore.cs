@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 5;
+    public const int Version = 6;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -77,7 +77,9 @@ public sealed partial class SqlitePoolStore : IDisposable
         if (version > Version)
             throw new InvalidOperationException($"pool store version {version} is newer than this build ({Version})");
         Execute(db, "PRAGMA journal_mode=WAL;");
-        Execute(db, version < Version ? "BEGIN;" + Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + (version < 5 ? AddKind : "") + $"PRAGMA user_version={Version};COMMIT;" + DoneIndex : DoneIndex);
+        if (version < Version)
+            Migrate(db);
+        Execute(db, DoneIndex);
         return new SqlitePoolStore(cs);
     }
 
@@ -208,7 +210,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         {
             foreach (var key in keys)
             {
-                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status <> 'done'; DELETE FROM waits WHERE item_key = $key;",
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND status NOT IN ('done', 'cancelled'); DELETE FROM waits WHERE item_key = $key;",
                     ("$reason", reason), ("$at", Stamp(now)), ("$key", key));
                 cmd.ExecuteNonQuery();
             }
@@ -261,8 +263,8 @@ public sealed partial class SqlitePoolStore : IDisposable
         using (var end = Command(db, tx, "UPDATE workers SET released_at = $at, reason = $reason WHERE id = $id;",
             ("$at", at), ("$reason", reason), ("$id", worker)))
             end.ExecuteNonQuery();
-        using (var requeue = Command(db, tx, "UPDATE items SET status = 'queued', worker = NULL, claimed_at = NULL, reason = $reason WHERE worker = $id AND status = 'claimed';",
-            ("$reason", reason), ("$id", worker)))
+        using (var requeue = Command(db, tx, "UPDATE items SET status = 'queued', worker = NULL, claimed_at = NULL, reason = $reason, claims = MAX(claims - $undo, 0) WHERE worker = $id AND status = 'claimed';",
+            ("$reason", reason), ("$undo", reason == "starter" ? 1 : 0), ("$id", worker)))
             requeue.ExecuteNonQuery();
         if (card is not null)
         {
@@ -291,7 +293,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         queued = queued.TakeWhile((item, i) => (bytes += Encoding.UTF8.GetByteCount(item.Title) + Encoding.UTF8.GetByteCount(item.Body)) <= maxBytes || i == 0).ToList();
         foreach (var item in queued)
         {
-            using var claim = Command(db, tx, "UPDATE items SET status = 'claimed', worker = $worker, reason = NULL, claimed_at = $at WHERE key = $key;",
+            using var claim = Command(db, tx, "UPDATE items SET status = 'claimed', worker = $worker, reason = NULL, claimed_at = $at, claims = claims + 1 WHERE key = $key;",
                 ("$worker", worker), ("$at", Stamp(now)), ("$key", item.Key));
             claim.ExecuteNonQuery();
         }
@@ -329,6 +331,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         "claimed" => PoolStatus.Claimed,
         "waiting" => PoolStatus.Waiting,
         "done" => PoolStatus.Done,
+        "cancelled" => PoolStatus.Cancelled,
         _ => throw new InvalidOperationException($"unknown item status '{s}'"),
     };
 

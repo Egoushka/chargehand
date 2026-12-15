@@ -64,7 +64,7 @@ public class ConsoleOverviewPoolTests
         var p = (await ConsoleRig.Get(rig.Owner, "/v1/overview")).GetProperty("pool");
 
         Assert.Equal(1000, p.GetProperty("ceiling").GetProperty("worker_tokens").GetInt32());
-        foreach (var list in new[] { "queued", "workers", "done" })
+        foreach (var list in new[] { "queued", "workers", "done", "retired" })
             Assert.Equal(0, p.GetProperty(list).GetArrayLength());
     }
 
@@ -150,6 +150,25 @@ public class ConsoleOverviewPoolTests
 
         Assert.Equal(50, done.Count);
         Assert.Equal(("d05", "d54"), (done[0].GetProperty("title").GetString(), done[^1].GetProperty("title").GetString()));
+    }
+
+    [Fact]
+    public async Task A_cancelled_item_is_listed_as_retired_with_its_reason_and_not_as_done()
+    {
+        await using var rig = await ConsoleRig.StartAsync(pool: dir => PoolOn with { Database = Path.Combine(dir, "pool.db") });
+        var (pool, store) = SeedPool(rig);
+        using var handle = store;
+        var gone = (await Add(pool, "a", "obsolete")).Item!.Item.Key;
+        await Add(pool, "b", "kept");
+        await pool.CancelAsync(gone, "issue closed", CancellationToken.None);
+
+        var p = (await ConsoleRig.Get(rig.Owner, "/v1/overview")).GetProperty("pool");
+
+        var retired = Assert.Single(p.GetProperty("retired").EnumerateArray());
+        Assert.Equal(("obsolete", "issue closed"), (retired.GetProperty("title").GetString(), retired.GetProperty("reason").GetString()));
+        Assert.True(retired.TryGetProperty("at", out _));
+        Assert.Empty(p.GetProperty("done").EnumerateArray());
+        Assert.Equal(["kept"], p.GetProperty("queued").EnumerateArray().Select(q => q.GetProperty("title").GetString()));
     }
 
     [Fact]

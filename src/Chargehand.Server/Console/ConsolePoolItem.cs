@@ -22,11 +22,11 @@ internal static class ConsolePoolItem
                 return refused;
             if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
                 return Off();
-            return await pool.CancelAsync(key, ctx.RequestAborted).ConfigureAwait(false) switch
+            return (await pool.CancelAsync(key, SqlitePoolStore.CancelledReason, ctx.RequestAborted).ConfigureAwait(false)).Outcome switch
             {
                 PoolCancel.Unknown => Answer("no such item", StatusCodes.Status404NotFound),
                 PoolCancel.NotQueued => Answer("the item is no longer queued: a worker holds it or it finished", StatusCodes.Status409Conflict),
-                var done => ChargehandServer.Json(new { key, state = "done", reason = SqlitePoolStore.CancelledReason, cancelled = done == PoolCancel.Cancelled }, StatusCodes.Status200OK),
+                var done => ChargehandServer.Json(new { key, state = "cancelled", reason = SqlitePoolStore.CancelledReason, cancelled = done == PoolCancel.Cancelled }, StatusCodes.Status200OK),
             };
         });
         app.MapPost("/v1/pool/items/{key}/done", async (HttpContext ctx, string key) =>

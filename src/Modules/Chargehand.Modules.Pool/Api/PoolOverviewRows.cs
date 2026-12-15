@@ -8,3 +8,6 @@ public sealed record PoolDoneRow(string Key, string Repository, string Area, str
 
 /// <summary>A live worker and how many items it holds now.</summary>
 public sealed record PoolLiveWorker(string Id, PoolScope Scope, long Tokens, DateTimeOffset StartedAt, int Items);
+
+/// <summary>A cancelled item without its body, for the overview: <paramref name="Reason"/> says who withdrew it or what the sweep found.</summary>
+public sealed record PoolRetiredRow(string Key, string Repository, string Area, string Title, string? Reason, DateTimeOffset At);

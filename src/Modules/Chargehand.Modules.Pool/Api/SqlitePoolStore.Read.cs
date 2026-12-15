@@ -4,11 +4,11 @@ namespace Chargehand.Modules.Pool.Api;
 
 public sealed partial class SqlitePoolStore
 {
-    /// <summary>Every item not finished, plus the items finished at or after <paramref name="doneSince"/>, in enqueue order; the caller picks the window, so nothing here is capped.</summary>
+    /// <summary>Every item not finished or withdrawn, plus the items finished or withdrawn at or after <paramref name="doneSince"/>, in enqueue order; the caller picks the window, so nothing here is capped.</summary>
     public Task<IReadOnlyList<PoolItem>> OpenAndDoneSinceAsync(DateTimeOffset doneSince, CancellationToken ct)
     {
         using var db = Connect(connection);
-        using var cmd = Command(db, null, $"SELECT {Columns} FROM items WHERE status <> 'done' OR done_at >= $since ORDER BY enqueued_at, rowid;", ("$since", Stamp(doneSince)));
+        using var cmd = Command(db, null, $"SELECT {Columns} FROM items WHERE status NOT IN ('done', 'cancelled') OR done_at >= $since ORDER BY enqueued_at, rowid;", ("$since", Stamp(doneSince)));
         return Task.FromResult<IReadOnlyList<PoolItem>>(ReadItems(cmd));
     }
 

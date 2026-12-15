@@ -15,7 +15,7 @@ public sealed record PoolNext(IReadOnlyList<PoolItem> Items, string? Reason);
 public sealed record EnqueueResult(Enqueued? Item, PoolRefusal? Refusal);
 
 /// <summary>The pool's one entry point: producers enqueue, the governor ticks, workers ask for more and release (ADR 0099).</summary>
-public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, IReadOnlyList<IPoolCheck> checks, IPoolStarter starter, TimeProvider time)
+public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, IReadOnlyList<IPoolCheck> checks, IPoolStarter starter, TimeProvider time, IPoolSweep? sweep = null)
 {
     /// <summary>Validates and writes one item, unless <see cref="TaskPoolSettings.MaxQueued"/> items already wait; never starts work.</summary>
     public async Task<EnqueueResult> EnqueueAsync(EnqueueRequest request, CancellationToken ct)
@@ -35,6 +35,9 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// a claim and an admission read of the run log, so retrying them all every tick made a standing queue a standing load.</summary>
     public async Task<PoolTick> TickAsync(CancellationToken ct)
     {
+        // Before any scope is tried, so a scope held by a check still loses its obsolete items; a sweep error is the tick's error, as a store error is.
+        if (sweep is not null)
+            await sweep.RunAsync(ct).ConfigureAwait(false);
         var scopes = await store.StartableAsync(ct).ConfigureAwait(false);
         if (scopes.Count == 0)
             return new PoolTick(null, null, "empty");
@@ -158,8 +161,11 @@ public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, I
     /// <summary>One item by key in any state, or null.</summary>
     public Task<PoolItem?> ItemAsync(string key, CancellationToken ct) => store.ItemAsync(key, ct);
 
-    /// <summary>Takes a queued item out of the line (done, reason <c>cancelled</c>); see <see cref="SqlitePoolStore.CancelAsync"/>.</summary>
-    public Task<PoolCancel> CancelAsync(string key, CancellationToken ct) => store.CancelAsync(key, time.GetUtcNow(), ct);
+    /// <summary>Takes a queued item out of the line (cancelled, with <paramref name="reason"/>); see <see cref="SqlitePoolStore.CancelAsync"/>.</summary>
+    public Task<PoolCancelResult> CancelAsync(string key, string reason, CancellationToken ct) => store.CancelAsync(key, reason, time.GetUtcNow(), ct);
+
+    /// <summary>The items cancelled since <paramref name="since"/> with their reasons, newest <paramref name="limit"/> kept, oldest first.</summary>
+    public Task<IReadOnlyList<PoolRetiredRow>> RetiredSinceAsync(DateTimeOffset since, int limit, CancellationToken ct) => store.RetiredSinceAsync(since, limit, ct);
 
     /// <summary>Records the session an item ran on; false when there is no such item.</summary>
     public Task<bool> SetSessionAsync(string key, string session, CancellationToken ct) => store.SetSessionAsync(key, session, ct);

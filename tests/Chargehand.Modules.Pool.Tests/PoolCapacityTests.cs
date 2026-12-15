@@ -90,39 +90,4 @@ public sealed class PoolCapacityTests
         Assert.Empty(kit.Starter.Requests);
         Assert.Empty(await kit.Pool.WorkersAsync(None));
     }
-
-    [Fact]
-    public async Task An_item_whose_issue_has_closed_leaves_the_queue_and_the_next_scope_starts()
-    {
-        using var kit = new PoolKit();
-        var issues = new FixedIssues(new HashSet<int> { 2 });
-        var pool = new TaskPool(kit.Store, kit.Settings, [new IssueOpenCheck(kit.Store, issues, kit.Time)], kit.Starter, kit.Time);
-        await kit.AddAsync("issue-1", "closed one", issue: 1);
-        await kit.AddAsync("issue-2", "open one", issue: 2);
-
-        var tick = await pool.TickAsync(None);
-        var items = await pool.ItemsAsync(null, None);
-
-        Assert.Equal("issue-2", tick.Scope!.Area);
-        Assert.NotNull(tick.Worker);
-        Assert.Equal(SqlitePoolStore.IssueClosedReason, items.Single(i => i.Area == "issue-1").Reason);
-        Assert.Equal(PoolStatus.Done, items.Single(i => i.Area == "issue-1").Status);
-    }
-
-    [Fact]
-    public async Task An_unreadable_issue_list_lets_the_scope_go_on()
-    {
-        using var kit = new PoolKit();
-        var pool = new TaskPool(kit.Store, kit.Settings, [new IssueOpenCheck(kit.Store, new FixedIssues(null), kit.Time)], kit.Starter, kit.Time);
-        await kit.AddAsync("issue-1", "one", issue: 1);
-
-        var tick = await pool.TickAsync(None);
-
-        Assert.NotNull(tick.Worker);
-    }
-
-    private sealed class FixedIssues(IReadOnlySet<int>? open) : IOpenIssues
-    {
-        public Task<IReadOnlySet<int>?> OpenAsync(string repository, CancellationToken ct) => Task.FromResult(open);
-    }
 }
