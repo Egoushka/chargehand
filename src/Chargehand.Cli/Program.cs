@@ -967,7 +967,7 @@ async Task<int> EvalGate(string baseRoot, string changeRoot, IReadOnlyList<strin
     foreach (var deprecated in profile.Automation?.Deprecations() ?? [])
         Console.Error.WriteLine($"chargehand serve: {deprecated}");
     var (runtime, runtimeVersion) = await Connect();
-    var langfuse = Evals();
+    var langfuse = EvalsOrNull();
     // Evals never use memory (ADR 0008), and each arm reads prompts/ and presets/ from its own root.
     var runner = new EvalRunner(r => new Orchestrator(profile, runtime, runtimeVersion, r, runLog, new Dictionary<string, int>()), runtime, profile.IntakeModel,
         runLog, langfuse, () => tracing?.ForceFlush(10_000), Console.Out);
@@ -975,7 +975,7 @@ async Task<int> EvalGate(string baseRoot, string changeRoot, IReadOnlyList<strin
     try
     {
         foreach (var cell in cells)
-            verdicts.Add(await runner.RunAsync(cell, await langfuse.ItemsAsync(cell.Dataset, ct), baseRoot, changeRoot, name, trade, ct));
+            verdicts.Add(await runner.RunAsync(cell, await CellItems(cell, langfuse, ct), baseRoot, changeRoot, name, trade, ct));
     }
     catch (DatasetNotFoundException e)
     {
@@ -1020,10 +1020,10 @@ async Task<int> EvalLevers(IReadOnlyList<string> options)
 
     using var tracing = Tracing();
     var (runtime, runtimeVersion) = await Connect();
-    var langfuse = Evals();
+    var langfuse = EvalsOrNull();
     var runner = new EvalRunner(r => new Orchestrator(profile, runtime, runtimeVersion, r, runLog, new Dictionary<string, int>()), runtime, profile.IntakeModel,
         runLog, langfuse, () => tracing?.ForceFlush(10_000), Console.Out);
-    var rows = await LeverBench.RunAsync(runner, cells, Lever.Load(leverFile), Path.GetDirectoryName(leverFile)!, async c => await langfuse.ItemsAsync(c.Dataset, ct),
+    var rows = await LeverBench.RunAsync(runner, cells, Lever.Load(leverFile), Path.GetDirectoryName(leverFile)!, async c => await CellItems(c, langfuse, ct),
         root, work, name, pass, ct);
     Console.WriteLine();
     Console.Write(LeverBench.Table(rows));
@@ -1225,9 +1225,15 @@ async Task<IReadOnlyDictionary<string, int>> PromptVersions()
         : null;
 
 /// <summary>Eval items, dataset runs and scores live in Langfuse (ADR 0019).</summary>
-LangfuseEvals Evals() => LangfuseKeys() is { } k
+LangfuseEvals Evals() => EvalsOrNull() ?? throw new InvalidOperationException("profile has no telemetry settings (Langfuse holds the eval items pushed with `eval push`)");
+
+LangfuseEvals? EvalsOrNull() => LangfuseKeys() is { } k
     ? new LangfuseEvals(new HttpClient { BaseAddress = k.BaseUrl }, k.PublicKey, k.SecretKey)
-    : throw new InvalidOperationException("profile has no telemetry settings (eval items live in Langfuse)");
+    : null;
+
+/// <summary>A cell's items: the repository's evals/items file when there is one, else Langfuse, else none (the gate then skips the cell loudly).</summary>
+async Task<IReadOnlyList<EvalItem>> CellItems(EvalCell cell, LangfuseEvals? langfuse, CancellationToken token) =>
+    LocalEvalItems.Read(Path.Combine(root, "evals"), cell.Dataset) ?? (langfuse is null ? [] : await langfuse.ItemsAsync(cell.Dataset, token));
 
 TracerProvider? Tracing()
 {

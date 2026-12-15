@@ -42,7 +42,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
   record or commit it; redact `apiKey` before writing any fixture.
 - Fixtures recorded from a real server get ids, paths and prompts scrubbed before commit.
 - Eval items are real tasks: they live in the orchestrator's Langfuse datasets and the gitignored `runs/`. `evals/`
-  holds only the cell definitions and synthetic examples against this repository.
+  holds the cell definitions and synthetic examples against this repository, and `evals/items/<dataset>.jsonl` (synthetic items only), which the gate reads before Langfuse (Langfuse is gone since 2026-12-08).
 
 ## Conventions
 
