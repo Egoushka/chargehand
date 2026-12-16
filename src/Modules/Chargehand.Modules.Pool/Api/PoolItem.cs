@@ -12,7 +12,8 @@ public enum PoolStatus
     Cancelled,
 }
 
-/// <summary>What one worker takes as a batch: a repository and a short area label the producer chose (ADR 0099).</summary>
+/// <summary>What one worker takes as a batch: a repository and the area of the item that triggered the start (ADR 0099, #1307). One live worker runs per repository, not per area:
+/// starting on this scope claims every queued item of the repository, any area, so the <see cref="Area"/> here names only which item picked the batch, not what it is limited to.</summary>
 public sealed record PoolScope(string Repository, string Area);
 
 /// <summary>One unit of work in the pool.</summary>
