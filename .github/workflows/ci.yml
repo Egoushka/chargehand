@@ -39,7 +39,7 @@ jobs:
           if [ -n "$PR" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
             # docs/guide counts as code: the build job's claims check reads it. Keep this list and push paths-ignore above in step.
-            other=$(echo "$files" | grep -E '^docs/guide/' || echo "$files" | grep -vE '^(README\.md|ROADMAP\.md|CONTRIBUTING\.md|docs/.*\.md)$' || true)
+            other=$(echo "$files" | awk '/^docs\/guide\// || !/^(README\.md|ROADMAP\.md|CONTRIBUTING\.md|docs\/.*\.md)$/')
             if [ -n "$files" ] && [ -z "$other" ]; then
               code=false
             fi
