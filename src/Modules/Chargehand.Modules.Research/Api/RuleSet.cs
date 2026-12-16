@@ -60,7 +60,7 @@ public sealed class RuleSet(IReadOnlyList<Rule> rules)
                 throw new FormatException("rules file: a [[rule]] row needs a non-empty id and text.");
             if (rows.Any(r => r.Id == id))
                 throw new FormatException($"rules file: rule id '{id}' appears twice.");
-            var scope = row.TryGetValue("scope", out var s) ? s as Dictionary<string, object> : null;
+            var scope = Scope(row, id);
             rows.Add(new Rule(id, text, Strings(scope, "paths"), Strings(scope, "commands").Count > 0));
         }
 
@@ -70,6 +70,19 @@ public sealed class RuleSet(IReadOnlyList<Rule> rules)
     /// <summary>The rules for a task that touches <paramref name="taskPaths"/> (repository-relative; null: the task names none), in file order.</summary>
     public RuleSelection For(IReadOnlyList<string>? taskPaths) =>
         rules.Where(r => r.AppliesTo(taskPaths ?? [])).ToList() is { Count: > 0 } chosen ? new RuleSelection(chosen) : RuleSelection.None;
+
+    /// <summary>The row's scope table. A scope of another shape, a key other than paths or commands, or an entry that is not a non-empty string is an error: read as no scope, the rule would quietly apply to every task.</summary>
+    private static Dictionary<string, object>? Scope(Dictionary<string, object> row, string id)
+    {
+        if (!row.TryGetValue("scope", out var raw))
+            return null;
+        if (raw is not Dictionary<string, object> scope)
+            throw new FormatException($"rules file: rule '{id}': scope must be a table with paths and commands.");
+        foreach (var (key, value) in scope)
+            if (key is not ("paths" or "commands") || value is not List<object> list || list.Any(e => e is not string { Length: > 0 }))
+                throw new FormatException($"rules file: rule '{id}': scope.{key} must be a list of non-empty strings (paths or commands).");
+        return scope;
+    }
 
     private static string? Text(Dictionary<string, object> row, string key) =>
         row.TryGetValue(key, out var v) && v is string { Length: > 0 } s && !string.IsNullOrWhiteSpace(s) ? s : null;

@@ -69,4 +69,23 @@ public class RuleSetTests
         Assert.Equal(["rule/one", "rule/two"], selection.Blocks.Select(b => b.Name));
         Assert.Null(RuleSelection.None.Instruction);
     }
+
+    [Theory]
+    [InlineData("scope = \"src/**\"")]
+    [InlineData("scope = { path = [\"src/**\"] }")]
+    [InlineData("scope = { paths = \"src/**\" }")]
+    [InlineData("scope = { paths = [\"\"] }")]
+    public void A_scope_that_is_not_paths_and_commands_lists_is_refused_not_read_as_no_scope(string scope) =>
+        Assert.Throws<FormatException>(() => RuleSet.Parse(Row("r", scope)));
+
+    [Theory]
+    [InlineData("scope = { paths = [\"src/**\", \"docs/**\" }")]
+    [InlineData("scope = { paths = [\"src/**\" ")]
+    public async Task A_row_with_a_bracket_that_never_closes_ends_in_an_error_not_a_loop(string scope)
+    {
+        var parsing = Task.Run(() => RuleSet.Parse(Row("r", scope)));
+
+        // A parse that loops ends the wait with a TimeoutException instead of the FormatException.
+        await Assert.ThrowsAsync<FormatException>(() => parsing.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
 }
