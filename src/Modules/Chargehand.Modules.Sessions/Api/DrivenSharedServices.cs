@@ -40,7 +40,7 @@ public sealed partial record DrivenSharedServices(IReadOnlyList<string>? Caches 
     internal List<string> Problems(IReadOnlyList<string>? sessionImages) =>
         [.. CacheProblems(), .. ImageProblems(sessionImages), .. RepositoryProblems(), .. VerifyProblems(Verify, "verify"), .. VerifyProblems(ChangedTests, "changed_tests")];
 
-    private IEnumerable<string> VerifyProblems(IReadOnlyDictionary<string, IReadOnlyList<string>>? commands, string key)
+    private static IEnumerable<string> VerifyProblems(IReadOnlyDictionary<string, IReadOnlyList<string>>? commands, string key)
     {
         foreach (var (repository, argv) in commands ?? new Dictionary<string, IReadOnlyList<string>>())
         {
