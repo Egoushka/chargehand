@@ -21,7 +21,7 @@ ceiling, then writes a resume card for its successor.
    `pull_request` (a number when the item is work on an open pull request, else null), `enqueued_at`, `status`
    (`queued`, `claimed`, `done`), `worker` (the live worker holding it), `reason` (the check that last held it, for a
    queued item), `claimed_at`, `done_at`.
-3. **Scope** is `repository` + `area`. One live worker per scope. A worker claims every queued item of its scope at start
+3. **Scope** is `repository` + `area`, a label for the owner's view; the worker is per repository (amended 2026-12-16): one live worker per repository, and a start claims every queued item of the repository, whatever its area, so two areas never run separate checkouts of one repository at once
    and each time it asks for the next item (`NextAsync`), oldest first; so an item enqueued into a live scope goes to that
    worker. A scope with a live worker is never started again.
 4. **The governor** ticks. On a tick it orders startable scopes (no live worker, at least one queued item): scopes with

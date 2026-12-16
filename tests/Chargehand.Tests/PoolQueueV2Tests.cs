@@ -212,6 +212,25 @@ public class PoolQueueV2Tests
     }
 
     [Fact]
+    public async Task One_worker_serves_a_repository_across_its_areas_and_a_start_claims_every_queued_area()
+    {
+        using var store = SqlitePoolStore.Open(Path.Combine(Path.GetTempPath(), $"pool-shared-{Guid.NewGuid():N}.db"));
+        var now = DateTimeOffset.UtcNow;
+        var docs = await store.EnqueueAsync(new EnqueueRequest("o/r", "docs", "t1", "b"), 10, now, CancellationToken.None);
+        var api = await store.EnqueueAsync(new EnqueueRequest("o/r", "api", "t2", "b"), 10, now, CancellationToken.None);
+        var other = await store.EnqueueAsync(new EnqueueRequest("o/x", "docs", "t3", "b"), 10, now, CancellationToken.None);
+
+        var claim = await store.StartWorkerAsync(new PoolScope("o/r", "docs"), "w1", 1_000_000, now, CancellationToken.None);
+        Assert.Equal([docs!.Item.Key, api!.Item.Key], claim.Items.Select(i => i.Key).Order());
+        Assert.Equal(["o/x"], (await store.StartableAsync(CancellationToken.None)).Select(s => s.Repository));
+
+        await store.EnqueueAsync(new EnqueueRequest("o/r", "ui", "t4", "b"), 10, now, CancellationToken.None);
+        Assert.DoesNotContain(await store.StartableAsync(CancellationToken.None), s => s.Repository == "o/r");
+        await Assert.ThrowsAnyAsync<Exception>(() => store.StartWorkerAsync(new PoolScope("o/r", "ui"), "w2", 1_000_000, now, CancellationToken.None));
+        Assert.NotNull(other);
+    }
+
+    [Fact]
     public async Task A_session_item_cannot_carry_an_unknown_kind()
     {
         await using var s = await PoolServerTests.StartWithPool();
