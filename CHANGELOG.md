@@ -1,6 +1,25 @@
 # Changelog
 
 
+## v0.21.0 (2026-12-16)
+
+### Features
+- **research:** Give workers the rule rows scoped to the task and record their ids in prompt_chain (#1332)
+- **verify:** Run only the tests the diff affects, through a per-repo changed_tests command (rest of #1305) (#1341)
+- **pool:** One live worker per repository, a start claims every queued area (#1307) (#1345)
+- **prices:** Add DeepSeek gateway model rows (#1346)
+
+### Fixes
+- **docs:** Cite the rules loader as a path; a cites marker cannot sit inside a table row (#1333)
+- **research:** Refuse a malformed rules scope instead of looping or widening the rule (#1336)
+- **ci:** Run the build on docs/guide changes; claims check reads them (#1337)
+
+### Other
+- Record the ws ship scope line, fixed-delay and fetch-first gotchas (#1338)
+- Record the pool window check and what it exempts (#1340)
+
+
+
 ## v0.20.0 (2026-12-15)
 
 ### Features
