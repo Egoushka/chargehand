@@ -171,6 +171,33 @@
       "cache_read": 0.1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
       "as_of": "2026-12-13"
+    },
+    {
+      "id": "deepseek-flash",
+      "match": [
+        "(^|/)deepseek-flash(?![-.a-z0-9])",
+        "deepseek-v4[.-](?:1-)?flash(?![-.a-z0-9])"
+      ],
+      "input": 0.30,
+      "output": 1.20,
+      "cache_write": 0.30,
+      "cache_write_1h": 0.30,
+      "cache_read": 0.006,
+      "source_url": "https://api-docs.deepseek.com/quick_start/pricing/",
+      "as_of": "2026-12-16"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "match": [
+        "deepseek-v4[.-]pro(?![-.a-z0-9])"
+      ],
+      "input": 1.32,
+      "output": 3.96,
+      "cache_write": 1.32,
+      "cache_write_1h": 1.32,
+      "cache_read": 0.044,
+      "source_url": "https://api-docs.deepseek.com/quick_start/pricing/",
+      "as_of": "2026-12-16"
     }
   ],
   "engines": [
