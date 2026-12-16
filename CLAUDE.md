@@ -84,3 +84,6 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - `ws ship` reads the PR body's `Scope:` line and refuses the push when a changed file is not named there: write full repo paths, not bare file names (#1336).
 - `agent-checks` rejects `Task.Delay` in a test as a fixed sleep; bound a wait on a possible hang with `task.WaitAsync(timeout)` and assert the exception it throws (#1336).
 - Before starting a slice from a board brief, `git fetch` and look at origin/main and open PRs: another session may have shipped it (#1332 shipped Slice 4 while a duplicate was being built).
+- A new field on a published positional record (`RequestContext` and the like) goes in as an `init` property, not a constructor parameter: a parameter changes the published constructor and fails `PublicApiSnapshotTests`.
+- `ci.yml` skips prose on push (`paths-ignore`) and on PRs (the `changes` job's classify line); the two lists change together. `docs/guide` is not prose there, because the build job's `chargehand claims check` reads it (#1335).
+- agent-checks reads an added `|| true` in a workflow as a weakened gate; write the step so no exit code needs swallowing (awk instead of `grep -v ... || true`).
