@@ -110,7 +110,8 @@ public sealed partial class SqlitePoolStore : IDisposable
         var scopes = new List<PoolScope>();
         while (reader.Read())
             scopes.Add(new PoolScope(reader.GetString(0), reader.GetString(1)));
-        return Task.FromResult<IReadOnlyList<PoolScope>>(scopes);
+        // One worker takes the whole repository, so a repository is one startable scope: the area of its best-ranked item.
+        return Task.FromResult<IReadOnlyList<PoolScope>>(scopes.DistinctBy(s => s.Repository).ToList());
     }
 
     /// <summary>Records one reason on every queued item at once, touching only the rows that carry another, so a hold that stands writes nothing on the next tick.</summary>

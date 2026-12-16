@@ -45,7 +45,7 @@ public sealed class PoolIssueSizeTests
     public async Task Has_open_item_for_issue()
     {
         using var kit = new PoolKit();
-        var item = await kit.AddAsync("docs", "Fix it", issue: 7, size: "L");
+        var item = await kit.AddAsync("docs", "Fix it", repository: "owner/repo", issue: 7, size: "L");
         Assert.Equal(7, item.Issue);
         Assert.Equal("L", item.Size);
         Assert.True(await kit.Pool.HasOpenItemAsync("owner/repo", 7, CancellationToken.None));

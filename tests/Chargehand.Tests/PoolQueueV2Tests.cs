@@ -221,7 +221,7 @@ public class PoolQueueV2Tests
         var other = await store.EnqueueAsync(new EnqueueRequest("o/x", "docs", "t3", "b"), 10, now, CancellationToken.None);
 
         var claim = await store.StartWorkerAsync(new PoolScope("o/r", "docs"), "w1", 1_000_000, now, CancellationToken.None);
-        Assert.Equal([docs!.Item.Key, api!.Item.Key], claim.Items.Select(i => i.Key).Order());
+        Assert.Equal(new[] { docs!.Item.Key, api!.Item.Key }.Order(), claim.Items.Select(i => i.Key).Order());
         Assert.Equal(["o/x"], (await store.StartableAsync(CancellationToken.None)).Select(s => s.Repository));
 
         await store.EnqueueAsync(new EnqueueRequest("o/r", "ui", "t4", "b"), 10, now, CancellationToken.None);
