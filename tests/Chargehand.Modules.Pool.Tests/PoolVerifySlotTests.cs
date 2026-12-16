@@ -39,7 +39,7 @@ public sealed class PoolVerifySlotTests
 
         var second = await kit.Pool.TickAsync(None);
         Assert.NotNull(second.Worker);
-        Assert.Equal(new PoolScope("owner/repo", "b"), kit.Starter.Requests[1].Scope);
+        Assert.Equal(new PoolScope(PoolKit.RepositoryOf("b"), "b"), kit.Starter.Requests[1].Scope);
     }
 
     [Fact]

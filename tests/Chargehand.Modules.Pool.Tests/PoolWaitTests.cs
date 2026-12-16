@@ -49,7 +49,7 @@ public sealed class PoolWaitTests
         Assert.Empty(third);
         Assert.Equal(1, planner.Calls);
         Assert.Contains("merged", queued.Body, StringComparison.Ordinal);
-        Assert.Equal(new PoolScope("owner/repo", "docs"), queued.Scope);
+        Assert.Equal(new PoolScope(PoolKit.RepositoryOf("docs"), "docs"), queued.Scope);
         Assert.Equal(41, queued.Issue);
         Assert.Equal("S", queued.Size);
         var all = await kit.Pool.ItemsAsync(null, None);

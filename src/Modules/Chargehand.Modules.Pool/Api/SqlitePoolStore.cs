@@ -90,16 +90,18 @@ public sealed partial class SqlitePoolStore : IDisposable
         SqliteConnection.ClearPool(pooled);
     }
 
-    /// <summary>Scopes with queued items and no live worker: pull requests first, then priority raised by age, then the oldest item. An item's age is the number of items the pool
-    /// finished after it was queued, so it rises at the pool's own pace and no rate is configured: an item queued behind higher priorities overtakes them once that many have finished
-    /// ahead of it, instead of waiting for good (items queued on 2026-12-06 were still waiting on 2026-12-15 while newer ones ran).</summary>
+    /// <summary>Scopes with queued items and no live worker, one repository at a time (a repository with a live worker in any area is not startable in another: the worker that starts
+    /// claims every queued item of the repository, not only its own area, so two areas of one repository never run their own checkout at once): pull requests first, then priority
+    /// raised by age, then the oldest item. An item's age is the number of items the pool finished after it was queued, so it rises at the pool's own pace and no rate is configured:
+    /// an item queued behind higher priorities overtakes them once that many have finished ahead of it, instead of waiting for good (items queued on 2026-12-06 were still waiting on
+    /// 2026-12-15 while newer ones ran).</summary>
     public Task<IReadOnlyList<PoolScope>> StartableAsync(CancellationToken ct)
     {
         using var db = Connect(connection);
         using var cmd = Command(db, null, """
             SELECT i.repository, i.area FROM items i
             WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (
-                SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.area = i.area AND w.released_at IS NULL)
+                SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.released_at IS NULL)
             GROUP BY i.repository, i.area
             ORDER BY MAX(i.pull_request IS NOT NULL) DESC,
                 MAX(i.priority + (SELECT COUNT(*) FROM items d WHERE d.status = 'done' AND d.done_at > i.enqueued_at)) DESC, MIN(i.enqueued_at), MIN(i.rowid);
@@ -108,7 +110,8 @@ public sealed partial class SqlitePoolStore : IDisposable
         var scopes = new List<PoolScope>();
         while (reader.Read())
             scopes.Add(new PoolScope(reader.GetString(0), reader.GetString(1)));
-        return Task.FromResult<IReadOnlyList<PoolScope>>(scopes);
+        // One worker takes the whole repository, so a repository is one startable scope: the area of its best-ranked item.
+        return Task.FromResult<IReadOnlyList<PoolScope>>(scopes.DistinctBy(s => s.Repository).ToList());
     }
 
     /// <summary>Records one reason on every queued item at once, touching only the rows that carry another, so a hold that stands writes nothing on the next tick.</summary>
@@ -119,25 +122,27 @@ public sealed partial class SqlitePoolStore : IDisposable
             return cmd.ExecuteNonQuery();
         }, ct);
 
-    /// <summary>Records why the scope did not start on every one of its queued items.</summary>
+    /// <summary>Records why the repository did not start on every one of its queued items, in every area: one worker takes the whole repository, so a hold on one area's scope is a
+    /// hold on all of them.</summary>
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL;",
-                ("$reason", reason), ("$repo", scope.Repository), ("$area", scope.Area));
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND status = 'queued' AND kind IS NULL;",
+                ("$reason", reason), ("$repo", scope.Repository));
             return cmd.ExecuteNonQuery();
         }, ct);
 
-    /// <summary>Starts a worker for the scope, claims queued items oldest first up to <paramref name="maxBytes"/> of title and body (always at least one) and
-    /// takes the latest untaken card.</summary>
+    /// <summary>Starts a worker for the scope, claims every queued item of the repository oldest first (every area shares the repository's one live worker) up to
+    /// <paramref name="maxBytes"/> of title and body (always at least one) and takes the latest untaken card. The live-worker check runs again here, inside the same
+    /// transaction as the insert: a recheck right before start, so a repository another process just started in between is never started twice.</summary>
     public Task<PoolClaim> StartWorkerAsync(PoolScope scope, string worker, long maxBytes, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using (var live = Command(db, tx, "SELECT COUNT(*) FROM workers WHERE repository = $repo AND area = $area AND released_at IS NULL;",
-                ("$repo", scope.Repository), ("$area", scope.Area)))
+            using (var live = Command(db, tx, "SELECT COUNT(*) FROM workers WHERE repository = $repo AND released_at IS NULL;",
+                ("$repo", scope.Repository)))
             {
                 if (Convert.ToInt64(live.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
-                    throw new InvalidOperationException("the scope already has a live worker");
+                    throw new InvalidOperationException("the repository already has a live worker");
             }
             using (var insert = Command(db, tx, "INSERT INTO workers (id, repository, area, started_at) VALUES ($id, $repo, $area, $at);",
                 ("$id", worker), ("$repo", scope.Repository), ("$area", scope.Area), ("$at", Stamp(now))))
@@ -284,11 +289,13 @@ public sealed partial class SqlitePoolStore : IDisposable
         return true;
     }
 
+    /// <summary>Every queued item of the repository, any area: the worker that claims one area's batch claims the whole repository's, so two areas never run their own checkout
+    /// of the same repository at once.</summary>
     private static List<PoolItem> ClaimQueued(SqliteConnection db, SqliteTransaction tx, PoolScope scope, string worker, long maxBytes, DateTimeOffset now)
     {
         List<PoolItem> queued;
-        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL ORDER BY enqueued_at, rowid;",
-            ("$repo", scope.Repository), ("$area", scope.Area)))
+        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND status = 'queued' AND kind IS NULL ORDER BY enqueued_at, rowid;",
+            ("$repo", scope.Repository)))
             queued = ReadItems(select);
         long bytes = 0;
         queued = queued.TakeWhile((item, i) => (bytes += Encoding.UTF8.GetByteCount(item.Title) + Encoding.UTF8.GetByteCount(item.Body)) <= maxBytes || i == 0).ToList();

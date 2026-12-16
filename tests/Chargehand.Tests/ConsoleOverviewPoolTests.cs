@@ -25,8 +25,8 @@ public class ConsoleOverviewPoolTests
         return (new TaskPool(store, PoolOn, [], new AcceptingStarter(), rig.Clock), store);
     }
 
-    private static Task<EnqueueResult> Add(TaskPool pool, string area, string title, int priority = 0, int? pr = null) =>
-        pool.EnqueueAsync(new EnqueueRequest("o/r", area, title, "SECRET-BODY " + title, priority, pr), CancellationToken.None);
+    private static Task<EnqueueResult> Add(TaskPool pool, string area, string title, int priority = 0, int? pr = null, string repository = "o/r") =>
+        pool.EnqueueAsync(new EnqueueRequest(repository, area, title, "SECRET-BODY " + title, priority, pr), CancellationToken.None);
 
     [Fact]
     public async Task The_owners_overview_pool_lists_queued_workers_and_done_without_any_body()
@@ -34,7 +34,7 @@ public class ConsoleOverviewPoolTests
         await using var rig = await ConsoleRig.StartAsync(pool: dir => PoolOn with { Database = Path.Combine(dir, "pool.db") });
         var (pool, store) = SeedPool(rig);
         using var handle = store;
-        await Add(pool, "a", "one");
+        await Add(pool, "a", "one", repository: "o/x");
         rig.Clock.Advance(TimeSpan.FromSeconds(1));
         await Add(pool, "b", "two", priority: 2, pr: 7);
         var worker = (await pool.TickAsync(CancellationToken.None)).Worker!;
@@ -48,7 +48,7 @@ public class ConsoleOverviewPoolTests
         Assert.Equal((worker, "o/r", 0, 1), (live.GetProperty("id").GetString(), live.GetProperty("repository").GetString(), live.GetProperty("tokens").GetInt32(), live.GetProperty("items").GetInt32()));
         Assert.True(live.TryGetProperty("started_at", out _));
         var queued = Assert.Single(p.GetProperty("queued").EnumerateArray());
-        Assert.Equal(("o/r", "a", "one", 0), (queued.GetProperty("repository").GetString(), queued.GetProperty("area").GetString(), queued.GetProperty("title").GetString(), queued.GetProperty("priority").GetInt32()));
+        Assert.Equal(("o/x", "a", "one", 0), (queued.GetProperty("repository").GetString(), queued.GetProperty("area").GetString(), queued.GetProperty("title").GetString(), queued.GetProperty("priority").GetInt32()));
         Assert.False(queued.TryGetProperty("pull_request", out _));
         Assert.True(queued.TryGetProperty("enqueued_at", out _));
         Assert.Empty(p.GetProperty("done").EnumerateArray());

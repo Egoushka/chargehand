@@ -41,7 +41,7 @@ public sealed class PoolTests
         Assert.NotNull(second.Worker);
         Assert.Equal(2, kit.Starter.Requests.Count);
         Assert.Equal(a, kit.Starter.Requests[0].Items.Select(i => i.Key));
-        Assert.Equal(new PoolScope("owner/repo", "a"), kit.Starter.Requests[0].Scope);
+        Assert.Equal(new PoolScope(PoolKit.RepositoryOf("a"), "a"), kit.Starter.Requests[0].Scope);
         Assert.Equal(b, kit.Starter.Requests[1].Items.Select(i => i.Key));
         Assert.Empty((await kit.Pool.NextAsync(first.Worker!, None)).Items);
         Assert.Empty((await kit.Pool.NextAsync(second.Worker!, None)).Items);
@@ -153,7 +153,7 @@ public sealed class PoolTests
         Assert.Equal("decisions", held.Reason);
         Assert.Equal("decisions", heldAgain.Reason);
         Assert.Empty(kit.Starter.Requests);
-        Assert.All(await kit.Pool.ItemsAsync(new PoolScope("owner/repo", "b"), None), i => Assert.Equal("decisions", i.Reason));
+        Assert.All(await kit.Pool.ItemsAsync(new PoolScope(PoolKit.RepositoryOf("b"), "b"), None), i => Assert.Equal("decisions", i.Reason));
 
         open = 5;
         var started = await kit.Pool.TickAsync(None);
@@ -196,11 +196,11 @@ public sealed class PoolTests
 
         var tick = await kit.Pool.TickAsync(None);
 
-        Assert.Equal(new PoolScope("owner/repo", "b"), tick.Scope);
+        Assert.Equal(new PoolScope(PoolKit.RepositoryOf("b"), "b"), tick.Scope);
         Assert.NotNull(tick.Worker);
         Assert.Equal(["a", "b"], kit.Starter.Requests.Select(r => r.Scope.Area));
         Assert.Equal(behind.Key, Assert.Single(kit.Starter.Requests[1].Items).Key);
-        var refused = Assert.Single(await kit.Pool.ItemsAsync(new PoolScope("owner/repo", "a"), None));
+        var refused = Assert.Single(await kit.Pool.ItemsAsync(new PoolScope(PoolKit.RepositoryOf("a"), "a"), None));
         Assert.Equal((PoolStatus.Queued, "starter"), (refused.Status, refused.Reason));
     }
 
@@ -209,17 +209,16 @@ public sealed class PoolTests
     {
         using var kit = new PoolKit();
         foreach (var repository in new[] { "owner/one", "owner/two", "owner/three" })
-            foreach (var area in new[] { "a", "b", "c" })
-                await kit.AddAsync(area, $"{repository} {area}", repository: repository);
+            await kit.AddAsync("a", repository, repository: repository);
         kit.Starter.Refusal = "the daily cap is used up";
 
         var tick = await kit.Pool.TickAsync(None);
 
         Assert.Equal(("starter", "the daily cap is used up"), (tick.Reason, tick.Detail));
-        Assert.Equal(["owner/one", "owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
+        Assert.Equal(["owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
         var items = await kit.Pool.ItemsAsync(null, None);
         Assert.All(items, i => Assert.Equal(PoolStatus.Queued, i.Status));
-        Assert.Equal(3, items.Count(i => i.Reason == "starter"));
+        Assert.Equal(2, items.Count(i => i.Reason == "starter"));
         Assert.All(await kit.Pool.WorkersAsync(None), w => Assert.NotNull(w.ReleasedAt));
 
         kit.Starter.Refusal = null;
@@ -240,7 +239,7 @@ public sealed class PoolTests
         var tick = await kit.Pool.TickAsync(None);
 
         Assert.NotNull(tick.Worker);
-        Assert.Equal(["owner/one", "owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
+        Assert.Equal(["owner/one", "owner/two"], kit.Starter.Requests.Select(r => r.Scope.Repository));
     }
 
     [Fact]
@@ -268,9 +267,9 @@ public sealed class PoolTests
 
         var tick = await kit.Pool.TickAsync(None);
 
-        Assert.Equal(new PoolScope("owner/repo", "b"), tick.Scope);
+        Assert.Equal(new PoolScope(PoolKit.RepositoryOf("b"), "b"), tick.Scope);
         Assert.NotNull(tick.Worker);
-        var held = Assert.Single(await kit.Pool.ItemsAsync(new PoolScope("owner/repo", "a"), None));
+        var held = Assert.Single(await kit.Pool.ItemsAsync(new PoolScope(PoolKit.RepositoryOf("a"), "a"), None));
         Assert.Equal((PoolStatus.Queued, "starter"), (held.Status, held.Reason));
         Assert.Single(await kit.Pool.WorkersAsync(None), w => w.ReleasedAt is null);
     }
@@ -296,7 +295,7 @@ public sealed class PoolTests
 
         var tick = await kit.Pool.TickAsync(None);
 
-        Assert.Equal((new PoolScope("owner/repo", "a"), "box", "memory is short"), (tick.Scope, tick.Reason, tick.Detail));
+        Assert.Equal((new PoolScope(PoolKit.RepositoryOf("a"), "a"), "box", "memory is short"), (tick.Scope, tick.Reason, tick.Detail));
         Assert.All(await kit.Pool.ItemsAsync(null, None), i => Assert.Equal("box", i.Reason));
     }
 
@@ -436,7 +435,7 @@ public sealed class PoolTests
         Assert.Equal(PoolStatus.Queued, items[1].Status);
         Assert.Equal(4, items[1].Priority);
         Assert.Equal("body of queued", items[1].Body);
-        var card = await kit.Pool.CardAsync(new PoolScope("owner/repo", "a"), None);
+        var card = await kit.Pool.CardAsync(new PoolScope(PoolKit.RepositoryOf("a"), "a"), None);
         Assert.Equal("all of it", card?.Left);
         Assert.Equal(2, (await kit.Pool.WorkersAsync(None)).Count);
     }
@@ -476,7 +475,7 @@ public sealed class PoolTests
 
         Assert.Equal(keys.Take(2), kit.Starter.Requests[0].Items.Select(i => i.Key));
         Assert.Equal(huge.Key, Assert.Single(kit.Starter.Requests[1].Items).Key);
-        var queued = (await kit.Pool.ItemsAsync(new PoolScope("owner/repo", "a"), None)).Where(i => i.Status == PoolStatus.Queued);
+        var queued = (await kit.Pool.ItemsAsync(new PoolScope(PoolKit.RepositoryOf("a"), "a"), None)).Where(i => i.Status == PoolStatus.Queued);
         Assert.Equal(keys.Skip(2), queued.Select(i => i.Key));
         Assert.Equal(keys.Skip(2), (await kit.Pool.NextAsync(worker, None)).Items.Select(i => i.Key));
         Assert.Empty((await kit.Pool.NextAsync(lone, None)).Items);

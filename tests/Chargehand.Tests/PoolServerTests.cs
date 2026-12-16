@@ -39,7 +39,7 @@ public class PoolServerTests
                 Pool = new TaskPoolSettings(Database: Path.Combine(root, "pool.db")),
                 Profile = (settings.Profile ?? Runs.Profile(root)) with
                 {
-                    Automation = new AutomationSettings(new AutomationGitHub(new Dictionary<string, AutomationRepository> { ["owner/repo"] = new(root) })),
+                    Automation = new AutomationSettings(new AutomationGitHub(new Dictionary<string, AutomationRepository> { ["owner/repo"] = new(root), ["owner/other"] = new(root) })),
                 },
             });
 
@@ -239,7 +239,7 @@ public class PoolServerTests
         await using var s = await StartWithPool();
         await using var client = await Connect(s, TestServer.Key);
         Assert.Contains(CancelTool.Name, (await client.ListToolsAsync()).Select(t => t.Name));
-        var queued = JsonDocument.Parse(Text(await client.CallToolAsync(EnqueueTool.Name, Enqueue(title: "one")))).RootElement.GetProperty("key").GetString()!;
+        var queued = JsonDocument.Parse(Text(await client.CallToolAsync(EnqueueTool.Name, Enqueue(repository: "owner/other", title: "one")))).RootElement.GetProperty("key").GetString()!;
         var held = JsonDocument.Parse(Text(await client.CallToolAsync(EnqueueTool.Name, new Dictionary<string, object?> { ["repository"] = "owner/repo", ["area"] = "api", ["title"] = "two", ["body"] = "b" }))).RootElement.GetProperty("key").GetString()!;
         using (var store = SqlitePoolStore.Open(Path.Combine(s.WorkerRoot, "pool.db")))
             await store.StartWorkerAsync(new PoolScope("owner/repo", "api"), "w-held", 1 << 20, DateTimeOffset.UtcNow, CancellationToken.None);

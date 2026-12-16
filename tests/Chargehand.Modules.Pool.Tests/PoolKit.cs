@@ -32,13 +32,16 @@ internal sealed class PoolKit : IDisposable
 
     public FakeStarter Starter { get; } = new();
 
-    public async Task<PoolItem> AddAsync(string area, string title, int priority = 0, int? pullRequest = null, string repository = "owner/repo", string? body = null, int? issue = null, string? size = null)
+    public async Task<PoolItem> AddAsync(string area, string title, int priority = 0, int? pullRequest = null, string? repository = null, string? body = null, int? issue = null, string? size = null)
     {
-        var result = await Pool.EnqueueAsync(new EnqueueRequest(repository, area, title, body ?? "body of " + title, priority, pullRequest, Issue: issue, Size: size), CancellationToken.None);
+        var result = await Pool.EnqueueAsync(new EnqueueRequest(repository ?? RepositoryOf(area), area, title, body ?? "body of " + title, priority, pullRequest, Issue: issue, Size: size), CancellationToken.None);
         Assert.Null(result.Refusal);
         Time.Advance(TimeSpan.FromSeconds(1));
         return result.Item!.Item;
     }
+
+    /// <summary>One worker runs per repository, so a test that needs two scopes needs two repositories: each area gets its own unless the test names one.</summary>
+    public static string RepositoryOf(string area) => "owner/repo-" + area;
 
     public void Reopen(params IPoolCheck[] checks)
     {
