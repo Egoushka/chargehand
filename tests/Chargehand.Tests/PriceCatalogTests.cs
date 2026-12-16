@@ -54,6 +54,8 @@ public class PriceCatalogTests
     [InlineData("claude-sonnet-4-6", 3, 15)]
     [InlineData("claude-haiku-4-5", 1, 5)]
     [InlineData("claude-fable-5-2", 8, 40)]
+    [InlineData("bifrost/opencode-go-plan/deepseek-v4.1-flash", 0.30, 1.20)]
+    [InlineData("deepseek-api/deepseek-flash", 0.30, 1.20)]
     public void A_model_id_or_alias_finds_the_first_matching_row(string model, decimal input, decimal output)
     {
         Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
