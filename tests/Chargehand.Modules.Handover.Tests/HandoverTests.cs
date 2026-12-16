@@ -489,6 +489,27 @@ public class HandoverTests
         Assert.Equal(["make", "check"], verifier.Calls.Single().Argv);
     }
 
+    /// <summary>Issue 1305: a repository of several files whose diff touches one runs only that file's tests (and whatever typecheck the profile's command runs for it), with the
+    /// full command left to the pull request's own CI.</summary>
+    [Fact]
+    public async Task A_changed_tests_command_runs_on_only_the_touched_path_instead_of_the_full_verify()
+    {
+        using var f = new Fixture(source: s => File.WriteAllText(Path.Combine(s, "untouched.txt"), "base\n"));
+        var verifier = new FakeVerifier();
+        await new Handover(verifier, new FakePullRequests()).RunAsync(f.Input(with: i => i with { VerifyCommand = ["make", "check"], ChangedTestsCommand = ["make", "changed"] }), default);
+        Assert.Equal(["make", "changed", "retry.txt"], verifier.Calls.Single().Argv);
+    }
+
+    /// <summary>A repository whose profile sets no <c>changed_tests</c> command still runs its detected (or requested) command in full.</summary>
+    [Fact]
+    public async Task A_repository_with_no_changed_tests_command_still_runs_its_full_command()
+    {
+        using var f = new Fixture();
+        var verifier = new FakeVerifier();
+        await new Handover(verifier, new FakePullRequests()).RunAsync(f.Input(with: i => i with { VerifyCommand = ["make", "check"] }), default);
+        Assert.Equal(["make", "check"], verifier.Calls.Single().Argv);
+    }
+
     [Fact]
     public async Task Push_rejected_keeps_the_bundle_and_never_shows_the_credential()
     {

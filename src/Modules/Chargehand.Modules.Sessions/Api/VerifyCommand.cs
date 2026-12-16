@@ -22,6 +22,11 @@ public static class VerifyCommand
     public static VerifyPlan? Resolve(IReadOnlyList<string>? requested, string directory) =>
         requested is { Count: > 0 } && !IsNoOp(requested) ? new VerifyPlan(requested, "request") : Detect(directory);
 
+    /// <summary>Issue 1305: the profile's changed-tests command with the branch's changed paths appended, so only their tests (and whatever typecheck the command itself runs for them) run;
+    /// null without a usable command or with no changed paths, so the caller falls back to <see cref="Resolve"/>'s full command. The full suite still runs in the pull request's CI.</summary>
+    public static VerifyPlan? Changed(IReadOnlyList<string>? changedTestsCommand, IReadOnlyList<string> changedPaths) =>
+        changedTestsCommand is not { Count: > 0 } || IsNoOp(changedTestsCommand) || changedPaths.Count == 0 ? null : new VerifyPlan([.. changedTestsCommand, .. changedPaths], "changed");
+
     /// <summary>ADR 0078: the check a repository declares, with nothing detected: the request's (the profile's <c>driven.services.verify</c> is merged into it), then
     /// <c>scripts/check.sh</c>. Null: none, and CI is the only check.</summary>
     public static VerifyPlan? Declared(IReadOnlyList<string>? requested, string directory) =>

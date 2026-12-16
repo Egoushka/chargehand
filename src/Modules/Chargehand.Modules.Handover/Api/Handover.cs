@@ -39,11 +39,13 @@ namespace Chargehand.Modules.Handover.Api;
 /// <param name="BlindTask">Issue 789: the input is the blind task's own handover; every changed path must be a test, and the bundle is the artifact.</param>
 /// <param name="BlindSkipped">Issue 789: why a blind task's tests are missing for this input (it asked for them); recorded in the verification as <c>blind: skipped</c>. Null: nothing to record.</param>
 /// <param name="MutationShare">Issue 788: the share of mutants of the changed lines the tests must kill, 0 to 1, checked by the handover's mutation tester; null: not checked.</param>
+/// <param name="ChangedTestsCommand">Issue 1305: the profile's <c>driven.services.changed_tests</c> command for the repository; with the branch's changed paths appended, it replaces
+/// <paramref name="VerifyCommand"/>'s resolved command for chargehand's own verification. Null: that verification always runs the full command; the pull request's CI runs the full suite either way.</param>
 public sealed record HandoverInput(string RunId, string OutDirectory, string SourceRepository, string BaseCommit, string Branch, string RemoteUrl, string BaseBranch,
     string Title, string Body, string ScratchRoot, PushCredential? Credential, IReadOnlyList<string>? VerifyCommand = null, IReadOnlyList<string>? Secrets = null,
     bool AllowCiChanges = false, bool AllowNoTests = false, bool AllowLocalRemote = false, TimeSpan? VerifyTimeout = null, Action<HandoverEvent>? Report = null, bool Partial = false, string? PolicyNote = null, string? Goal = null, bool UpdateReused = false, string? FallbackBaseBranch = null, bool LocalOnly = false, Provenance? Provenance = null, bool Bare = false,
     bool CiVerifies = false, IReadOnlyList<string>? PrePushCheck = null, CommitIdentity? Identity = null, double? MutationShare = null,
-    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null, bool VerifyOnly = false);
+    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null, bool VerifyOnly = false, IReadOnlyList<string>? ChangedTestsCommand = null);
 
 /// <summary>One step of a handover that has just ended; <paramref name="Detail"/> never carries a credential.</summary>
 public sealed record HandoverEvent(RunEventKind Kind, string Detail, string? PrUrl = null);
@@ -212,7 +214,7 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
             return null;
         if (input.CiVerifies)
             return await CiVerdictAsync(run, ct);
-        var plan = VerifyCommand.Resolve(input.VerifyCommand, run.Scratch);
+        var plan = VerifyCommand.Changed(input.ChangedTestsCommand, changed) ?? VerifyCommand.Resolve(input.VerifyCommand, run.Scratch);
         run.VerificationPaths = VerifyCommand.VerificationPaths(changed, plan);
         if (plan is null)
         {
