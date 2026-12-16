@@ -21,7 +21,10 @@ public sealed class ContainerVerifier(IContainerEngine engine, IWorkspaceEngine 
 
     private const int LogBytes = 64 * 1024;
     private static readonly TimeSpan DefaultPoll = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan DefaultSlack = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long past the verification's own timeout the container may run before it is killed as stuck: a tenth of the timeout itself (so a longer allowance also gets a longer
+    /// grace for the checkout and typecheck chargehand's wrapper does before the command), never under 30 seconds.</summary>
+    private static TimeSpan DefaultSlack(TimeSpan timeout) => TimeSpan.FromSeconds(Math.Max(30, timeout.TotalSeconds * 0.1));
 
     public async Task<VerificationRecord> VerifyAsync(BranchVerification verification, CancellationToken ct)
     {
@@ -41,7 +44,7 @@ public sealed class ContainerVerifier(IContainerEngine engine, IWorkspaceEngine 
         var started = Stopwatch.StartNew();
         try
         {
-            var deadline = verification.Timeout + (slack ?? DefaultSlack);
+            var deadline = verification.Timeout + (slack ?? DefaultSlack(verification.Timeout));
             ContainerState state;
             while (true)
             {

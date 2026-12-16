@@ -255,7 +255,8 @@ public sealed partial class TaskRunner
         handover.RunAsync(new HandoverInput(fixRun, outDirectory, settings.SourcePath, settings.BaseCommit, f.Branch, settings.RemoteUrl, settings.BaseBranch, PullRequestTitle.Of(task.Title, task.Goal),
             $"CI fix attempt {request.Attempt}", settings.ScratchRoot, settings.Push, settings.Request.Context.Verify, [.. settings.ModelEnvironment.Values], AllowLocalRemote: settings.AllowLocalRemote, LocalOnly: settings.LocalOnly,
             Report: e => { if (e.Kind != RunEventKind.PrOpened) Publish(task.Id, e.Kind, e.Detail, s => s with { Branch = e.Kind == RunEventKind.Pushed ? f.Branch : null }); },
-            Provenance: TaskProvenance.Of(task, fixRun, spent, ModelOf(fixRun), settings.ClaudeVersion, settings.Agent), CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity), token);
+            Provenance: TaskProvenance.Of(task, fixRun, spent, ModelOf(fixRun), settings.ClaudeVersion, settings.Agent), CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
+            ChangedTestsCommand: settings.Shared?.ChangedTests), token);
 
     /// <summary>The pull request's checks and the CI fix attempts, kept for the console (CHARGEHAND-214).</summary>
     private IntegrationWatch WatchOf(ResolvedTask task, PullRequestRef pr)
@@ -288,7 +289,7 @@ public sealed partial class TaskRunner
             Goal: task.Goal, UpdateReused: !partial && task.From?.Pushed is null, PolicyNote: stack is null && settings.Integration is { } integrator && integrator.Remote(settings.RemoteUrl) is { } repository ? integrator.Describe(repository, partial) : null,
             FallbackBaseBranch: stack?.PullRequestBase is null ? null : settings.BaseBranch,
             Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion, settings.Agent), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
-            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly), ct);
+            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly, ChangedTestsCommand: settings.Shared?.ChangedTests), ct);
 
     /// <summary>ADR 0078: under mise the repository's CI verifies. ADR 0075: so it does for a Gradle repository whose session image has no JDK, where the detected command could only fail.</summary>
     private bool CiVerifies => settings.Mise is not null || settings.Shared is { NoJdk: true };

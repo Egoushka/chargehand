@@ -11,8 +11,11 @@ namespace Chargehand.Modules.Sessions.Api;
 /// <param name="Repositories">Per <c>owner/repo</c>: the test services started on the batch network for the batch's lifetime.</param>
 /// <param name="Verify">Per <c>owner/repo</c>: the command that verifies a branch when the request names none, as an argument vector. For a suite the verifier
 /// cannot run as is: tests that start their own containers (Testcontainers) find no engine there, and a command can skip them or point them at a service above.</param>
+/// <param name="ChangedTests">Issue 1305: per <c>owner/repo</c>, the command the verifier runs instead of <see cref="Verify"/> when a branch's diff names changed paths, with
+/// those paths appended as its last arguments; the command decides what of its own suite and typecheck those paths need. The full suite still runs in the pull request's CI.</param>
 public sealed partial record DrivenSharedServices(IReadOnlyList<string>? Caches = null, IReadOnlyDictionary<string, string>? Images = null,
-    IReadOnlyDictionary<string, IReadOnlyList<DrivenTestService>>? Repositories = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Verify = null)
+    IReadOnlyDictionary<string, IReadOnlyList<DrivenTestService>>? Repositories = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Verify = null,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? ChangedTests = null)
 {
     /// <summary>The ecosystems a cache volume exists for; a cache is keyed by ecosystem and repository.</summary>
     public static readonly IReadOnlyList<string> CacheEcosystems = ["nuget", "npm", "pip", "gradle", "maven"];
@@ -25,21 +28,26 @@ public sealed partial record DrivenSharedServices(IReadOnlyList<string>? Caches 
     public IReadOnlyList<string>? VerifyFor(IReadOnlyList<string>? requested, string repository) =>
         requested is { Count: > 0 } ? requested : Verify?.FirstOrDefault(v => string.Equals(v.Key, repository, StringComparison.OrdinalIgnoreCase)).Value;
 
+    /// <summary><paramref name="repository"/>'s command from <see cref="ChangedTests"/> (compared without regard to case); null when none is set, so the caller verifies with the full command instead.</summary>
+    public IReadOnlyList<string>? ChangedTestsFor(string repository) =>
+        ChangedTests?.FirstOrDefault(v => string.Equals(v.Key, repository, StringComparison.OrdinalIgnoreCase)).Value;
+
     /// <summary>Throws an invalid_request error naming the key when a value cannot work.</summary>
     /// <param name="sessionImages"><c>driven.images</c>.</param>
     public void Validate(IReadOnlyList<string>? sessionImages) => SettingsValidation.ThrowIfFailed(new DrivenSharedServicesValidator().Validate(null, new DrivenSharedServicesCheck(this, sessionImages)),
         "driven.services", "Fix driven.services in the profile; docs/guide/driven.md lists the keys.");
 
-    internal List<string> Problems(IReadOnlyList<string>? sessionImages) => [.. CacheProblems(), .. ImageProblems(sessionImages), .. RepositoryProblems(), .. VerifyProblems()];
+    internal List<string> Problems(IReadOnlyList<string>? sessionImages) =>
+        [.. CacheProblems(), .. ImageProblems(sessionImages), .. RepositoryProblems(), .. VerifyProblems(Verify, "verify"), .. VerifyProblems(ChangedTests, "changed_tests")];
 
-    private IEnumerable<string> VerifyProblems()
+    private static IEnumerable<string> VerifyProblems(IReadOnlyDictionary<string, IReadOnlyList<string>>? commands, string key)
     {
-        foreach (var (repository, argv) in Verify ?? new Dictionary<string, IReadOnlyList<string>>())
+        foreach (var (repository, argv) in commands ?? new Dictionary<string, IReadOnlyList<string>>())
         {
             if (!RepositoryName().IsMatch(repository))
-                yield return $"verify key '{repository}' must be owner/repo";
+                yield return $"{key} key '{repository}' must be owner/repo";
             if (argv.Count == 0 || string.IsNullOrWhiteSpace(argv[0]))
-                yield return $"verify.{repository} must name a command";
+                yield return $"{key}.{repository} must name a command";
         }
     }
 
