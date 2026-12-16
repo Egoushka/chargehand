@@ -2,13 +2,13 @@ name: ci
 
 # Every pull request runs the jobs here, and the last one posts `fast-tier` for a same-repository pull request (ADR 0033,
 # amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). The full suite runs on push to main, after the merge: a push that changes only the
-# prose files below runs nothing, and a newer push to main supersedes a run still in flight (the build job takes about 24
+# prose files below runs nothing (docs/guide is not among them: the build job's claims check reads it), and a newer push to main supersedes a run still in flight (the build job takes about 24
 # minutes, so a burst of merges used to queue one full run each; the newest commit is the one that must be green).
 on:
   pull_request:
   push:
     branches: [main]
-    paths-ignore: [README.md, ROADMAP.md, CONTRIBUTING.md, "docs/**/*.md"]
+    paths-ignore: [README.md, ROADMAP.md, CONTRIBUTING.md, "docs/*.md", "docs/adr/**/*.md", "docs/plans/**/*.md", "docs/specs/**/*.md", "docs/spikes/**/*.md", "docs/listings/**/*.md"]
 
 permissions:
   contents: read
@@ -38,7 +38,8 @@ jobs:
           code=true
           if [ -n "$PR" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
-            other=$(echo "$files" | grep -vE '^(README\.md|ROADMAP\.md|CONTRIBUTING\.md|docs/.*\.md)$' || true)
+            # docs/guide counts as code: the build job's claims check reads it. Keep this list and push paths-ignore above in step.
+            other=$(echo "$files" | grep -E '^docs/guide/' || echo "$files" | grep -vE '^(README\.md|ROADMAP\.md|CONTRIBUTING\.md|docs/.*\.md)$' || true)
             if [ -n "$files" ] && [ -z "$other" ]; then
               code=false
             fi
