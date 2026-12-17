@@ -46,9 +46,15 @@ public interface ILandingBoardPoster
 /// <param name="Root">The service's directory: <c>repos/&lt;owner&gt;/&lt;name&gt;.git</c>, <c>ledger.jsonl</c>, <c>verdicts.jsonl</c>, <c>work/</c>. Keep it where a deploy does not wipe it.</param>
 /// <param name="Literals">Credential values that must never appear in a landed change.</param>
 /// <param name="Terms">Private terms that must never reach a remote.</param>
+/// <param name="ProofStore">The proof record store (tcache/2), or null for the default <c>TCACHE_STORE</c> endpoint.</param>
+/// <param name="ProofProver">The prover's attestation endpoint, or null for the default <c>TCACHE_PROVER</c> endpoint.</param>
+/// <param name="ProofPinFile">Where the dispatcher's Ed25519 public key is pinned, or null for <c>~/.cache/tcache/pubkey</c>.</param>
 public sealed record LandingOptions(
     string Root,
     string CommitterName = "chargehand-landing",
     string CommitterEmail = "landing@chargehand.invalid",
     IReadOnlyList<string>? Literals = null,
-    IReadOnlyList<string>? Terms = null);
+    IReadOnlyList<string>? Terms = null,
+    string? ProofStore = null,
+    string? ProofProver = null,
+    string? ProofPinFile = null);

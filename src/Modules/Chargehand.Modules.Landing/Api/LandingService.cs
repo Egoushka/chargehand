@@ -23,13 +23,19 @@ public sealed class LandingService
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null, ILandingBoardPoster? boardPoster = null)
+        : this(options, mirror, runner, reporter, clock, boardPoster, proofRecords: null)
+    {
+    }
+
+    internal LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter, TimeProvider? clock,
+        ILandingBoardPoster? boardPoster, IProofRecords? proofRecords)
     {
         _options = options;
         _mirror = mirror;
         _board = boardPoster;
         Ledger = new LandingLedger(Path.Combine(options.Root, "ledger.jsonl"), clock);
         Verdicts = new VerdictStore(Path.Combine(options.Root, "verdicts.jsonl"));
-        _run = new LandingRun(options, mirror, runner, reporter, Verdicts, Ledger);
+        _run = new LandingRun(options, mirror, runner, reporter, Verdicts, Ledger, proofRecords);
     }
 
     public LandingLedger Ledger { get; }
