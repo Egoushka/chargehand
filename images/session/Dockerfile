@@ -6,7 +6,7 @@ WORKDIR /src
 COPY . .
 RUN dotnet publish src/Chargehand.Cli -c Release -o /out
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0
+FROM mcr.microsoft.com/dotnet/sdk:11.0
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).
