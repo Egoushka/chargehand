@@ -566,7 +566,8 @@ public class DrivenResultTests
         Assert.Equal(ResultStatus.Failed, result.Status);
         Assert.Equal(ErrorCode.TasksIncomplete, result.Error!.Code);
         Assert.False(result.Error.Retryable);
-        Assert.Contains("2 of 3", result.Error.Message);
+        Assert.Equal("2 of 3 tasks did not produce a pull request", result.Summary);
+        Assert.Equal("2 of 3 tasks did not produce a pull request: the tests failed", result.Error.Message);
         Assert.Contains("t2", result.Error.Action);
         Assert.Contains("t3", result.Error.Action);
         Assert.Equal(2, result.OpenQuestions.Count);
@@ -575,6 +576,23 @@ public class DrivenResultTests
         Assert.Equal("verification_failed", rows[1].GetProperty("error_code").GetString());
         Assert.Equal("not_started", rows[2].GetProperty("status").GetString());
         AssertValid(result);
+    }
+
+    [Fact]
+    public void A_failed_batch_error_carries_the_first_nonblank_task_detail_and_without_one_keeps_the_count()
+    {
+        var outcome = new BatchOutcome([
+            new TaskOutcome("t1", TaskState.Failed, "run-a", " ", ErrorCode.SessionFailed),
+            new TaskOutcome("t2", TaskState.NotStarted, null, "could not fetch the checkout", ErrorCode.InvalidRequest),
+        ], null);
+        var result = DrivenResult.BuildBatch("run-batch", new string('0', 32), "Two changes", outcome, "env", priced: false, "2.1.283");
+        Assert.Equal("2 of 2 tasks did not produce a pull request", result.Summary);
+        Assert.Equal("2 of 2 tasks did not produce a pull request: could not fetch the checkout", result.Error!.Message);
+        Assert.Contains(result.OpenQuestions, q => q.StartsWith("Task t1", StringComparison.Ordinal));
+
+        var bare = new BatchOutcome([new TaskOutcome("t1", TaskState.Failed, "run-a", null, ErrorCode.SessionFailed)], null);
+        var without = DrivenResult.BuildBatch("run-batch", new string('0', 32), "One change", bare, "env", priced: false, "2.1.283");
+        Assert.Equal("1 of 1 tasks did not produce a pull request", without.Error!.Message);
     }
 
     [Fact]
