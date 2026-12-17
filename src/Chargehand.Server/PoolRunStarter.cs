@@ -146,8 +146,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
                 await target.DoneAsync([.. items.Select(i => i.Key)], "failed: " + result.Error.Message, ct).ConfigureAwait(false);
                 return;
             }
-            var reason = result is null ? "failed: lost" : result.Status == ResultStatus.Completed ? null : "failed: " + result.Status.ToString().ToLowerInvariant();
-            await target.DoneAsync([.. items.Select(i => i.Key)], reason, ct).ConfigureAwait(false);
+            await target.DoneAsync([.. items.Select(i => i.Key)], DoneReason(result), ct).ConfigureAwait(false);
             breaker?.Finished(items[0].Repository, CountsAsFailure(result));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -185,6 +184,12 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
             log($"pool: worker {worker} slot was not freed for its verification: {e.GetType().Name}");
         }
     }
+
+    /// <summary>The reason a worker's items are marked done: null when it completed, the error's text when it failed, or the status when the error has no message.</summary>
+    internal static string? DoneReason(ResultContract? result) =>
+        result is null ? "failed: lost"
+        : result.Status == ResultStatus.Completed ? null
+        : "failed: " + (result.Error?.Message is { Length: > 0 } message ? message : result.Status.ToString().ToLowerInvariant());
 
     /// <summary>Whether a run's end counts toward the breaker: a lost run (no result) failed, a cancelled one did not.</summary>
     internal static bool CountsAsFailure(ResultContract? result) =>

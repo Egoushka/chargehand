@@ -45,10 +45,18 @@ public sealed class ManagedClones(string root, Func<string, string, Cancellation
         var parts = Path.GetRelativePath(Root, Path.GetFullPath(path)).Split(Path.DirectorySeparatorChar);
         if (parts.Length < 2)
             throw new IntakeException($"{path} is not a managed clone");
+        return await AuthAsync(parts[0], parts[1], ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The environment that makes git send the installation token for <paramref name="owner"/>/<paramref name="repository"/>, whatever checkout it fetches: an ordinary
+    /// checkout's origin has no path under <see cref="Root"/> to read the repository from.</summary>
+    /// <exception cref="IntakeException">No token could be had.</exception>
+    public async Task<IReadOnlyDictionary<string, string>> AuthAsync(string owner, string repository, CancellationToken ct)
+    {
         string value;
         try
         {
-            value = await token(parts[0], parts[1], ct);
+            value = await token(owner, repository, ct);
         }
         catch (Chargehand.Modules.Forge.Api.GitHubAppException e)
         {

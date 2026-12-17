@@ -45,6 +45,22 @@ public sealed class PoolRunStarterTests
         Assert.NotNull(await breaker.HoldAsync(scope, CancellationToken.None));
     }
 
+    private static ResultContract Result(ResultStatus status, ResultError? error = null) =>
+        new("result/v1", "run-1", "driven", new string('0', 32), new PromptChain([], new AsSent("v", "driven", "batch", "2026-12-17")), status, "summary", [], [], [], [],
+            ResultConfidence.None, new Usage(0, 0, 0, 0, null), error);
+
+    [Fact]
+    public void A_pool_item_that_failed_carries_its_first_error_text_in_its_done_reason()
+    {
+        Assert.Equal("failed: lost", PoolRunStarter.DoneReason(null));
+        Assert.Null(PoolRunStarter.DoneReason(Result(ResultStatus.Completed)));
+        Assert.Equal("failed: could not fetch workspace/wheelhouse: terminal prompts disabled",
+            PoolRunStarter.DoneReason(Result(ResultStatus.Failed, new ResultError(ErrorCode.CheckoutInvalid, "could not fetch workspace/wheelhouse: terminal prompts disabled", false))));
+        Assert.Equal("failed: failed", PoolRunStarter.DoneReason(Result(ResultStatus.Failed, new ResultError(ErrorCode.Internal, "", false))));
+        Assert.Equal("failed: denied", PoolRunStarter.DoneReason(Result(ResultStatus.Denied)));
+        Assert.Equal("failed: needsinput", PoolRunStarter.DoneReason(Result(ResultStatus.NeedsInput)));
+    }
+
     /// <summary>2026-12-14: the pool starter fetched a read-only mount with no managed clones, so a wheelhouse or workspace scope started from the commit the mount last had and logged "could not fetch" about 4000 times in 12 hours.</summary>
     [Fact]
     public async Task A_scope_on_a_read_only_mount_starts_from_the_managed_clone_at_a_fresh_commit()

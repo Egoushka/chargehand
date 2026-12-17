@@ -50,8 +50,11 @@ public static class DrivenResult
             code = ErrorCode.RateLimited;
         }
         var questions = outcome.Tasks.Where(t => t.State != TaskState.Completed).Select(t => $"Task {t.Id}: {Snake(t.State.ToString()).Replace('_', ' ')}: {t.Detail ?? "no detail"}").ToList();
+        // The summary keeps naming how many tasks stopped; the error carries the first task's own text so a caller that reads only the error learns what went wrong.
+        var firstError = outcome.Tasks.Where(t => t.State != TaskState.Completed).Select(t => t.Detail).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d));
+        var errorMessage = firstError is null ? message : $"{message}: {firstError}";
         return new ResultContract("result/v1", runId, "driven", traceId, chain, ResultStatus.Failed, message, [], [], artifacts, questions, ResultConfidence.None, usage,
-            new ResultError(code, message, ChargehandException.Retryable(code), action));
+            new ResultError(code, errorMessage, ChargehandException.Retryable(code), action));
     }
 
     private static List<BatchRow> Rows(BatchOutcome outcome, bool priced, BatchFallback? fallback) =>
