@@ -32,7 +32,10 @@ internal static class LandCommand
         var literals = new[] { Environment.GetEnvironmentVariable("GH_TOKEN"), Environment.GetEnvironmentVariable("GITHUB_TOKEN") }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
         var terms = termsFile is not null && File.Exists(termsFile) ? File.ReadAllLines(termsFile).Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).ToList() : [];
         var runner = new ProcessCheckRunner { OutputDir = Path.Combine(root, "outputs") };
-        var service = new LandingService(new LandingOptions(root, Literals: literals, Terms: terms), new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
+        var options = new LandingOptions(root, Literals: literals, Terms: terms,
+            ProofStore: Environment.GetEnvironmentVariable("TCACHE_STORE"),
+            ProofProver: Environment.GetEnvironmentVariable("TCACHE_PROVER"));
+        var service = new LandingService(options, new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
         runner.SilenceLimit = service.SlowestLanding;
         var back = service.Recover();
         if (back > 0)

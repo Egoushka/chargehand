@@ -14,8 +14,11 @@ internal sealed record Integration(string? Commit, string? Tree, IReadOnlyList<s
 
 /// <summary>One landing, start to verdict (ADR 0102): sync with the saved copy, merge onto the service's own main, scan, check once per tree, push the
 /// saved copy, advance main. Nothing here asks the submitter to rebase.</summary>
-internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger)
+internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger,
+    IProofRecords? proofRecords)
 {
+    private readonly ProofLookup _proofLookup = new(proofRecords ?? new HttpProofRecords(options.ProofStore, options.ProofProver, options.ProofPinFile));
+
     public async Task<LandResult> RunAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
     {
         string? lastRemote = null;
@@ -48,9 +51,24 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         var scan = await ScanAsync(repo, main, merged.Commit!, ct);
         if (scan is not null)
             return new Step(Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), null);
-        var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct);
-        if (checks.Verdict is not null)
-            return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
+        var runs = 0;
+        IReadOnlyList<string> excluded = [];
+        var changed = await repo.ChangedAsync(main, merged.Commit!, ct);
+        var proof = await _proofLookup.LookupAsync(repo, sub, main, merged.Commit!, changed, ct);
+        if (proof.SkipChecks)
+        {
+            Stage(sub, "proof-lookup", "skipped checks: " + proof.Detail);
+        }
+        else
+        {
+            if (proof.Stage)
+                Stage(sub, "proof-lookup", proof.Detail);
+            var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct);
+            if (checks.Verdict is not null)
+                return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
+            runs = checks.Runs;
+            excluded = checks.Excluded;
+        }
         var mirrorState = "none";
         if (mirror is not null)
         {
@@ -63,7 +81,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         }
         if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
             return new Step(null, remote);
-        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: checks.Excluded, runs: checks.Runs), null);
+        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: excluded, runs: runs), null);
     }
 
     private async Task<SyncResult> SyncAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
