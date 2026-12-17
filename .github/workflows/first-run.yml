@@ -2,7 +2,8 @@ name: first-run
 
 # What a stranger meets between finding the repository and sending a bug report: the commands of docs/guide/get-started.md
 # run in a clean container, and the issue forms validate against GitHub's schemas. It runs on every pull request that
-# touches those files or the code they call, and on main after a merge.
+# touches those files or the code they call, and by hand on main; a merge does not repeat the pull request's run
+# (ADR 0033, amendment 2026-12-17).
 on:
   pull_request:
     paths:
@@ -15,21 +16,14 @@ on:
       - "src/Chargehand.Cli/**"
       - "src/Shared/Chargehand.Kernel/Redaction.cs"
       - "Directory.Build.props"
-  push:
-    branches: [main]
-    paths:
-      - "docs/guide/get-started.md"
-      - ".github/ISSUE_TEMPLATE/**"
-      - "scripts/quickstart-check.sh"
-      - "src/Chargehand/Onboarding/**"
-      - "src/Chargehand.Cli/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: first-run-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quickstart:

@@ -78,3 +78,16 @@ Option 3.
   job again, `ci-gate` posts `fast-tier` for every same-repository pull request, and `agent-checks` runs on all of them.
   Hosted runner minutes are free for this public repository, which is the reopen condition above.
 
+## Amendment 2026-12-17
+
+- Hosted-minute dedupe, measured on the previous 100 workflow runs: `dependabot-automerge` was 52 of them (45
+  `workflow_run` triggers and 7 `pull_request` triggers, all skipped), `readme` ran on every push to main, and a typical
+  pull request fanned out to 12 hosted `ci` jobs. Because every pull request has run the full suite since the 2026-11-30
+  amendment, the duplicate `push` to main triggers are removed from `ci`, `first-run` and `readme`; `ci` and `first-run`
+  keep `workflow_dispatch` for a manual main run and `readme` keeps its weekly run.
+- The cheap `ci` jobs share one `checks` job (`changes`, `secrets`, `commits`, `dependencies`, `plugin`, `compose`), and
+  `format` and `package` run in the `build` job. `web` and `aot` stay separate for parallelism; `ci-gate` stays the single
+  gate and still posts `fast-tier`. The required checks `fast-tier` and `prompt-ci` are unchanged.
+- `dependabot-automerge` only starts on `workflow_run` for `dependabot/**` branches and lists every pull-request workflow;
+  `agent-checks`, `readme` and `dependabot-automerge` get workflow-level concurrency (per pull request or ref). Non-PR
+  workflows with schedules or manual triggers get a per-ref group that does not cancel a running scan.

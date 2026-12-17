@@ -3,15 +3,21 @@ name: dependabot-automerge
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  workflow_run:
-    workflows: [change-e2e, pr-title, prompt-ci, self-review, ci, agent-checks]
+  workflow_run: # zizmor: ignore[dangerous-triggers] no pull request code is checked out; dependabot/** filter and the reusable job's checks gate it
+    workflows: [change-e2e, first-run, pr-title, prompt-ci, readme, self-review, ci, agent-checks]
     types: [completed]
+    # Dependabot's branches start with dependabot/; other pull requests start no workflow_run run here (ADR 0033,
+    # amendment 2026-12-17). The reusable job still skips any non-Dependabot pull_request event.
+    branches: ['dependabot/**']
 permissions:
   contents: write
   pull-requests: write
   checks: read
   statuses: read
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: false
 jobs:
   automerge:
-    uses: Egoushka/ci/.github/workflows/dependabot-automerge.yml@v1
+    uses: Egoushka/ci/.github/workflows/dependabot-automerge.yml@v1 # zizmor: ignore[secrets-inherit] the shared reusable owns the merge token input
     secrets: inherit

@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mise-spike-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   spike:
     runs-on: ubuntu-24.04
