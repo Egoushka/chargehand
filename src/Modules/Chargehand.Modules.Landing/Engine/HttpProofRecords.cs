@@ -225,35 +225,55 @@ internal sealed class HttpProofRecords : IProofRecords
             return null;
         foreach (var field in fields)
         {
-            if (field.Number != 2 || field.Wire != 2 || !TryFields(field.Data, out var inner))
+            if (field.Number != 2 || field.Wire != 2 || !TryRecordInfo(field.Data, out var info))
                 continue;
-            string? name = null;
-            byte[]? info = null;
-            foreach (var part in inner)
-            {
-                if (part.Wire != 2)
-                    continue;
-                if (part.Number == 1)
-                    name = Encoding.UTF8.GetString(part.Data);
-                else if (part.Number == 2)
-                    info = part.Data;
-            }
-            if (name != "record.json" || info is null || !TryFields(info, out var locator))
-                continue;
-            foreach (var item in locator)
-                if (item.Number == 1 && item.Wire == 2)
-                {
-                    try
-                    {
-                        return StrictUtf8.GetString(item.Data);
-                    }
-                    catch (DecoderFallbackException)
-                    {
-                        return null;
-                    }
-                }
+            var (found, hash) = LocatorHash(info);
+            if (found)
+                return hash;
         }
         return null;
+    }
+
+    private static bool TryRecordInfo(byte[] data, out byte[] info)
+    {
+        info = [];
+        if (!TryFields(data, out var inner))
+            return false;
+        string? name = null;
+        byte[]? recordInfo = null;
+        foreach (var part in inner)
+        {
+            if (part.Wire != 2)
+                continue;
+            if (part.Number == 1)
+                name = Encoding.UTF8.GetString(part.Data);
+            else if (part.Number == 2)
+                recordInfo = part.Data;
+        }
+        if (name != "record.json" || recordInfo is null)
+            return false;
+        info = recordInfo;
+        return true;
+    }
+
+    private static (bool Found, string? Hash) LocatorHash(byte[] info)
+    {
+        if (!TryFields(info, out var locator))
+            return (false, null);
+        foreach (var item in locator)
+        {
+            if (item.Number != 1 || item.Wire != 2)
+                continue;
+            try
+            {
+                return (true, StrictUtf8.GetString(item.Data));
+            }
+            catch (DecoderFallbackException)
+            {
+                return (true, null);
+            }
+        }
+        return (false, null);
     }
 
     private static bool TryFields(byte[] buffer, out List<PbField> fields)

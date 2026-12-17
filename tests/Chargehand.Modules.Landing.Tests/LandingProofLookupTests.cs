@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
@@ -124,15 +125,17 @@ public sealed class LandingProofLookupTests : IDisposable
     private static string BlobSha(string text)
     {
         var data = Encoding.UTF8.GetBytes(text);
+#pragma warning disable CA5350 // git blob ids are defined as SHA1.
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData([.. Encoding.UTF8.GetBytes($"blob {data.Length}\0"), .. data]));
+#pragma warning restore CA5350
     }
 
     private static string ExpectedKey(string id, string run, string image, string env, params (string Path, string Content)[] files)
     {
         var sb = new StringBuilder();
-        sb.Append($"tcache/2\nunit:{id}\nrun:{Encoding.UTF8.GetByteCount(run)}:{run}\ngit:0\nimage:{image}\nenv:{env}\n");
+        sb.Append(CultureInfo.InvariantCulture, $"tcache/2\nunit:{id}\nrun:{Encoding.UTF8.GetByteCount(run)}:{run}\ngit:0\nimage:{image}\nenv:{env}\n");
         foreach (var (path, content) in files.OrderBy(f => f.Path, StringComparer.Ordinal))
-            sb.Append($"file:{path}\0{BlobSha(content)}\0-\n");
+            sb.Append(CultureInfo.InvariantCulture, $"file:{path}\0{BlobSha(content)}\0-\n");
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 

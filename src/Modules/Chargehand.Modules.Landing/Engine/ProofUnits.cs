@@ -79,59 +79,102 @@ internal static class ProofUnits
     {
         var ctx = new Ctx(files, cat);
         var units = new List<ProofUnit>();
+        AddUnits(doc, files, cat, ctx, units);
+        AddUnitSets(doc, files, cat, ctx, units);
+        ApplyExtraPaths(doc, files, units);
+        ApplyImpure(doc, units);
+        var duplicate = units.GroupBy(u => u.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+            throw new FormatException($"tests/units.toml: duplicate unit id {duplicate.Key}");
+        return units;
+    }
+
+    private static void AddUnits(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    {
         foreach (var u in doc.Units)
-        {
-            RequireKeys(u, "unit", "id", "run", "file", "covers", "harness", "git", "pure");
-            var id = ProofToml.String(u, "id");
-            var run = ProofToml.String(u, "run");
-            var file = u.ContainsKey("file") ? ProofToml.String(u, "file") : null;
-            var covers = CoversSpec(u, "covers", defaultAuto: false);
-            var paths = covers.Auto
-                ? AutoCovers(file ?? throw new FormatException("a unit with covers = auto needs a file"), files, cat, ctx)
-                : Expand(covers.Globs, files);
-            if (!string.IsNullOrEmpty(file))
-                paths.Add(file);
-            AddCommon(paths, u, files);
-            var pure = ProofToml.HasBool(u, "pure")
-                ? ProofToml.Bool(u, "pure", true)
-                : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, cat, files);
-            units.Add(new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(u, "git", false), pure));
-        }
+            units.Add(ParseUnit(u, files, cat, ctx));
+    }
+
+    private static ProofUnit ParseUnit(Dictionary<string, object> row, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx)
+    {
+        RequireKeys(row, "unit", "id", "run", "file", "covers", "harness", "git", "pure");
+        var id = ProofToml.String(row, "id");
+        var run = ProofToml.String(row, "run");
+        var file = row.ContainsKey("file") ? ProofToml.String(row, "file") : null;
+        var covers = CoversSpec(row, "covers", defaultAuto: false);
+        var paths = covers.Auto
+            ? AutoCovers(file ?? throw new FormatException("a unit with covers = auto needs a file"), files, cat, ctx)
+            : Expand(covers.Globs, files);
+        if (!string.IsNullOrEmpty(file))
+            paths.Add(file);
+        AddCommon(paths, row, files);
+        var pure = ProofToml.HasBool(row, "pure")
+            ? ProofToml.Bool(row, "pure", true)
+            : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, cat, files);
+        return new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(row, "git", false), pure);
+    }
+
+    private static void AddUnitSets(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    {
         foreach (var s in doc.UnitSets)
+            AddUnitSet(s, files, cat, ctx, units);
+    }
+
+    private static void AddUnitSet(Dictionary<string, object> s, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    {
+        RequireKeys(s, "unit-set", "glob", "run", "prefix", "covers", "text_match", "text_nomatch", "harness", "git", "pure");
+        var rx = GlobRegex(ProofToml.String(s, "glob"));
+        var matches = files.Keys.Where(p => rx.IsMatch(p)).OrderBy(p => p, Utf8Comparer.Instance).ToList();
+        var (textMatch, textNoMatch) = TextFilters(s);
+        var covers = CoversSpec(s, "covers", defaultAuto: true);
+        var prefix = s.ContainsKey("prefix") ? ProofToml.String(s, "prefix") : "";
+        var runTemplate = ProofToml.String(s, "run");
+        var hasPure = ProofToml.HasBool(s, "pure");
+        var pureValue = hasPure && ProofToml.Bool(s, "pure", true);
+        var git = ProofToml.Bool(s, "git", false);
+        foreach (var f in matches)
         {
-            RequireKeys(s, "unit-set", "glob", "run", "prefix", "covers", "text_match", "text_nomatch", "harness", "git", "pure");
-            var rx = GlobRegex(ProofToml.String(s, "glob"));
-            var matches = files.Keys.Where(p => rx.IsMatch(p)).OrderBy(p => p, Utf8Comparer.Instance).ToList();
-            var textMatch = s.ContainsKey("text_match") && ProofToml.String(s, "text_match") is { Length: > 0 } match ? match : null;
-            var textNoMatch = s.ContainsKey("text_nomatch") && ProofToml.String(s, "text_nomatch") is { Length: > 0 } noMatch ? noMatch : null;
-            var covers = CoversSpec(s, "covers", defaultAuto: true);
-            var prefix = s.ContainsKey("prefix") ? ProofToml.String(s, "prefix") : "";
-            var runTemplate = ProofToml.String(s, "run");
-            var hasPure = ProofToml.HasBool(s, "pure");
-            var pureValue = hasPure && ProofToml.Bool(s, "pure", true);
-            var git = ProofToml.Bool(s, "git", false);
-            foreach (var f in matches)
-            {
-                string? body = null;
-                if (textMatch is not null || textNoMatch is not null)
-                {
-                    body = cat(f);
-                    if (textMatch is not null && !Regex.IsMatch(body, textMatch, RegexOptions.Multiline | RegexOptions.CultureInvariant))
-                        continue;
-                    if (textNoMatch is not null && Regex.IsMatch(body, textNoMatch, RegexOptions.Multiline | RegexOptions.CultureInvariant))
-                        continue;
-                }
-                var stem = SplitExtension(BaseName(f))[0];
-                var paths = covers.Auto ? AutoCovers(f, files, cat, ctx) : Expand(covers.Globs, files);
-                paths.Add(f);
-                AddCommon(paths, s, files);
-                var run = runTemplate.Replace("{file}", f, StringComparison.Ordinal).Replace("{stem}", stem, StringComparison.Ordinal);
-                var pure = hasPure
-                    ? pureValue
-                    : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, cat, files);
-                units.Add(new ProofUnit(prefix + stem, run, Sorted(paths), git, pure));
-            }
+            if (!TextAllows(f, cat, textMatch, textNoMatch, out var body))
+                continue;
+            units.Add(ParseUnitSetMatch(s, f, body, hasPure, pureValue, git, prefix, runTemplate, covers, files, cat, ctx));
         }
+    }
+
+    private static (string? Match, string? NoMatch) TextFilters(Dictionary<string, object> row)
+    {
+        var match = row.ContainsKey("text_match") && ProofToml.String(row, "text_match") is { Length: > 0 } m ? m : null;
+        var noMatch = row.ContainsKey("text_nomatch") && ProofToml.String(row, "text_nomatch") is { Length: > 0 } nm ? nm : null;
+        return (match, noMatch);
+    }
+
+    private static bool TextAllows(string file, Func<string, string> cat, string? match, string? noMatch, out string? body)
+    {
+        body = null;
+        if (match is null && noMatch is null)
+            return true;
+        body = cat(file);
+        if (match is not null && !Regex.IsMatch(body, match, RegexOptions.Multiline | RegexOptions.CultureInvariant))
+            return false;
+        if (noMatch is not null && Regex.IsMatch(body, noMatch, RegexOptions.Multiline | RegexOptions.CultureInvariant))
+            return false;
+        return true;
+    }
+
+    private static ProofUnit ParseUnitSetMatch(Dictionary<string, object> row, string f, string? body, bool hasPure, bool pureValue, bool git,
+        string prefix, string runTemplate, (bool Auto, IReadOnlyList<string> Globs) covers, Dictionary<string, ProofFile> files,
+        Func<string, string> cat, Ctx ctx)
+    {
+        var stem = SplitExtension(BaseName(f))[0];
+        var paths = covers.Auto ? AutoCovers(f, files, cat, ctx) : Expand(covers.Globs, files);
+        paths.Add(f);
+        AddCommon(paths, row, files);
+        var run = runTemplate.Replace("{file}", f, StringComparison.Ordinal).Replace("{stem}", stem, StringComparison.Ordinal);
+        var pure = hasPure ? pureValue : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, cat, files);
+        return new ProofUnit(prefix + stem, run, Sorted(paths), git, pure);
+    }
+
+    private static void ApplyExtraPaths(ProofToml doc, Dictionary<string, ProofFile> files, List<ProofUnit> units)
+    {
         foreach (var (uid, value) in doc.Extra)
         {
             var globs = ProofToml.Strings(value);
@@ -139,14 +182,14 @@ internal static class ProofUnits
                 if (units[i].Id == uid)
                     units[i] = units[i] with { Paths = Sorted(units[i].Paths.ToHashSet(StringComparer.Ordinal).Concat(Expand(globs, files))) };
         }
+    }
+
+    private static void ApplyImpure(ProofToml doc, List<ProofUnit> units)
+    {
         var impure = doc.Root.TryGetValue("impure", out var impureValue) ? ProofToml.Strings(impureValue).ToHashSet(StringComparer.Ordinal) : [];
         for (var i = 0; i < units.Count; i++)
             if (impure.Contains(units[i].Id))
                 units[i] = units[i] with { Pure = false };
-        var duplicate = units.GroupBy(u => u.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
-        if (duplicate is not null)
-            throw new FormatException($"tests/units.toml: duplicate unit id {duplicate.Key}");
-        return units;
     }
 
     public static IReadOnlyList<string> Affected(IReadOnlyList<ProofUnit> units, IReadOnlySet<string> changed) =>
@@ -346,90 +389,120 @@ internal static class ProofUnits
         var codeToks = TokenRe.Matches(VariableRe.Replace(code, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
         var tokens = TokenRe.Matches(VariableRe.Replace(text, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
         foreach (var tok in tokens)
-        {
-            var t = tok.TrimEnd('.', ',', ':', ';');
-            if (t.Length == 0 || !t.Any(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-                continue;
-            if (t.StartsWith("./", StringComparison.Ordinal))
-                t = t[2..];
-            var alts = new List<string> { t };
-            var slash = t.TrimStart('/');
-            var punct = t.TrimStart('.', ',', ':', ';', '/');
-            if (slash.Length > 0 && slash != t)
-                alts.Add(slash);
-            if (punct.Length > 0 && punct != t && !alts.Contains(punct, StringComparer.Ordinal))
-                alts.Add(punct);
-            foreach (var candidateToken in alts.Distinct(StringComparer.Ordinal))
-            {
-                var cands = baseDir.Length > 0 ? new[] { candidateToken, NormPath(Join(baseDir, candidateToken)) } : [candidateToken];
-                var matched = false;
-                foreach (var cand in cands)
-                {
-                    if (files.Contains(cand))
-                    {
-                        if (codeToks.Contains(tok))
-                            found.Add(cand);
-                        else
-                            dirHit.Add(cand);
-                        matched = true;
-                        break;
-                    }
-                    var d = cand.TrimEnd('/');
-                    if (dirs.Contains(d) && codeToks.Contains(tok) && (tok.EndsWith('/') || d.Contains('/')))
-                    {
-                        foreach (var p in under(d))
-                            dirHit.Add(p);
-                        matched = true;
-                        break;
-                    }
-                }
-                if (matched)
-                    break;
-            }
-        }
+            AddTokenPaths(baseDir, tok, codeToks, files, dirs, under, found, dirHit);
         if (path.EndsWith(".py", StringComparison.Ordinal))
-        {
-            foreach (Match m in ImportRe.Matches(text))
-            {
-                var mod = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
-                foreach (var cand in new[] { Join(baseDir, mod + ".py"), mod + ".py" })
-                    if (files.Contains(cand))
-                        found.Add(cand);
-            }
-        }
+            CollectPythonImports(baseDir, text, files, found);
         if (JsExt.Any(e => path.EndsWith(e, StringComparison.Ordinal)))
-        {
-            foreach (Match m in JsImportRe.Matches(code))
-            {
-                var spec = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
-                if (!spec.StartsWith('.'))
-                {
-                    var pkg = pkgs.Keys.FirstOrDefault(n => spec == n || spec.StartsWith(n + "/", StringComparison.Ordinal));
-                    if (pkg is not null)
-                        foreach (var p in under(pkgs[pkg]))
-                            dirHit.Add(p);
-                    continue;
-                }
-                var stem = NormPath(Join(baseDir, spec));
-                var bases = new List<string> { stem };
-                foreach (var e in JsExt)
-                    if (stem.EndsWith(e, StringComparison.Ordinal))
-                        bases.Add(stem[..^e.Length]);
-                foreach (var b in bases)
-                {
-                    var cands = new List<string> { b };
-                    foreach (var e in JsExt.Concat([".json"]))
-                        cands.Add(b + e);
-                    foreach (var e in JsExt)
-                        cands.Add(b + "/index" + e);
-                    foreach (var cand in cands)
-                        if (files.Contains(cand))
-                            found.Add(cand);
-                }
-            }
-        }
+            CollectJsImports(baseDir, code, files, under, pkgs, found, dirHit);
         dirHit.ExceptWith(found);
         return (found, dirHit);
+    }
+
+    private static void AddTokenPaths(string baseDir, string tok, HashSet<string> codeToks, HashSet<string> files, HashSet<string> dirs,
+        Func<string, List<string>> under, HashSet<string> found, HashSet<string> dirHit)
+    {
+        var t = tok.TrimEnd('.', ',', ':', ';');
+        if (t.Length == 0 || !t.Any(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+            return;
+        if (t.StartsWith("./", StringComparison.Ordinal))
+            t = t[2..];
+        foreach (var candidateToken in TokenAlternatives(t))
+        {
+            if (MatchCandidate(baseDir, tok, candidateToken, codeToks, files, dirs, under, found, dirHit))
+                break;
+        }
+    }
+
+    private static List<string> TokenAlternatives(string t)
+    {
+        var alts = new List<string> { t };
+        var slash = t.TrimStart('/');
+        var punct = t.TrimStart('.', ',', ':', ';', '/');
+        if (slash.Length > 0 && slash != t)
+            alts.Add(slash);
+        if (punct.Length > 0 && punct != t && !alts.Contains(punct, StringComparer.Ordinal))
+            alts.Add(punct);
+        return [.. alts.Distinct(StringComparer.Ordinal)];
+    }
+
+    private static bool MatchCandidate(string baseDir, string tok, string candidateToken, HashSet<string> codeToks, HashSet<string> files,
+        HashSet<string> dirs, Func<string, List<string>> under, HashSet<string> found, HashSet<string> dirHit)
+    {
+        var cands = baseDir.Length > 0 ? new[] { candidateToken, NormPath(Join(baseDir, candidateToken)) } : [candidateToken];
+        foreach (var cand in cands)
+        {
+            if (files.Contains(cand))
+            {
+                if (codeToks.Contains(tok))
+                    found.Add(cand);
+                else
+                    dirHit.Add(cand);
+                return true;
+            }
+            var d = cand.TrimEnd('/');
+            if (dirs.Contains(d) && codeToks.Contains(tok) && (tok.EndsWith('/') || d.Contains('/')))
+            {
+                foreach (var p in under(d))
+                    dirHit.Add(p);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void CollectPythonImports(string baseDir, string text, HashSet<string> files, HashSet<string> found)
+    {
+        foreach (Match m in ImportRe.Matches(text))
+        {
+            var mod = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+            foreach (var cand in new[] { Join(baseDir, mod + ".py"), mod + ".py" })
+                if (files.Contains(cand))
+                    found.Add(cand);
+        }
+    }
+
+    private static void CollectJsImports(string baseDir, string code, HashSet<string> files, Func<string, List<string>> under,
+        Dictionary<string, string> pkgs, HashSet<string> found, HashSet<string> dirHit)
+    {
+        foreach (Match m in JsImportRe.Matches(code))
+        {
+            var spec = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+            if (!spec.StartsWith('.'))
+            {
+                AddPackageImport(spec, under, pkgs, dirHit);
+                continue;
+            }
+            AddRelativeImport(baseDir, spec, files, found);
+        }
+    }
+
+    private static void AddPackageImport(string spec, Func<string, List<string>> under, Dictionary<string, string> pkgs, HashSet<string> dirHit)
+    {
+        var pkg = pkgs.Keys.FirstOrDefault(n => spec == n || spec.StartsWith(n + "/", StringComparison.Ordinal));
+        if (pkg is null)
+            return;
+        foreach (var p in under(pkgs[pkg]))
+            dirHit.Add(p);
+    }
+
+    private static void AddRelativeImport(string baseDir, string spec, HashSet<string> files, HashSet<string> found)
+    {
+        var stem = NormPath(Join(baseDir, spec));
+        var bases = new List<string> { stem };
+        foreach (var e in JsExt)
+            if (stem.EndsWith(e, StringComparison.Ordinal))
+                bases.Add(stem[..^e.Length]);
+        foreach (var b in bases)
+        {
+            var cands = new List<string> { b };
+            foreach (var e in JsExt.Concat([".json"]))
+                cands.Add(b + e);
+            foreach (var e in JsExt)
+                cands.Add(b + "/index" + e);
+            foreach (var cand in cands)
+                if (files.Contains(cand))
+                    found.Add(cand);
+        }
     }
 
     private static string StripComments(string path, string text)
@@ -439,145 +512,217 @@ internal static class ProofUnits
         var sh = path.EndsWith(".sh", StringComparison.Ordinal) || path.EndsWith(".bash", StringComparison.Ordinal);
         if (!(js || py || sh) || (sh && (HeredocRe.IsMatch(text) || text.Contains("$'", StringComparison.Ordinal))))
             return text;
-        var output = new StringBuilder(text.Length);
-        var i = 0;
-        var n = text.Length;
-        string? q = null;
-        var tpl = new List<int>();
-        while (i < n)
+        return new CommentStripper(js, py, text).Run();
+    }
+
+    private sealed class CommentStripper(bool js, bool py, string text)
+    {
+        private readonly StringBuilder _output = new(text.Length);
+        private readonly List<int> _tpl = [];
+        private int _i;
+        private string? _q;
+        private readonly int _n = text.Length;
+
+        public string Run()
         {
-            var c = text[i];
-            if (q is not null)
+            while (_i < _n)
             {
-                if (q.Length == 3)
-                {
-                    if (At(text, i, q))
-                    {
-                        output.Append(q);
-                        i += 3;
-                        q = null;
-                        continue;
-                    }
-                }
-                else if (c == q[0])
-                {
-                    q = null;
-                }
-                else if (c == '\\' && (q != "'" || js || py))
-                {
-                    output.Append(text.AsSpan(i, Math.Min(2, n - i)));
-                    i += 2;
-                    continue;
-                }
-                else if (c == '\n' && (js || py) && q != "`")
-                {
-                    q = null;
-                }
-                else if (js && q == "`" && At(text, i, "${"))
-                {
-                    output.Append("${");
-                    i += 2;
-                    tpl.Add(0);
-                    q = null;
-                    continue;
-                }
-                output.Append(c);
-                i++;
-                continue;
-            }
-            var prev = i > 0 ? text[i - 1] : '\n';
-            if (c == '\\' && !js)
-            {
-                output.Append(text.AsSpan(i, Math.Min(2, n - i)));
-                i += 2;
-                continue;
-            }
-            if (js && tpl.Count > 0 && (c == '{' || c == '}'))
-            {
-                if (c == '{')
-                    tpl[^1]++;
-                else if (tpl[^1] == 0)
-                {
-                    tpl.RemoveAt(tpl.Count - 1);
-                    q = "`";
-                }
+                var c = text[_i];
+                if (_q is not null)
+                    StepQuoted(c);
                 else
-                    tpl[^1]--;
-                output.Append(c);
-                i++;
-                continue;
+                    StepCode(c);
             }
-            if (js && c == '/')
+            return _q is not null || _tpl.Count > 0 ? text : _output.ToString();
+        }
+
+        private void StepQuoted(char c)
+        {
+            if (_q!.Length == 3)
             {
-                if ((At(text, i, "//") || At(text, i, "/*")) &&
-                    (i == 0 || " \t\n;{}(),".Contains(prev)))
+                if (At(text, _i, _q))
                 {
-                    int j;
-                    if (text[i + 1] == '/')
-                    {
-                        j = text.IndexOf('\n', i);
-                        if (j < 0)
-                            j = n;
-                    }
-                    else
-                    {
-                        j = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                        j = j < 0 ? n : j + 2;
-                    }
-                    output.Append(NonNewlineRe.Replace(text[i..j], " "));
-                    i = j;
+                    _output.Append(_q);
+                    _i += 3;
+                    _q = null;
+                    return;
+                }
+                AppendChar(c);
+                return;
+            }
+            if (c == _q[0])
+            {
+                _q = null;
+                AppendChar(c);
+                return;
+            }
+            if (c == '\\' && (_q != "'" || js || py))
+            {
+                AppendEscape();
+                return;
+            }
+            if (c == '\n' && (js || py) && _q != "`")
+            {
+                _q = null;
+                AppendChar(c);
+                return;
+            }
+            if (js && _q == "`" && At(text, _i, "${"))
+            {
+                _output.Append("${");
+                _i += 2;
+                _tpl.Add(0);
+                _q = null;
+                return;
+            }
+            AppendChar(c);
+        }
+
+        private void StepCode(char c)
+        {
+            var prev = _i > 0 ? text[_i - 1] : '\n';
+            if (StepBackslash(c))
+                return;
+            if (StepTemplate(c))
+                return;
+            if (js && c == '/' && StepSlash(c, prev))
+                return;
+            if (StepHash(c, prev))
+                return;
+            if (StepQuote(c))
+                return;
+            AppendChar(c);
+        }
+
+        private bool StepBackslash(char c)
+        {
+            if (c != '\\' || js)
+                return false;
+            AppendEscape();
+            return true;
+        }
+
+        private bool StepTemplate(char c)
+        {
+            if (!js || _tpl.Count == 0 || (c != '{' && c != '}'))
+                return false;
+            if (c == '{')
+                _tpl[^1]++;
+            else if (_tpl[^1] == 0)
+            {
+                _tpl.RemoveAt(_tpl.Count - 1);
+                _q = "`";
+            }
+            else
+                _tpl[^1]--;
+            AppendChar(c);
+            return true;
+        }
+
+        private bool StepSlash(char c, char prev)
+        {
+            if (At(text, _i, "//") || At(text, _i, "/*"))
+            {
+                if (_i == 0 || " \t\n;{}(),".Contains(prev))
+                {
+                    StripLineOrBlockComment();
+                    return true;
+                }
+            }
+            return StepRegexLiteral();
+        }
+
+        private void StripLineOrBlockComment()
+        {
+            int j;
+            if (text[_i + 1] == '/')
+            {
+                j = text.IndexOf('\n', _i);
+                if (j < 0)
+                    j = _n;
+            }
+            else
+            {
+                j = text.IndexOf("*/", _i + 2, StringComparison.Ordinal);
+                j = j < 0 ? _n : j + 2;
+            }
+            _output.Append(NonNewlineRe.Replace(text[_i..j], " "));
+            _i = j;
+        }
+
+        private bool StepRegexLiteral()
+        {
+            var lineStart = _i == 0 ? 0 : text.LastIndexOf('\n', _i - 1) + 1;
+            var before = text[lineStart.._i].TrimEnd();
+            var end = CanStartRegex(before) ? RegexEnd(_i + 1) : -1;
+            if (end < 0)
+                return false;
+            _output.Append(text.AsSpan(_i, end + 1 - _i));
+            _i = end + 1;
+            return true;
+        }
+
+        private static bool CanStartRegex(string before) =>
+            before.Length == 0 || "=(,:[!&|?{};+-*%<>~^".Contains(before[^1]) || before.EndsWith("return", StringComparison.Ordinal);
+
+        private int RegexEnd(int start)
+        {
+            var j = start;
+            var cls = false;
+            while (j < _n && text[j] != '\n')
+            {
+                if (text[j] == '\\')
+                {
+                    j += 2;
                     continue;
                 }
-                var lineStart = i == 0 ? 0 : text.LastIndexOf('\n', i - 1) + 1;
-                var before = text[lineStart..i].TrimEnd();
-                if (before.Length == 0 || "=(,:[!&|?{};+-*%<>~^".Contains(before[^1]) || before.EndsWith("return", StringComparison.Ordinal))
-                {
-                    var j = i + 1;
-                    var cls = false;
-                    while (j < n && text[j] != '\n')
-                    {
-                        if (text[j] == '\\')
-                        {
-                            j += 2;
-                            continue;
-                        }
-                        if (text[j] == '[')
-                            cls = true;
-                        else if (text[j] == ']')
-                            cls = false;
-                        else if (text[j] == '/' && !cls)
-                            break;
-                        j++;
-                    }
-                    if (j < n && text[j] == '/')
-                    {
-                        output.Append(text.AsSpan(i, j + 1 - i));
-                        i = j + 1;
-                        continue;
-                    }
-                }
+                if (text[j] == '[')
+                    cls = true;
+                else if (text[j] == ']')
+                    cls = false;
+                else if (text[j] == '/' && !cls)
+                    return j;
+                j++;
             }
-            if (!js && c == '#' && (py || " \t\n;|&(".Contains(prev)) &&
-                !(prev == ' ' && i > 1 && text[i - 2] == '\\'))
-            {
-                var j = text.IndexOf('\n', i);
-                if (j < 0)
-                    j = n;
-                output.Append(' ', j - i);
-                i = j;
-                continue;
-            }
-            if ((c is '\'' or '"' or '`') && (c != '`' || js))
-            {
-                q = py && At(text, i, new string(c, 3)) ? new string(c, 3) : c.ToString();
-                output.Append(q);
-                i += q.Length;
-                continue;
-            }
-            output.Append(c);
-            i++;
+            return -1;
         }
-        return q is not null || tpl.Count > 0 ? text : output.ToString();
+
+        private bool StepHash(char c, char prev)
+        {
+            if (js || c != '#' || !HashStartsComment(prev))
+                return false;
+            var j = text.IndexOf('\n', _i);
+            if (j < 0)
+                j = _n;
+            _output.Append(' ', j - _i);
+            _i = j;
+            return true;
+        }
+
+        private bool HashStartsComment(char prev) =>
+            (py || " \t\n;|&(".Contains(prev)) && !(prev == ' ' && _i > 1 && text[_i - 2] == '\\');
+
+        private bool StepQuote(char c)
+        {
+            if (!(c is '\'' or '"' or '`') || (c == '`' && !js))
+                return false;
+            _q = py && At(text, _i, new string(c, 3)) ? new string(c, 3) : c.ToString();
+            _output.Append(_q);
+            _i += _q.Length;
+            return true;
+        }
+
+        private void AppendChar(char c)
+        {
+            _output.Append(c);
+            _i++;
+        }
+
+        private void AppendEscape()
+        {
+            _output.Append(text.AsSpan(_i, Math.Min(2, _n - _i)));
+            _i += 2;
+        }
     }
 
     private static HashSet<string> AutoCovers(string unitFile, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx)

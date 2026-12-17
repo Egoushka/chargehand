@@ -26,67 +26,85 @@ internal sealed class ProofToml
     {
         var parser = new Parser(text);
         var doc = new ProofToml();
-        Dictionary<string, object>? current = null;
-        var target = "";
-        var seenProof = false;
-        var seenExtra = false;
+        var state = new ParseState(doc);
         while (parser.SkipBlank())
         {
             if (parser.Peek() == '[')
-            {
-                var array = parser.StartsWith("[[");
-                var close = parser.IndexOf(array ? "]]" : "]");
-                if (close < 0)
-                    throw parser.Error("a table header has no closing bracket");
-                var name = parser.Slice(parser.Position + (array ? 2 : 1), close).Trim();
-                parser.Advance(close + (array ? 2 : 1) - parser.Position);
-                parser.EndOfLine();
-                if (array && name == "unit")
-                {
-                    current = [];
-                    doc.Units.Add(current);
-                    target = "unit";
-                }
-                else if (array && name == "unit-set")
-                {
-                    current = [];
-                    doc.UnitSets.Add(current);
-                    target = "unit-set";
-                }
-                else if (!array && name == "proof" && !seenProof)
-                {
-                    seenProof = true;
-                    current = doc.Proof;
-                    target = "proof";
-                }
-                else if (!array && name == "extra" && !seenExtra)
-                {
-                    seenExtra = true;
-                    current = doc.Extra;
-                    target = "extra";
-                }
-                else
-                {
-                    throw parser.Error($"unknown or repeated table [{name}]");
-                }
-                continue;
-            }
-
-            var key = parser.ReadKey();
-            var value = parser.ReadValue();
-            parser.EndOfLine();
-            if (current is null)
-            {
-                if (key != "impure")
-                    throw parser.Error($"unknown top-level key {key}");
-                if (!doc.Root.TryAdd(key, value))
-                    throw parser.Error($"duplicate key {key}");
-                continue;
-            }
-            if (!current.TryAdd(key, value))
-                throw parser.Error($"duplicate key {key} in [{target}]");
+                ReadHeader(parser, state);
+            else
+                ReadKeyValue(parser, state);
         }
         return doc;
+    }
+
+    private static void ReadHeader(Parser parser, ParseState state)
+    {
+        var array = parser.StartsWith("[[");
+        var close = parser.IndexOf(array ? "]]" : "]");
+        if (close < 0)
+            throw parser.Error("a table header has no closing bracket");
+        var name = parser.Slice(parser.Position + (array ? 2 : 1), close).Trim();
+        parser.Advance(close + (array ? 2 : 1) - parser.Position);
+        parser.EndOfLine();
+        state.Open(array, name, parser);
+    }
+
+    private static void ReadKeyValue(Parser parser, ParseState state)
+    {
+        var key = parser.ReadKey();
+        var value = parser.ReadValue();
+        parser.EndOfLine();
+        if (state.Current is null)
+        {
+            if (key != "impure")
+                throw parser.Error($"unknown top-level key {key}");
+            if (!state.Doc.Root.TryAdd(key, value))
+                throw parser.Error($"duplicate key {key}");
+            return;
+        }
+        if (!state.Current.TryAdd(key, value))
+            throw parser.Error($"duplicate key {key} in [{state.Target}]");
+    }
+
+    private sealed class ParseState(ProofToml doc)
+    {
+        private bool _seenProof;
+        private bool _seenExtra;
+
+        public ProofToml Doc { get; } = doc;
+
+        public Dictionary<string, object>? Current { get; private set; }
+
+        public string Target { get; private set; } = "";
+
+        public void Open(bool array, string name, Parser parser)
+        {
+            switch (array, name)
+            {
+                case (true, "unit"):
+                    Current = [];
+                    Doc.Units.Add(Current);
+                    Target = "unit";
+                    break;
+                case (true, "unit-set"):
+                    Current = [];
+                    Doc.UnitSets.Add(Current);
+                    Target = "unit-set";
+                    break;
+                case (false, "proof") when !_seenProof:
+                    _seenProof = true;
+                    Current = Doc.Proof;
+                    Target = "proof";
+                    break;
+                case (false, "extra") when !_seenExtra:
+                    _seenExtra = true;
+                    Current = Doc.Extra;
+                    Target = "extra";
+                    break;
+                default:
+                    throw parser.Error($"unknown or repeated table [{name}]");
+            }
+        }
     }
 
     public static string String(Dictionary<string, object> row, string key, string? fallback = null)

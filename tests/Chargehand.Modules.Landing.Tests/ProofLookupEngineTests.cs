@@ -51,8 +51,8 @@ public sealed class ProofLookupEngineTests
         Assert.True(Ed25519.Verify(Pub, body, sig));
         Assert.False(Ed25519.Verify(Pub, body, Convert.FromBase64String(Signed["fail"].Sig)));
         Assert.False(Ed25519.Verify(Pub, "tampered"u8.ToArray(), sig));
-        Assert.False(Ed25519.Verify(Pub[..31], body, sig));
-        Assert.False(Ed25519.Verify(Pub, body, sig[..63]));
+        Assert.False(Ed25519.Verify(Pub.AsSpan(0, 31), body, sig));
+        Assert.False(Ed25519.Verify(Pub, body, sig.AsSpan(0, 63)));
     }
 
     private const string TreeToml = """
@@ -116,7 +116,9 @@ public sealed class ProofLookupEngineTests
         static string Blob(string text)
         {
             var data = Encoding.UTF8.GetBytes(text);
+#pragma warning disable CA5350 // git blob ids are defined as SHA1.
             return Convert.ToHexStringLower(SHA1.HashData([.. Encoding.UTF8.GetBytes($"blob {data.Length}\0"), .. data]));
+#pragma warning restore CA5350
         }
 
         var files = new Dictionary<string, ProofFile>(StringComparer.Ordinal)
@@ -221,8 +223,12 @@ public sealed class ProofLookupEngineTests
             """;
         var tree = new Dictionary<string, string>
         {
-            ["a.sh"] = "x", ["h/x.txt"] = "x", ["extra/e.txt"] = "x", ["tests/units.toml"] = toml,
-            ["tests/a.py"] = "# /// script\nprint(1)\n", ["tests/b.py"] = "print(2)\n",
+            ["a.sh"] = "x",
+            ["h/x.txt"] = "x",
+            ["extra/e.txt"] = "x",
+            ["tests/units.toml"] = toml,
+            ["tests/a.py"] = "# /// script\nprint(1)\n",
+            ["tests/b.py"] = "print(2)\n",
         };
         var doc = ProofToml.Parse(toml);
         Assert.True(ProofUnits.GateEnabled(doc));
