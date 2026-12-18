@@ -52,7 +52,7 @@ public interface ILandingBoardPoster
 public sealed record LandingOptions(
     string Root,
     string CommitterName = "chargehand-landing",
-    string CommitterEmail = "landing@chargehand.invalid",
+    string CommitterEmail = "chargehand-landing@users.noreply.github.com",
     IReadOnlyList<string>? Literals = null,
     IReadOnlyList<string>? Terms = null,
     string? ProofStore = null,
