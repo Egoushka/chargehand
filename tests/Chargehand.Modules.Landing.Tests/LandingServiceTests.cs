@@ -120,6 +120,19 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_landed_merge_commit_uses_a_github_noreply_committer()
+    {
+        var one = Change("n1", ("a.txt", "ONE\ntwo\nthree\n"));
+        var two = Change("n2", ("b.txt", "alpha\nbeta\nGAMMA\n"));
+        Assert.Equal(LandOutcome.Landed, (await _svc.SubmitAsync(one)).Outcome);
+        Assert.Equal(LandOutcome.Landed, (await _svc.SubmitAsync(two)).Outcome);
+
+        var committerEmail = Git(_remote, "log", "-1", "--format=%ce", "refs/heads/main");
+        Assert.Matches(@"^([^ @]+@users\.noreply\.github\.com|noreply@github\.com)$", committerEmail);
+        Assert.Equal("agent@example.invalid", Git(_remote, "log", "-1", "--format=%ae", "refs/heads/main"));
+    }
+
+    [Fact]
     public async Task A_real_overlap_is_rejected_naming_the_files_and_the_other_change()
     {
         var one = Change("o1", ("a.txt", "ONE\ntwo\nthree\n"));
