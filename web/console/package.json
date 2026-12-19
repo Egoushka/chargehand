@@ -17,7 +17,8 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:periscope": "periscope-test run"
   },
   "dependencies": {
     "@radix-ui/react-dropdown-menu": "2.2.1",
