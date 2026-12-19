@@ -12,7 +12,7 @@ using Chargehand.Server;
 
 namespace Chargehand.Tests;
 
-/// <summary>ADR 0100: the dollar cap binds API-billed runs only; a percent cap per usage window binds a subscription.</summary>
+/// <summary>ADR 0100 and 0111: the dollar cap binds API-billed runs only; a percent share of a subscription is advisory, it never refuses a start.</summary>
 public class TwoDailyCapsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 14, 12, 0, 0, TimeSpan.Zero);
@@ -56,6 +56,27 @@ public class TwoDailyCapsTests
         await log.AppendAsync(new CallRecord(runId, "n1", "worker", null, null, "p/small", at, 1, new TokenCounts(1, 1, 0, 0, 0), 0m, chain, Credential: CredentialKind.Subscription, SubscriptionUsage: usage), CancellationToken.None);
     }
 
+    private sealed class Events : Chargehand.Modules.Events.Api.IEventLog
+    {
+        public List<Chargehand.Modules.Events.Api.NewEvent> All { get; } = [];
+
+        public Chargehand.Modules.Events.Api.EventSignal Signal { get; } = new();
+
+        public Task<IReadOnlyList<long>> AppendAsync(IReadOnlyList<Chargehand.Modules.Events.Api.NewEvent> batch, CancellationToken ct)
+        {
+            lock (All)
+                All.AddRange(batch);
+            return Task.FromResult<IReadOnlyList<long>>([.. batch.Select((_, i) => (long)i)]);
+        }
+
+        public Task<IReadOnlyList<Chargehand.Modules.Events.Api.StoredEvent>> ReadAsync(Chargehand.Modules.Events.Api.EventFilter filter, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Chargehand.Modules.Events.Api.StoredEvent>>([]);
+
+        public List<string> Advisories() { lock (All) return [.. All.Where(e => e.Type == "chargehand.advisory.raised").Select(e => e.Envelope)]; }
+    }
+
+    private static Func<string, ServerSettings, ServerSettings> WithEvents(Events events) => (_, settings) => settings with { Events = new Chargehand.Modules.Events.Api.EventService(events) };
+
     private static ScriptedRuntime Subscription() => new(Runs.DraftReply) { Hold = new(), Credential = CredentialKind.Subscription, UsageProvider = "claude" };
 
     [Fact]
@@ -90,26 +111,39 @@ public class TwoDailyCapsTests
     }
 
     [Fact]
-    public async Task The_seven_day_cap_refuses_once_the_days_share_is_used_and_the_text_names_the_amount()
+    public async Task A_subscription_at_its_seven_day_share_still_starts_and_an_advisory_records_the_reason()
     {
-        await using var s = await TestServer.StartAsync(Subscription(), accounts: [Account(pct7d: 10m)], clock: ClockAtNow());
+        var events = new Events();
+        await using var s = await TestServer.StartAsync(Subscription(), accounts: [Account(pct7d: 10m)], clock: ClockAtNow(), tweak: WithEvents(events));
         using var alice = s.As(s.Keys.Create("alice", null).Key);
         await Reading(s.Log, "r1", Now.AddHours(-3), 0.30, null);
         await Reading(s.Log, "r2", Now.AddHours(-1), 0.41, null);
 
-        var refused = await Post(alice, Budget5());
+        var started = await Post(alice, Budget5());
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
-        var error = (await Body(refused)).GetProperty("error");
-        Assert.Equal("subscription_cap_exceeded", error.GetProperty("code").GetString());
-        var message = error.GetProperty("message").GetString()!;
-        Assert.Contains("10% of the Claude seven-day window", message, StringComparison.Ordinal);
-        Assert.Contains("11 points used", message, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        var advisory = Assert.Single(events.Advisories());
+        Assert.Contains("10% of the Claude seven-day window", advisory, StringComparison.Ordinal);
+        Assert.Contains("11 points", advisory, StringComparison.Ordinal);
+        Assert.Contains("alice", advisory, StringComparison.Ordinal);
         var standing = (await Body(await alice.GetAsync("/v1/accounts/me"))).GetProperty("subscription");
         Assert.Equal("measured", standing.GetProperty("state").GetString());
         Assert.Equal(11m, standing.GetProperty("seven_day").GetProperty("used_pct").GetDecimal());
-        Assert.Equal(10m, standing.GetProperty("seven_day").GetProperty("cap_pct").GetDecimal());
         Assert.Equal("uncapped", standing.GetProperty("five_hour").GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task The_same_advisory_is_recorded_once_while_the_condition_stands()
+    {
+        var events = new Events();
+        await using var s = await TestServer.StartAsync(Subscription(), accounts: [Account(pct7d: 10m, concurrent: 8)], clock: ClockAtNow(), tweak: WithEvents(events));
+        using var alice = s.As(s.Keys.Create("alice", null).Key);
+        await Reading(s.Log, "r1", Now.AddHours(-3), 0.30, null);
+        await Reading(s.Log, "r2", Now.AddHours(-1), 0.41, null);
+
+        Assert.All(await Starts(alice, 3), r => Assert.Equal(HttpStatusCode.Accepted, r.StatusCode));
+
+        Assert.Single(events.Advisories());
     }
 
     [Fact]
@@ -124,17 +158,17 @@ public class TwoDailyCapsTests
     }
 
     [Fact]
-    public async Task With_both_caps_the_window_that_is_used_up_refuses_and_names_itself()
+    public async Task With_both_shares_used_up_the_run_starts_and_the_advisory_names_the_first_window()
     {
-        await using var s = await TestServer.StartAsync(Subscription(), accounts: [Account(pct7d: 50m, pct5h: 5m)], clock: ClockAtNow());
+        var events = new Events();
+        await using var s = await TestServer.StartAsync(Subscription(), accounts: [Account(pct7d: 50m, pct5h: 5m)], clock: ClockAtNow(), tweak: WithEvents(events));
         using var alice = s.As(s.Keys.Create("alice", null).Key);
         await Reading(s.Log, "r1", Now.AddHours(-2), 0.30, 0.10);
         await Reading(s.Log, "r2", Now.AddHours(-1), 0.35, 0.20);
 
-        var error = (await Body(await Post(alice, Budget5()))).GetProperty("error");
+        Assert.Equal(HttpStatusCode.Accepted, (await Post(alice, Budget5())).StatusCode);
 
-        Assert.Equal("subscription_cap_exceeded", error.GetProperty("code").GetString());
-        Assert.Contains("five-hour window", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Contains("five-hour window", Assert.Single(events.Advisories()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -173,17 +207,45 @@ public class TwoDailyCapsTests
     }
 
     [Fact]
-    public async Task A_cap_on_a_runtime_that_reports_no_utilization_is_not_measurable_and_refuses()
+    public async Task A_share_on_a_runtime_that_reports_no_utilization_starts_and_the_advisory_says_it_cannot_be_measured()
     {
+        var events = new Events();
         var runtime = new ScriptedRuntime(Runs.DraftReply) { Credential = CredentialKind.Subscription };
-        await using var s = await TestServer.StartAsync(runtime, accounts: [Account(pct7d: 10m)], clock: ClockAtNow());
+        await using var s = await TestServer.StartAsync(runtime, accounts: [Account(pct7d: 10m)], clock: ClockAtNow(), tweak: WithEvents(events));
         using var alice = s.As(s.Keys.Create("alice", null).Key);
 
-        var refused = await Post(alice, Budget5());
+        Assert.Equal(HttpStatusCode.Accepted, (await Post(alice, Budget5())).StatusCode);
 
-        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
-        Assert.Equal("subscription_not_measurable", (await Body(refused)).GetProperty("error").GetProperty("code").GetString());
+        Assert.Contains("cannot be measured", Assert.Single(events.Advisories()), StringComparison.Ordinal);
         Assert.Equal("not_measurable", (await Body(await alice.GetAsync("/v1/accounts/me"))).GetProperty("subscription").GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public void A_profile_that_still_carries_a_percent_share_loads_and_warns_that_it_is_ignored()
+    {
+        var accounts = new[] { Account(pct7d: 10m), Account(pct5h: 400m), Account() with { Name = "bob" } };
+
+        Assert.Empty(AccountSettings.Problems([Account(pct7d: 10m), Account() with { Name = "bob" }]));
+        var warnings = AccountSettings.Deprecations(accounts).ToList();
+
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains("accounts.alice.max_pct_per_day_7d is ignored", warnings[0], StringComparison.Ordinal);
+        Assert.Contains("ADR 0111", warnings[0], StringComparison.Ordinal);
+        Assert.Contains("max_pct_per_day_5h", warnings[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_dollar_capped_api_key_account_is_still_refused_with_a_subscription_share_set()
+    {
+        var events = new Events();
+        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply) { Hold = new() }, accounts: [Account(usd: 5m, pct7d: 10m)], clock: ClockAtNow(), tweak: WithEvents(events));
+        using var alice = s.As(s.Keys.Create("alice", null).Key);
+
+        var started = await Starts(alice, 2);
+
+        Assert.Equal(HttpStatusCode.Accepted, started[0].StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, started[1].StatusCode);
+        Assert.Equal("budget_exceeded", (await Body(started[1])).GetProperty("error").GetProperty("code").GetString());
     }
 
     [Fact]
@@ -197,15 +259,6 @@ public class TwoDailyCapsTests
 
         Assert.Equal(20m, used);
         Assert.Null(SubscriptionCap.UsedPoints([], u => u.SevenDay));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(101)]
-    public void A_percent_cap_outside_zero_to_one_hundred_is_a_profile_problem(int pct)
-    {
-        Assert.Contains("max_pct_per_day_7d must be above 0", Assert.Single(AccountSettings.Problems([Account(pct7d: pct)])), StringComparison.Ordinal);
-        Assert.Contains("max_pct_per_day_5h must be above 0", Assert.Single(AccountSettings.Problems([Account(pct5h: pct)])), StringComparison.Ordinal);
     }
 
     [Fact]

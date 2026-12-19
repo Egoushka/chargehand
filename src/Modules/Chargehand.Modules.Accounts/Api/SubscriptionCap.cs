@@ -11,7 +11,11 @@ public sealed record WindowCap(string State, decimal? CapPct = null, decimal? Us
 /// or <c>uncapped</c> (no window has a cap, or the account does not run on a subscription).</summary>
 public sealed record SubscriptionStanding(string State, string? Provider, WindowCap SevenDay, WindowCap FiveHour);
 
-/// <summary>The daily percent caps of a subscription (ADR 0100): pure rules over the readings a log holds.</summary>
+/// <summary>Why a subscription's daily share is worth a word, never a refusal (ADR 0111). <paramref name="Window"/> is <c>7d</c> or <c>5h</c>, used to key the one advisory
+/// event the condition raises while it stands.</summary>
+public sealed record SubscriptionAdvisory(string Window, string Message);
+
+/// <summary>The daily percent shares of a subscription (ADR 0100, 0111): pure rules over the readings a log holds.</summary>
 public static class SubscriptionCap
 {
     public const string Measured = "measured";
@@ -56,8 +60,9 @@ public static class SubscriptionCap
 
     private static WindowCap Window(decimal? cap, decimal? used) => cap is null ? new(Uncapped) : used is null ? new(NoReading, cap) : new(Measured, cap, used);
 
-    /// <summary>Why a start waits for the subscription's daily share, or null. A capped window with no reading today does not refuse: nothing says it is used, and the standing shows <c>no_reading</c> (ADR 0100).</summary>
-    public static AccountRefusal? Refusal(AccountSettings account, SubscriptionStanding? standing, DateTimeOffset now)
+    /// <summary>What a subscription's daily share is worth saying, or null: a dollar cap alone refuses a start (ADR 0111). A capped window with no reading today says
+    /// nothing: nothing says it is used, and the standing shows <c>no_reading</c>. When both windows are over, the first one checked names itself.</summary>
+    public static SubscriptionAdvisory? Advisory(AccountSettings account, SubscriptionStanding? standing, DateTimeOffset now)
     {
         if (standing is null)
             return null;
@@ -68,11 +73,9 @@ public static class SubscriptionCap
             switch (w.State)
             {
                 case NotMeasurable:
-                    return new("subscription_not_measurable", $"account '{account.Name}' has a daily subscription cap but its runtime reports no usage windows, so the cap cannot be measured; unset max_pct_per_day_{name} or run it on claude_code",
-                        AccountRefusal.TooManyRequests);
+                    return new(name, $"account '{account.Name}' has a daily subscription share but its runtime reports no usage windows, so it cannot be measured; unset max_pct_per_day_{name} or run it on claude_code");
                 case Measured when w.UsedPct >= w.CapPct:
-                    return new("subscription_cap_exceeded", $"the daily subscription cap of {Pct(w.CapPct!.Value)}% of the {provider} {label} window is used up ({Pct(w.UsedPct!.Value)} points used, 0 remaining); it resets at {resets:yyyy-MM-dd'T'HH:mm:ss'Z'}",
-                        AccountRefusal.TooManyRequests, "day", "pct_" + name, w.CapPct, w.UsedPct, 0, resets);
+                    return new(name, $"account '{account.Name}' is over its daily subscription share of {Pct(w.CapPct!.Value)}% of the {provider} {label} window ({Pct(w.UsedPct!.Value)} points used); it resets at {resets:yyyy-MM-dd'T'HH:mm:ss'Z'}");
             }
         }
         return null;

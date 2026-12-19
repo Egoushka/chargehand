@@ -45,6 +45,9 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     /// <summary>The runs' background work until it ends, so a stop can wait for it.</summary>
     private readonly ConcurrentDictionary<Task, byte> _executing = new();
 
+    /// <summary>Keys of account, window and day an advisory was already raised for (ADR 0111), so the event is raised once while the condition stands.</summary>
+    private readonly ConcurrentDictionary<string, byte> _advised = new();
+
     private readonly RunEventEmitter? _emitter = events is null ? null : new RunEventEmitter(events);
 
     public void Dispose()
@@ -123,9 +126,12 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
         var month = log is not null && AccountPolicy.UsesMonth(account) ? await log.SpendAsync(account.Name, AccountPolicy.MonthStart(now), ct) : none;
         (day, month) = (day with { Usd = day.Usd + reserved }, month with { Usd = month.Usd + reserved });
         var subscription = await SubscriptionStandingAsync(account, request.Driven is not null, ct);
+        if (events is not null && SubscriptionCap.Advisory(account, subscription, now) is { } advisory
+            && _advised.TryAdd($"{account.Name}:{advisory.Window}:{now.UtcDateTime:yyyy-MM-dd}", 0))
+            await SubscriptionAdvisoryEmitter.RaiseAsync(events, account.Name, advisory, now, ct).ConfigureAwait(false);
         // ponytail: count-then-start is not atomic; two racing requests can exceed max_concurrent_runs by one.
         var unfinished = Unfinished(account.Name);
-        return AccountPolicy.Refusal(account, request, unfinished, day, month, now, reserved, subscription) is { } refusal
+        return AccountPolicy.Refusal(account, request, unfinished, day, month, now, reserved) is { } refusal
             ? (request, refusal)
             : (AccountPolicy.Clamp(account, request, day, month), null);
     }
