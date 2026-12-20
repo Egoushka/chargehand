@@ -21,6 +21,7 @@ import * as adm from './admin';
 import * as fx from './fixtures';
 import * as rx from './fixtures-runs';
 import { analyticsBody, costBody, learnReport } from './learning';
+import { type PoolScenario, poolServer } from './pool';
 import { routerBody } from './router';
 import * as sw from './sweep';
 
@@ -49,6 +50,8 @@ export interface Scenario {
   sweepSettings?: SweepSettingsBody;
   /** The lines `PUT /v1/sweep/settings` refuses with (400): nothing is saved. */
   sweepRefusal?: string[];
+  /** The pool's control state, queue and workers; `PUT`/`POST` on `/v1/pool/*` change the control state the way the server does. */
+  pool?: PoolScenario;
   conflicts?: ConflictsBody;
   train?: TrainsBody;
   repositories?: RepositoriesBody;
@@ -91,6 +94,7 @@ export function serveApi(scenario: Scenario = {}) {
   let sources: IntakeSourcesBody | undefined;
   let limits: IntakeLimitsBody | undefined;
   let sweepSettings: SweepSettingsBody | undefined;
+  let pool: ReturnType<typeof poolServer> | undefined;
   let dailyLimit: number | null = 15;
   let approvalLimit: number | null = 5;
   const mock = vi.fn((input: string, init?: RequestInit) => {
@@ -190,6 +194,11 @@ export function serveApi(scenario: Scenario = {}) {
       limits = limits ?? scenario.intakeLimits ?? adm.intakeLimits();
       if (method === 'PUT') limits = adm.limitsSet(limits, body as LimitsChange);
       return Promise.resolve(json(limits));
+    }
+    if (path.startsWith('/v1/pool/')) {
+      pool = pool ?? poolServer(scenario.pool ?? {}, now);
+      const reply = pool(path, method, body);
+      if (reply) return Promise.resolve(json(reply[1], reply[0]));
     }
     if (path === '/v1/sweep')
       return Promise.resolve(
