@@ -18,7 +18,7 @@ public sealed partial class SqlitePoolStore
         {
             var version = Convert.ToInt32(Scalar(db, "PRAGMA user_version;"), CultureInfo.InvariantCulture);
             if (version < Version)
-                Execute(db, Schema + WaitsSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + (version < 5 ? AddKind : "") + (version < 6 ? AddClaims : "") + $"PRAGMA user_version={Version};");
+                Execute(db, Schema + WaitsSchema + ControlSchema + (version < 2 ? AddIssueAndSize : "") + (version < 4 ? AddDoor : "") + (version < 5 ? AddKind : "") + (version < 6 ? AddClaims : "") + $"PRAGMA user_version={Version};");
             Execute(db, "COMMIT;");
         }
         catch
