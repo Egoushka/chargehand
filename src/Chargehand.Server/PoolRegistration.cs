@@ -32,7 +32,9 @@ internal static class PoolRegistration
             var capacity = new CapacityCheck(HostLoad.Busy, HostLoad.Cores(),
                 async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count(w => w.StartedAt > clock.GetUtcNow().AddMinutes(-1)),
                 async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count);
-            return new TaskPool(store, pool, [.. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, sp.GetRequiredService<PoolWindowCheck>(), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
+            Func<CancellationToken, Task<PoolControl>> control = store.ControlAsync;
+            var ration = new RationCheck(control, HostLoad.Cores(), async ct => (await store.LiveWorkersAsync(int.MaxValue, ct).ConfigureAwait(false)).Count);
+            return new TaskPool(store, pool, [new PauseCheck(control), ration, .. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, sp.GetRequiredService<PoolWindowCheck>(), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
                 new PoolSweep(store, new GhIssueFacts("gh", PoolService.Period, clock), clock));
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));

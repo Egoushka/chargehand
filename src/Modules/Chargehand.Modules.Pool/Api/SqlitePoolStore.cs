@@ -10,7 +10,7 @@ public sealed record PoolClaim(IReadOnlyList<PoolItem> Items, ResumeCard? Card);
 /// <summary>The pool's rows in one SQLite file: items, workers and resume cards (ADR 0099).</summary>
 public sealed partial class SqlitePoolStore : IDisposable
 {
-    public const int Version = 6;
+    public const int Version = 7;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS items (
@@ -100,7 +100,7 @@ public sealed partial class SqlitePoolStore : IDisposable
         using var db = Connect(connection);
         using var cmd = Command(db, null, """
             SELECT i.repository, i.area FROM items i
-            WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (
+            WHERE i.status = 'queued' AND i.kind IS NULL AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.repository = i.repository AND h.area = i.area) AND NOT EXISTS (
                 SELECT 1 FROM workers w WHERE w.repository = i.repository AND w.released_at IS NULL)
             GROUP BY i.repository, i.area
             ORDER BY MAX(i.pull_request IS NOT NULL) DESC,
@@ -118,7 +118,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task HoldAllAsync(string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE status = 'queued' AND kind IS NULL AND reason IS NOT $reason;", ("$reason", reason));
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE status = 'queued' AND kind IS NULL AND reason IS NOT $reason AND " + NotHeld + ";", ("$reason", reason));
             return cmd.ExecuteNonQuery();
         }, ct);
 
@@ -127,7 +127,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     public Task HoldAsync(PoolScope scope, string reason, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND status = 'queued' AND kind IS NULL;",
+            using var cmd = Command(db, tx, "UPDATE items SET reason = $reason WHERE repository = $repo AND status = 'queued' AND kind IS NULL AND " + NotHeld + ";",
                 ("$reason", reason), ("$repo", scope.Repository));
             return cmd.ExecuteNonQuery();
         }, ct);
@@ -294,7 +294,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     private static List<PoolItem> ClaimQueued(SqliteConnection db, SqliteTransaction tx, PoolScope scope, string worker, long maxBytes, DateTimeOffset now)
     {
         List<PoolItem> queued;
-        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND status = 'queued' AND kind IS NULL ORDER BY enqueued_at, rowid;",
+        using (var select = Command(db, tx, $"SELECT {Columns} FROM items WHERE repository = $repo AND status = 'queued' AND kind IS NULL AND {NotHeld} ORDER BY enqueued_at, rowid;",
             ("$repo", scope.Repository)))
             queued = ReadItems(select);
         long bytes = 0;

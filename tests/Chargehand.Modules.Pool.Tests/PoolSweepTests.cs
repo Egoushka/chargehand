@@ -154,7 +154,7 @@ public sealed class PoolSweepTests
     }
 
     [Fact]
-    public async Task Two_processes_opening_a_version_five_file_at_once_both_get_version_six()
+    public async Task Two_processes_opening_a_version_five_file_at_once_both_get_the_current_version()
     {
         using var kit = new PoolKit();
         var item = await kit.AddAsync("a", "kept");
@@ -184,7 +184,7 @@ public sealed class PoolSweepTests
         check.Open();
         using var read = check.CreateCommand();
         read.CommandText = "PRAGMA user_version;";
-        Assert.Equal(6L, (long)read.ExecuteScalar()!);
+        Assert.Equal((long)SqlitePoolStore.Version, (long)read.ExecuteScalar()!);
         kit.Reopen();
     }
 

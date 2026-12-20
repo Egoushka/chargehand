@@ -15,7 +15,7 @@ public sealed record PoolNext(IReadOnlyList<PoolItem> Items, string? Reason);
 public sealed record EnqueueResult(Enqueued? Item, PoolRefusal? Refusal);
 
 /// <summary>The pool's one entry point: producers enqueue, the governor ticks, workers ask for more and release (ADR 0099).</summary>
-public sealed class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, IReadOnlyList<IPoolCheck> checks, IPoolStarter starter, TimeProvider time, IPoolSweep? sweep = null)
+public sealed partial class TaskPool(SqlitePoolStore store, TaskPoolSettings settings, IReadOnlyList<IPoolCheck> checks, IPoolStarter starter, TimeProvider time, IPoolSweep? sweep = null)
 {
     /// <summary>Validates and writes one item, unless <see cref="TaskPoolSettings.MaxQueued"/> items already wait; never starts work.</summary>
     public async Task<EnqueueResult> EnqueueAsync(EnqueueRequest request, CancellationToken ct)
