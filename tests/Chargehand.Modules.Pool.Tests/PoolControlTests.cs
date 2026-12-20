@@ -181,6 +181,26 @@ public sealed class PoolControlTests
     }
 
     [Fact]
+    public async Task A_hold_outlives_its_items_and_can_still_be_released_and_a_new_item_in_a_held_area_says_so()
+    {
+        using var kit = new PoolKit();
+        var only = await kit.AddAsync("docs", "one");
+        var docs = new PoolScope(PoolKit.RepositoryOf("docs"), "docs");
+        await kit.Pool.HoldScopeAsync(docs, "owner", None);
+        await kit.Pool.CancelAsync(only.Key, "not needed", None);
+
+        var later = await kit.AddAsync("docs", "two", repository: docs.Repository);
+
+        Assert.Equal(SqlitePoolStore.OwnerHeldReason, (await kit.Pool.ItemsAsync(null, None)).Single(i => i.Key == later.Key).Reason);
+        Assert.True(await kit.Pool.ReleaseScopeAsync(docs, "owner", None));
+        Assert.Empty(await kit.Pool.HeldScopesAsync(None));
+
+        await kit.Pool.CancelAsync(later.Key, "not needed", None);
+        await kit.Pool.HoldScopeAsync(docs, "owner", None);
+        Assert.False(await kit.Pool.ReleaseScopeAsync(new PoolScope("owner/none", "x"), "owner", None));
+    }
+
+    [Fact]
     public async Task Run_now_on_a_repository_with_a_live_worker_says_so()
     {
         using var kit = new PoolKit();

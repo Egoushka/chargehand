@@ -33,6 +33,11 @@ public sealed partial class SqlitePoolStore
             field TEXT NOT NULL,
             old TEXT NULL,
             new TEXT NULL);
+        CREATE TRIGGER IF NOT EXISTS items_into_held_area AFTER INSERT ON items
+        WHEN NEW.status = 'queued' AND NEW.kind IS NULL AND EXISTS (SELECT 1 FROM holds h WHERE h.repository = NEW.repository AND h.area = NEW.area)
+        BEGIN
+            UPDATE items SET reason = 'held by owner' WHERE key = NEW.key;
+        END;
         """;
 
     private const string NotHeld = "NOT EXISTS (SELECT 1 FROM holds h WHERE h.repository = items.repository AND h.area = items.area)";
@@ -79,15 +84,15 @@ public sealed partial class SqlitePoolStore
             return true;
         }, ct);
 
-    /// <summary>Lifts the hold; the next tick gives the items their real reason. False when the area has no queued item.</summary>
+    /// <summary>Lifts the hold, even when every item of the area has since been cancelled, so a hold never outlives what it held; the next tick gives the items their real reason.
+    /// False only when the area has neither a hold nor a queued item.</summary>
     public Task<bool> ReleaseScopeAsync(PoolScope scope, string who, DateTimeOffset now, CancellationToken ct) =>
         WriteAsync((db, tx) =>
         {
-            if (!HasQueued(db, tx, scope))
-                return false;
+            var queued = HasQueued(db, tx, scope);
             using var remove = Command(db, tx, "DELETE FROM holds WHERE repository = $repo AND area = $area;", ("$repo", scope.Repository), ("$area", scope.Area));
             if (remove.ExecuteNonQuery() == 0)
-                return true;
+                return queued;
             using var clear = Command(db, tx, "UPDATE items SET reason = NULL WHERE repository = $repo AND area = $area AND status = 'queued' AND reason = $reason;",
                 ("$repo", scope.Repository), ("$area", scope.Area), ("$reason", OwnerHeldReason));
             clear.ExecuteNonQuery();
@@ -164,6 +169,10 @@ public sealed partial class SqlitePoolStore
             ("$at", Stamp(now)), ("$who", who), ("$field", field), ("$old", old), ("$new", value));
         cmd.ExecuteNonQuery();
     }
+
+    /// <summary>True when the area has a queued item.</summary>
+    public Task<bool> HasQueuedAsync(PoolScope scope, CancellationToken ct) =>
+        WriteAsync((db, tx) => HasQueued(db, tx, scope), ct);
 
     private static bool HasQueued(SqliteConnection db, SqliteTransaction tx, PoolScope scope) =>
         Scalar(db, tx, "SELECT 1 FROM items WHERE repository = $repo AND area = $area AND status = 'queued' LIMIT 1;", ("$repo", scope.Repository), ("$area", scope.Area)) is not null;

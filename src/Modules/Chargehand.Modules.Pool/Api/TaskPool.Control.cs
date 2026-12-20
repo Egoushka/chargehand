@@ -37,8 +37,9 @@ public sealed partial class TaskPool
     /// stands (an account's dollar cap, a checkout it cannot read), and a repository that already has a live worker.</summary>
     public async Task<PoolRunNowResult> RunNowAsync(PoolScope scope, string who, CancellationToken ct)
     {
-        if (!await store.ReleaseScopeAsync(scope, who, time.GetUtcNow(), ct).ConfigureAwait(false))
+        if (!await store.HasQueuedAsync(scope, ct).ConfigureAwait(false))
             return new PoolRunNowResult(PoolRunNow.NoQueuedItems, null, null);
+        await store.ReleaseScopeAsync(scope, who, time.GetUtcNow(), ct).ConfigureAwait(false);
         try
         {
             var tick = await StartAsync(scope, ct).ConfigureAwait(false);
