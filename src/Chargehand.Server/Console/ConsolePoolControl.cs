@@ -15,6 +15,7 @@ namespace Chargehand.Server;
 /// </summary>
 internal static class ConsolePoolControl
 {
+    // derive: one screen of recent changes for the Pool page; the full history stays in the control_log table
     private const int LogLimit = 50;
 
     public static void Map(WebApplication app)
