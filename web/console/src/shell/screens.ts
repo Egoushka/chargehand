@@ -11,6 +11,7 @@ export interface Screen {
     | '/learning'
     | '/intake'
     | '/sweep'
+    | '/pool'
     | '/settings'
     | '/repositories'
     | '/accounts'
@@ -101,6 +102,14 @@ export const SCREENS: readonly Screen[] = [
     group: 'configure',
     ownerOnly: true,
     blurb: 'What the issue sweep read in each repository, and a button to run it now.',
+  },
+  {
+    to: '/pool',
+    label: 'Pool',
+    icon: 'layers',
+    group: 'configure',
+    ownerOnly: true,
+    blurb: 'Pause the task pool, ration its workers, hold an area, and see what waits and why.',
   },
   {
     to: '/settings',

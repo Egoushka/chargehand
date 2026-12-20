@@ -378,6 +378,7 @@ describe('a phone', () => {
       'Learning',
       'Intake and automation',
       'Sweep',
+      'Pool',
       'Settings',
       'Repositories',
       'Accounts and keys',

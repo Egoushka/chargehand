@@ -16,6 +16,7 @@ import { Learning } from './screens/learning/Learning';
 import { NeedsYou } from './screens/needs-you/NeedsYou';
 import { Overview } from './screens/overview/Overview';
 import { Placeholder } from './screens/Placeholder';
+import { Pool } from './screens/pool/Pool';
 import { Repositories } from './screens/repositories/Repositories';
 import { Runs } from './screens/runs/Runs';
 import { Settings } from './screens/settings/Settings';
@@ -85,6 +86,7 @@ const routeTree = rootRoute.addChildren([
   child('learning', Learning),
   child('intake', Intake),
   child('sweep', Sweep),
+  child('pool', Pool),
   child('settings', Settings),
   child('repositories', Repositories),
   child('accounts', Accounts),

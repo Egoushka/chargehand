@@ -10,6 +10,7 @@ import {
   learnReport,
   RETRO_TEXT,
 } from '../src/testing/learning';
+import { poolServer } from '../src/testing/pool';
 import { routerBody } from '../src/testing/router';
 import * as st from '../src/testing/start';
 import * as sw from '../src/testing/sweep';
@@ -37,6 +38,7 @@ export async function mockApi(page: Page, options: Options = {}): Promise<Mock> 
   let sources: ReturnType<typeof adm.intakeSources> | undefined;
   let limits: ReturnType<typeof adm.intakeLimits> | undefined;
   let sweepSettings: ReturnType<typeof sw.sweepSettings> | undefined;
+  let pool: ReturnType<typeof poolServer> | undefined;
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -57,6 +59,12 @@ export async function mockApi(page: Page, options: Options = {}): Promise<Mock> 
         : options.insight && query.get('kind') === 'batch'
           ? finishedRuns(now)
           : [fx.run(fx.BATCH_A, {}, now), fx.run(fx.BATCH_B, { tokens: 205_000 }, now)];
+    if (pathname.startsWith('/v1/pool/')) {
+      if (options.account) return route.fulfill({ status: 403, json: { errors: ['owner only'] } });
+      pool = pool ?? poolServer({}, now);
+      const reply = pool(pathname, request.method(), body);
+      if (reply) return route.fulfill({ status: reply[0], json: reply[1] });
+    }
     switch (pathname) {
       case '/v1/accounts/me':
         return route.fulfill({

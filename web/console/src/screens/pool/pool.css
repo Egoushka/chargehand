@@ -1,0 +1,90 @@
+/* Pool: the screen's own few rules. Panels, buttons, banners and switches are the design system's. */
+.pool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.pool-row__main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.pool-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pool-scope + .pool-scope,
+.pool-row.pad + .pool-row.pad {
+  border-top: 1px solid var(--border);
+}
+
+.pool-scope .pool-items {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.pool-scope > .pool-row {
+  flex-wrap: wrap;
+}
+
+.pool-none {
+  margin: 0;
+}
+
+.pool-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pool-item__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pool-control {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pool-ration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.pool-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pool-range {
+  width: min(24rem, 100%);
+  accent-color: var(--accent);
+}
+
+.pool-why {
+  margin: 0;
+}
+
+@media (max-width: 767px) {
+  .pool-scope .pool-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+}
