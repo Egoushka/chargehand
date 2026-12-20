@@ -1,0 +1,116 @@
+{
+  "keel": "v1",
+  "id": "https://example.org/estate/chargehand",
+  "name": "chargehand",
+  "version": "0.1.0",
+  "summary": "Chargehand .NET orchestrator for agent sessions, capabilities, and CI gates.",
+  "license": "MIT",
+  "types": {
+    "CheckRequest": {
+      "description": "Optional check scope label.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "CheckReport": {
+      "description": "Check outcome summary.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "check",
+      "summary": "Run repository formatting, build, and tests for Chargehand.",
+      "input": "CheckRequest",
+      "output": "CheckReport",
+      "purity": "effectful",
+      "effects": [
+        "fs.read",
+        "fs.write",
+        "process.exec"
+      ],
+      "idempotent": true,
+      "requires": [
+        "workspace.read",
+        "workspace.write",
+        "workspace.exec"
+      ],
+      "bindings": [
+        {
+          "kind": "cli",
+          "command": [
+            "sh",
+            "-c",
+            "scripts/check.sh"
+          ]
+        }
+      ]
+    }
+  ],
+  "capabilities": {
+    "workspace.read": {
+      "kind": "fs.read",
+      "scope": "$workspace"
+    },
+    "workspace.write": {
+      "kind": "fs.write",
+      "scope": "$workspace"
+    },
+    "workspace.exec": {
+      "kind": "process.exec",
+      "scope": "$workspace"
+    }
+  },
+  "actions": [
+    {
+      "name": "check",
+      "summary": "Run repository formatting, build, and tests for Chargehand.",
+      "command": [
+        "scripts/check.sh"
+      ],
+      "cwd": ".",
+      "inputs": [
+        "Chargehand.slnx",
+        "Directory.Build.props",
+        "src/**",
+        "tests/**",
+        "scripts/**",
+        "global.json",
+        "dotnet-tools.json",
+        "web/console/src/**",
+        "web/console/package.json",
+        "web/console/package-lock.json"
+      ],
+      "outputs": [],
+      "purity": "effectful",
+      "cache": "none",
+      "proof": "required",
+      "requires": [
+        "workspace.read",
+        "workspace.write",
+        "workspace.exec"
+      ],
+      "toolchain": [
+        "dotnet@11.0"
+      ],
+      "timeoutSeconds": 1800
+    }
+  ]
+}
