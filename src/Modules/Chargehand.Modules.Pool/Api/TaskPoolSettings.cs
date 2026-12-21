@@ -7,7 +7,8 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="MaxBatchBytes">The UTF-8 bytes of titles and bodies one claim may take; the rest stays queued for the next claim. A single larger item is still claimed alone.</param>
 /// <param name="MaxQueued">The queued items the pool holds at most; <c>enqueue</c> refuses with <c>full</c> beyond it, so a runaway producer cannot fill the disk.</param>
 /// <param name="Board">Turns on the board producer (A7): planned wheelhouse board items of a <c>runner = "chargehand"</c> kind become pool items. Null: the producer is not there.</param>
-public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int? MaxOpenDecisions = null, string? Database = null, long MaxBatchBytes = 64 * 1024, int MaxQueued = 1000, BoardProducerSettings? Board = null)
+/// <param name="PeakWindows">UTC weekday hour windows in which background pool starts wait for peak-priced models; null or empty: no peak hold. Interactive runs are never affected and the owner's <c>run now</c> bypasses it.</param>
+public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int? MaxOpenDecisions = null, string? Database = null, long MaxBatchBytes = 64 * 1024, int MaxQueued = 1000, BoardProducerSettings? Board = null, IReadOnlyList<PeakWindowSettings>? PeakWindows = null)
 {
     public IReadOnlyList<string> Problems()
     {
@@ -24,6 +25,36 @@ public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int? MaxOpenD
             problems.Add("max_queued must be a positive number of items");
         if (Board?.Problems() is { Count: > 0 } board)
             problems.AddRange(board);
+        if (PeakWindows is not null)
+            for (var i = 0; i < PeakWindows.Count; i++)
+                if (PeakWindows[i]?.Problems() is { Count: > 0 } peak)
+                    problems.AddRange(peak.Select(p => $"peak_windows[{i}]: {p}"));
+        return problems;
+    }
+}
+
+/// <summary>One UTC weekday peak window (<see cref="Weekdays"/> use ISO numbers, 1 = Monday to 7 = Sunday).</summary>
+/// <param name="Weekdays">Weekdays the window runs on (1 = Monday .. 7 = Sunday).</param>
+/// <param name="StartHourUtc">The UTC hour the window opens, included.</param>
+/// <param name="EndHourUtc">The UTC hour the window closes, excluded; must be after <paramref name="StartHourUtc"/>.</param>
+public sealed record PeakWindowSettings(IReadOnlyList<int>? Weekdays = null, int StartHourUtc = 0, int EndHourUtc = 0)
+{
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        if (Weekdays is null || Weekdays.Count == 0)
+            problems.Add("weekdays must list at least one ISO weekday (1 = Monday .. 7 = Sunday)");
+        else
+        {
+            if (Weekdays.Any(d => d is < 1 or > 7))
+                problems.Add("weekdays must be 1 (Monday) to 7 (Sunday)");
+            if (Weekdays.Distinct().Count() != Weekdays.Count)
+                problems.Add("weekdays must not repeat");
+        }
+        if (StartHourUtc is < 0 or > 23 || EndHourUtc is < 0 or > 23)
+            problems.Add("start_hour_utc and end_hour_utc must be hours 0 to 23");
+        else if (StartHourUtc >= EndHourUtc)
+            problems.Add("start_hour_utc must be before end_hour_utc");
         return problems;
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Chargehand.Config;
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Batches.Api;
 using Chargehand.Modules.Intake.Api;
@@ -139,9 +140,21 @@ public class PoolServerTests
     {
         using var dir = new TempDir();
         var profile = Profile.Load(dir.Write("p.json",
-            """{"schema":"profile/v1","http":{"api_key_secret":"k","pool":{"worker_tokens":90000,"max_open_decisions":2,"database":"q.db","max_batch_bytes":4096,"max_queued":7}}}"""));
+            """{"schema":"profile/v1","http":{"api_key_secret":"k","pool":{"worker_tokens":90000,"max_open_decisions":2,"database":"q.db","max_batch_bytes":4096,"max_queued":7,"peak_windows":[{"weekdays":[1,2,3,4,5],"start_hour_utc":1,"end_hour_utc":4},{"weekdays":[1,2,3,4,5],"start_hour_utc":6,"end_hour_utc":10}]}}}"""));
 
-        Assert.Equal(new TaskPoolSettings(90_000, 2, "q.db", 4096, 7), profile.Http!.Pool);
+        var pool = profile.Http!.Pool!;
+        Assert.Equal(new TaskPoolSettings(90_000, 2, "q.db", 4096, 7), pool with { PeakWindows = null });
+        Assert.Equal([(1, 4, "1,2,3,4,5"), (6, 10, "1,2,3,4,5")], pool.PeakWindows!.Select(w => (w.StartHourUtc, w.EndHourUtc, string.Join(',', w.Weekdays!))));
+    }
+
+    [Fact]
+    public void An_invalid_peak_window_refuses_the_profile()
+    {
+        using var dir = new TempDir();
+        var e = Assert.Throws<ChargehandException>(() => Profile.Load(dir.Write("p.json",
+            """{"schema":"profile/v1","http":{"api_key_secret":"k","pool":{"peak_windows":[{"weekdays":[8],"start_hour_utc":6,"end_hour_utc":4}]}}}""")));
+
+        Assert.Equal("http.pool: peak_windows[0]: weekdays must be 1 (Monday) to 7 (Sunday); peak_windows[0]: start_hour_utc must be before end_hour_utc", e.Message);
     }
 
     [Fact]
