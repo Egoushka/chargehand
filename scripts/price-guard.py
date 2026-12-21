@@ -24,17 +24,6 @@ def tracked(root):
     return [p for p in out.decode().split("\0") if p and not EXEMPT.search(p)]
 
 
-def block(lines, i):
-    """The run of non-blank lines around line i: one table row or one table, wherever the file puts its blank lines."""
-    a = i
-    while a > 0 and lines[a - 1].strip():
-        a -= 1
-    b = i
-    while b + 1 < len(lines) and lines[b + 1].strip():
-        b += 1
-    return lines[a:b + 1]
-
-
 def scan(root):
     found = []
     for path in tracked(root):
@@ -42,14 +31,21 @@ def scan(root):
             lines = open(f"{root}/{path}", encoding="utf-8").read().split("\n")
         except (UnicodeDecodeError, OSError):
             continue
-        for i, line in enumerate(lines):
-            if not MODEL.search(line):
+        i = 0
+        while i < len(lines):
+            if not lines[i].strip():
+                i += 1
                 continue
-            window = "\n".join(block(lines, i))
+            a = i
+            while i < len(lines) and lines[i].strip():
+                i += 1
+            window = "\n".join(lines[a:i])
+            line_no = next((j for j in range(a, i) if MODEL.search(lines[j])), None)
+            if line_no is None:
+                continue
             keys = {m.group(1).lower() for m in RATE.finditer(window)}
-            if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(line) or POSITIONAL.search(window):
-                found.append(f"{path}:{i + 1}: {line.strip()[:100]}")
-                break
+            if len(keys) >= 2 or (keys and RATES_CALL.search(window)) or RATES_CALL.search(window) or POSITIONAL.search(window):
+                found.append(f"{path}:{line_no + 1}: {lines[line_no].strip()[:100]}")
     return found
 
 

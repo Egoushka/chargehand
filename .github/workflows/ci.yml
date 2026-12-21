@@ -126,6 +126,8 @@ jobs:
         run: sh scripts/tests/demo.test.sh
       - name: The release notes script reads both heading forms
         run: sh scripts/tests/test-release-notes.sh
+      - name: The price guard scans each paragraph once
+        run: python3 scripts/tests/test_price_guard.py
       - name: The current version has a changelog section
         run: scripts/release-notes.sh "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)" > /dev/null
       # ADR 0027: the dnx tool packs, carries the Directory.Build.props version in .mcp/server.json, starts from an empty
