@@ -171,7 +171,7 @@ public sealed partial class TaskPool(SqlitePoolStore store, TaskPoolSettings set
     public Task<IReadOnlyList<PoolRetiredRow>> RetiredSinceAsync(DateTimeOffset since, int limit, CancellationToken ct) => store.RetiredSinceAsync(since, limit, ct);
 
     /// <summary>Records the session an item ran on; false when there is no such item.</summary>
-    public Task<bool> SetSessionAsync(string key, string session, CancellationToken ct) => store.SetSessionAsync(key, session, ct);
+    public Task<bool> SetSessionAsync(string key, string session, CancellationToken ct) => store.SetSessionAsync(key, session, time.GetUtcNow(), ct);
 
     /// <summary>The recorded session of each of the items, by key.</summary>
     public Task<IReadOnlyDictionary<string, string>> SessionsAsync(IReadOnlyCollection<string> keys, CancellationToken ct) => store.SessionsAsync(keys, ct);

@@ -44,7 +44,7 @@ public sealed partial class SqlitePoolStore
             Command(db, tx, "UPDATE items SET status = 'cancelled', reason = $reason, done_at = $at WHERE key = $key;",
                 ("$reason", reason), ("$at", Stamp(now)), ("$key", key)).ExecuteNonQuery();
             return new PoolCancelResult(PoolCancel.Cancelled);
-        }, ct);
+        }, now, ct);
 
     /// <summary>Every queued item a worker could run that is for an issue, whichever scope holds it.</summary>
     public Task<IReadOnlyList<PoolSweepRow>> SweepRowsAsync(CancellationToken ct)
@@ -70,7 +70,7 @@ public sealed partial class SqlitePoolStore
                 taken += Command(db, tx, "UPDATE items SET status = 'cancelled', reason = $reason, done_at = $at WHERE key = $key AND status = 'queued';",
                     ("$reason", reason), ("$at", Stamp(now)), ("$key", key)).ExecuteNonQuery();
             return taken;
-        }, ct);
+        }, now, ct);
 
     /// <summary>The newest <paramref name="limit"/> items cancelled at or after <paramref name="since"/>, oldest first, with the reason; no body is read.</summary>
     public Task<IReadOnlyList<PoolRetiredRow>> RetiredSinceAsync(DateTimeOffset since, int limit, CancellationToken ct)

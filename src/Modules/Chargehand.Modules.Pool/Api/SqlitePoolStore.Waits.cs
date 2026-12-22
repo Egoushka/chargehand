@@ -34,7 +34,7 @@ public sealed partial class SqlitePoolStore
                 """, ("$repo", scope.Repository), ("$area", scope.Area), ("$worker", worker),
                 ("$done", card.Done), ("$left", card.Left), ("$stopped", card.Stopped), ("$at", at)).ExecuteNonQuery();
             return true;
-        }, ct);
+        }, now, ct);
 
     /// <summary>The items still waiting, oldest first.</summary>
     public Task<IReadOnlyList<PoolWait>> WaitingAsync(CancellationToken ct)
@@ -70,7 +70,8 @@ public sealed partial class SqlitePoolStore
             Command(db, tx, $"INSERT INTO items ({Columns}) VALUES ($key, 'continuation', $repo, $area, $title, $body, $priority, $pr, $at, 'queued', NULL, NULL, NULL, NULL, $issue, $size, NULL);",
                 ("$key", key), ("$repo", waiting.Repository), ("$area", waiting.Area), ("$title", title), ("$body", brief),
                 ("$priority", waiting.Priority), ("$pr", waiting.PullRequest), ("$at", at), ("$issue", waiting.Issue), ("$size", waiting.Size)).ExecuteNonQuery();
+            ContinueJob(db, tx, itemKey, key, now);
             return new PoolItem(key, "continuation", waiting.Repository, waiting.Area, title, brief, waiting.Priority, waiting.PullRequest, now,
                 PoolStatus.Queued, null, null, null, null, waiting.Issue, waiting.Size);
-        }, ct);
+        }, now, ct);
 }
