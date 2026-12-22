@@ -17,4 +17,19 @@ public sealed partial class SqlitePoolStore
                 ("$at", Stamp(now)), ("$reason", VerifyingReason), ("$id", worker));
             return cmd.ExecuteNonQuery() > 0;
         }, ct);
+
+    /// <summary>Marks done those of <paramref name="keys"/> the worker still holds. A run ends with the items it started with, and by then one may wait on an event (ADR 0106) or be another worker's:
+    /// ending those would delete the wait, so no continuation comes, or end work still under way.</summary>
+    public Task EndAsync(string worker, IReadOnlyList<string> keys, string? reason, DateTimeOffset now, CancellationToken ct) =>
+        WriteAsync((db, tx) =>
+        {
+            var ended = 0;
+            foreach (var key in keys)
+            {
+                using var cmd = Command(db, tx, "UPDATE items SET status = 'done', reason = $reason, done_at = $at WHERE key = $key AND worker = $worker AND status = 'claimed';",
+                    ("$reason", reason), ("$at", Stamp(now)), ("$key", key), ("$worker", worker));
+                ended += cmd.ExecuteNonQuery();
+            }
+            return ended;
+        }, now, ct);
 }

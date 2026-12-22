@@ -148,6 +148,9 @@ public sealed partial class TaskPool(SqlitePoolStore store, TaskPoolSettings set
     /// <summary>Marks items done, with a reason when they ended without completing.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.DoneAsync(keys, reason, time.GetUtcNow(), ct);
 
+    /// <summary>Ends a worker's part of the items its run carried: those it still holds are done, and one it put to wait, or that another worker holds now, is left as it is.</summary>
+    public Task EndAsync(string worker, IReadOnlyList<string> keys, string? reason, CancellationToken ct) => store.EndAsync(worker, keys, reason, time.GetUtcNow(), ct);
+
     /// <summary>Closes an item the caller's own session ran (<see cref="PoolItem.SessionKind"/>).</summary>
     public Task<PoolFinish> FinishSessionAsync(string key, string? reason, CancellationToken ct) => store.FinishSessionAsync(key, reason, time.GetUtcNow(), ct);
 

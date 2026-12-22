@@ -48,6 +48,9 @@ Option 4.
 - One id follows an ask through waits, continuations and workers, and `GET /v1/pool/jobs/{id}` reads it.
 - The tables carry no store version, so an older build opens the file. A newer build gives open items without a job one
   on open. An item that ended before has none.
+- A continuation an older build queued after a rollback joins its ask's job on the next open, matched by scope, title and
+  the timestamp the wait's end and the continuation share.
+- A run's end closes only the items its worker still holds (`TaskPool.EndAsync`), so a wait the worker declared outlives it.
 - One worker's run covers several items, so their jobs share its run, branch and pull request.
 - Events reach the log up to one tick late.
 - Nothing writes `proof` or `landing` in production yet, so jobs stop at `finished` until the landing service or the
