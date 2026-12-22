@@ -125,6 +125,21 @@ public sealed class PoolRunStarterTests
     }
 
     [Fact]
+    public async Task A_resumed_worker_answers_for_every_area_it_claimed_not_only_its_own()
+    {
+        using var dir = new TempDir();
+        using var store = SqlitePoolStore.Open(Path.Combine(dir.Path, "pool.db"));
+        var pool = new TaskPool(store, new TaskPoolSettings(), [], new AcceptingStarter(), TimeProvider.System);
+        foreach (var area in new[] { "docs", "api" })
+            Assert.Null((await pool.EnqueueAsync(new EnqueueRequest("owner/app", area, area, "body", 0, null), default)).Refusal);
+        var worker = (await pool.WorkerAsync((await pool.TickAsync(default)).Worker!, default))!;
+
+        var held = await PoolRunStarter.HeldAsync(pool, worker, default);
+
+        Assert.Equal(["docs", "api"], held.Select(i => i.Area));
+    }
+
+    [Fact]
     public async Task A_run_that_ends_without_verifying_leaves_its_slot_to_the_release()
     {
         using var dir = new TempDir();

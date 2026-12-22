@@ -38,7 +38,8 @@ Option 2.
   wait is declared (refused `no_probe`, 422), so a malformed key never sits waiting. A tick looks at all waits at once; each look ends by the governor's period and
   kills its child process when it does not.
 - The entry point is the MCP tool `wait` (owner only, listed with the pool, like `enqueue`): worker, item, kind, key, and the resume card's done and left. The pool
-  items table is not touched by a worker directly; `DoneAsync` removes a wait with its item.
+  items table is not touched by a worker directly; `DoneAsync` removes a wait with its item. The end of a
+  worker's run goes through `EndAsync`, which leaves a waiting item alone (2026-12-22: `DoneAsync` there deleted the wait the worker had just declared).
 
 ## Consequences
 

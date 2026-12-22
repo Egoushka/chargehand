@@ -87,11 +87,15 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         foreach (var (runId, worker) in Resumed(runs.Held, await target.WorkersAsync(ct).ConfigureAwait(false)))
         {
             live.Add(worker.Id);
-            var items = (await target.ItemsAsync(worker.Scope, ct).ConfigureAwait(false)).Where(i => i.Worker == worker.Id && i.Status == PoolStatus.Claimed).ToList();
+            var items = await HeldAsync(target, worker, ct).ConfigureAwait(false);
             _ = Task.Run(() => FinishAsync(runId, worker.Id, items), CancellationToken.None);
         }
         return live;
     }
+
+    /// <summary>The items the worker holds, in every area: a worker claims its whole repository, not only the area it started for.</summary>
+    internal static async Task<IReadOnlyList<PoolItem>> HeldAsync(TaskPool target, PoolWorker worker, CancellationToken ct) =>
+        [.. (await target.ItemsAsync(null, ct).ConfigureAwait(false)).Where(i => i.Worker == worker.Id && i.Status == PoolStatus.Claimed)];
 
     /// <summary>Each unreleased worker that a resumed batch carries as a task, with that batch's run id; a worker counts once.</summary>
     internal static IReadOnlyList<(string RunId, PoolWorker Worker)> Resumed(IEnumerable<RunHandle> held, IEnumerable<PoolWorker> workers)
@@ -139,17 +143,17 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
                     await target.ReleaseAsync(worker, card, ct).ConfigureAwait(false);
                     return;
                 }
-                await target.DoneAsync([.. items.Select(i => i.Key)], $"failed: {maxHandOffs} workers in a row stopped at the token ceiling", ct).ConfigureAwait(false);
+                await target.EndAsync(worker, [.. items.Select(i => i.Key)], $"failed: {maxHandOffs} workers in a row stopped at the token ceiling", ct).ConfigureAwait(false);
                 return;
             }
             if (result?.Error?.Code == ErrorCode.CheckoutHasSecrets && breaker is not null)
             {
                 // The repository's own configuration, not a failure of the work.
                 await breaker.RefusedAsync(items[0].Repository, result.Error.Message).ConfigureAwait(false);
-                await target.DoneAsync([.. items.Select(i => i.Key)], "failed: " + result.Error.Message, ct).ConfigureAwait(false);
+                await target.EndAsync(worker, [.. items.Select(i => i.Key)], "failed: " + result.Error.Message, ct).ConfigureAwait(false);
                 return;
             }
-            await target.DoneAsync([.. items.Select(i => i.Key)], DoneReason(result), ct).ConfigureAwait(false);
+            await target.EndAsync(worker, [.. items.Select(i => i.Key)], DoneReason(result), ct).ConfigureAwait(false);
             breaker?.Finished(items[0].Repository, CountsAsFailure(result));
         }
         catch (Exception e) when (e is not OutOfMemoryException)

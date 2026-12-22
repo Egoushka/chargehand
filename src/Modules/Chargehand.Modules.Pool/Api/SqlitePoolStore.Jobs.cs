@@ -6,7 +6,8 @@ namespace Chargehand.Modules.Pool.Api;
 public sealed partial class SqlitePoolStore
 {
     // Tables of their own, made on every open and with no version of their own: an older build ignores them, so a rollback still opens the file. The open items such a build (or one from
-    // before jobs) wrote get their job here, and Project catches up with what it did to the others.
+    // before jobs) wrote get their job here, and Project catches up with what it did to the others. A continuation such a build queued joins the job of the item it continues: that build
+    // left no link, but ResolveWaitAsync ends the one and queues the other with one timestamp, in one scope, under a title made from the first.
     private const string JobsSchema = """
         CREATE TABLE IF NOT EXISTS jobs (
             id TEXT PRIMARY KEY,
@@ -39,6 +40,16 @@ public sealed partial class SqlitePoolStore
             published INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job, seq);
         CREATE INDEX IF NOT EXISTS job_events_new ON job_events (seq) WHERE published = 0;
+        WITH RECURSIVE chain (job, key, depth) AS (
+            SELECT id, item_key, 0 FROM jobs WHERE item_status NOT IN ('done', 'cancelled')
+            UNION ALL
+            SELECT chain.job, c.key, chain.depth + 1 FROM chain JOIN items w ON w.key = chain.key
+                JOIN items c ON c.repository = w.repository AND c.area = w.area AND c.source = 'continuation' AND c.enqueued_at = w.done_at AND c.title = 'Continue: ' || w.title
+            WHERE w.status = 'done' AND w.reason = 'waited')
+        INSERT OR IGNORE INTO job_links (job, kind, value, at)
+            SELECT chain.job, 'item', chain.key, i.enqueued_at FROM chain JOIN items i ON i.key = chain.key WHERE chain.depth > 0 ORDER BY chain.depth;
+        UPDATE jobs SET item_key = (SELECT value FROM job_links l WHERE l.job = jobs.id AND l.kind = 'item' ORDER BY l.id DESC LIMIT 1)
+            WHERE item_status NOT IN ('done', 'cancelled') AND EXISTS (SELECT 1 FROM job_links l WHERE l.job = jobs.id AND l.kind = 'item');
         INSERT OR IGNORE INTO jobs (id, source, ask, repository, goal, item_key, item_status, state, created_at, updated_at)
             SELECT 'job-' || CASE WHEN key LIKE 'p-%' THEN substr(key, 3) ELSE key END, source, CASE WHEN issue IS NULL THEN NULL ELSE repository || '#' || issue END,
                 repository, title, key, 'queued', 'queued', enqueued_at, enqueued_at
