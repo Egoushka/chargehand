@@ -1,0 +1,25 @@
+{
+  "contract_version": "job/v1",
+  "id": "job-1",
+  "source": "enqueue",
+  "repository": "owner/repo",
+  "goal": "Fix the parser",
+  "state": "queued",
+  "created_at": "2026-12-22T10:00:00+00:00",
+  "updated_at": "2026-12-22T10:00:00+00:00",
+  "links": [
+    {
+      "kind": "item",
+      "value": "p-1",
+      "at": "2026-12-22T10:00:00+00:00"
+    }
+  ],
+  "history": [
+    {
+      "from": null,
+      "to": "queued",
+      "item": "p-1",
+      "at": "2026-12-22T10:00:00+00:00"
+    }
+  ]
+}

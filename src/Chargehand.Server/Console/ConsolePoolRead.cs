@@ -15,6 +15,7 @@ internal static class ConsolePoolRead
 {
     public static void Map(WebApplication app)
     {
+        MapJob(app);
         app.MapGet("/v1/pool/items", async (HttpContext ctx) =>
         {
             if (Refuse(ctx) is { } refused)
@@ -113,6 +114,35 @@ internal static class ConsolePoolRead
                 : ChargehandServer.Json(Row(item, position, session), StatusCodes.Status200OK);
         });
     }
+
+    /// <summary><c>GET /v1/pool/jobs/{id}</c>: one ask's envelope (<c>job/v1</c>, ADR 0113) with its links and state changes.</summary>
+    private static void MapJob(WebApplication app) =>
+        app.MapGet("/v1/pool/jobs/{id}", async (HttpContext ctx, string id) =>
+        {
+            if (Refuse(ctx) is { } refused)
+                return refused;
+            if (ctx.RequestServices.GetService<TaskPool>() is not { } pool)
+                return ChargehandServer.Json(ChargehandServer.Problem("the pool is off (http.pool)"), StatusCodes.Status404NotFound);
+            if (await pool.JobAsync(id, ctx.RequestAborted).ConfigureAwait(false) is not { } job)
+                return ChargehandServer.Json(ChargehandServer.Problem("no such job"), StatusCodes.Status404NotFound);
+            var events = await pool.JobEventsAsync(id, ctx.RequestAborted).ConfigureAwait(false);
+            return ChargehandServer.Json(new
+            {
+                contract_version = "job/v1",
+                id = job.Id,
+                source = job.Source,
+                ask = job.Ask,
+                repository = job.Repository,
+                goal = job.Goal,
+                acceptance = job.Acceptance,
+                state = JobMachine.Text(job.State),
+                reason = job.Reason,
+                created_at = job.CreatedAt,
+                updated_at = job.UpdatedAt,
+                links = job.Links.Select(l => new { kind = l.Kind, value = l.Value, at = l.At }),
+                history = events.Select(e => new { from = e.From is { } from ? JobMachine.Text(from) : null, to = JobMachine.Text(e.To), item = e.Item, at = e.At }),
+            }, StatusCodes.Status200OK);
+        });
 
     internal static IResult? Refuse(HttpContext ctx) =>
         ChargehandServer.OwnerOnly(ctx) is { } refused ? refused

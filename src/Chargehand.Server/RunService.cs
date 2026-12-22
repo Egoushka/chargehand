@@ -475,6 +475,13 @@ public sealed class RunHandle(string id, CancellationToken stopping) : IDisposab
         changed.TrySetResult();
     }
 
+    /// <summary>The events published so far.</summary>
+    internal IReadOnlyList<RunStatus> Seen()
+    {
+        lock (_events)
+            return [.. _events];
+    }
+
     /// <summary>Every event from the first, then each new one, until the run finishes.</summary>
     public async IAsyncEnumerable<RunStatus> Events([EnumeratorCancellation] CancellationToken ct)
     {

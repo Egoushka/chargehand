@@ -54,7 +54,7 @@ public sealed partial class SqlitePoolStore : IDisposable
 
     // Not in Schema: a file already at this version gets them on the next open. items_issue needs the issue column, which a v1 file only has after the version 2 step.
     private const string DoneIndex = "CREATE INDEX IF NOT EXISTS items_done ON items (status, done_at);"
-        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);" + IdempotencyIndex;
+        + "CREATE INDEX IF NOT EXISTS items_issue ON items (repository, issue);" + IdempotencyIndex + JobsSchema;
 
     private const string Columns =
         "key, source, repository, area, title, body, priority, pull_request, enqueued_at, status, worker, reason, claimed_at, done_at, issue, size, kind";
@@ -168,7 +168,7 @@ public sealed partial class SqlitePoolStore : IDisposable
                 take.ExecuteNonQuery();
             }
             return new PoolClaim(items, card);
-        }, ct);
+        }, now, ct);
 
     /// <summary>Claims the queued items of a live worker's scope up to <paramref name="maxBytes"/>; nothing for a released or unknown worker.</summary>
     public Task<IReadOnlyList<PoolItem>> ClaimAsync(string worker, long maxBytes, DateTimeOffset now, CancellationToken ct) =>
@@ -178,7 +178,7 @@ public sealed partial class SqlitePoolStore : IDisposable
             if (found.Count == 0 || found[0].ReleasedAt is not null)
                 return [];
             return ClaimQueued(db, tx, found[0].Scope, worker, maxBytes, now);
-        }, ct);
+        }, now, ct);
 
     public Task<PoolWorker?> WorkerAsync(string worker, CancellationToken ct)
     {
@@ -207,7 +207,7 @@ public sealed partial class SqlitePoolStore : IDisposable
     /// written for the successor. A worker lost or refused by the starter gives back the card it took.
     /// </summary>
     public Task<bool> ReleaseAsync(string worker, ResumeCard? card, string reason, DateTimeOffset now, CancellationToken ct) =>
-        WriteAsync((db, tx) => Release(db, tx, worker, card, reason, now), ct);
+        WriteAsync((db, tx) => Release(db, tx, worker, card, reason, now), now, ct);
 
     /// <summary>Marks the items done; <paramref name="reason"/> says why when they did not succeed.</summary>
     public Task DoneAsync(IReadOnlyList<string> keys, string? reason, DateTimeOffset now, CancellationToken ct) =>
@@ -220,7 +220,7 @@ public sealed partial class SqlitePoolStore : IDisposable
                 cmd.ExecuteNonQuery();
             }
             return keys.Count;
-        }, ct);
+        }, now, ct);
 
     /// <summary>Releases every live worker not in <paramref name="live"/> with reason <c>lost</c>; returns how many.</summary>
     public Task<int> ReleaseLostAsync(IReadOnlySet<string> live, DateTimeOffset now, CancellationToken ct) =>
@@ -230,7 +230,7 @@ public sealed partial class SqlitePoolStore : IDisposable
             foreach (var w in lost)
                 Release(db, tx, w.Id, null, "lost", now);
             return lost.Count;
-        }, ct);
+        }, now, ct);
 
     /// <summary>Every item, or the scope's, in enqueue order.</summary>
     public Task<IReadOnlyList<PoolItem>> ItemsAsync(PoolScope? scope, CancellationToken ct)

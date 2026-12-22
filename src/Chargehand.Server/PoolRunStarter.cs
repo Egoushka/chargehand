@@ -124,7 +124,10 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
             var handle = runs.Find(runId);
             if (handle is not null)
                 _ = FreeOnVerifyAsync(handle, target, worker, log);
+            await PoolJobLinks.RunAsync(target, items, runId, log).ConfigureAwait(false);
             var result = handle is not null ? await handle.Done.ConfigureAwait(false) : null;
+            if (handle is not null)
+                await PoolJobLinks.OutcomeAsync(target, items, handle.Seen(), log).ConfigureAwait(false);
             if (result is not null)
                 await target.ReportAsync(worker, result.Usage.Input + result.Usage.Output, ct).ConfigureAwait(false);
             if (Card(result, worker, settings.WorkerTokens) is { } card)

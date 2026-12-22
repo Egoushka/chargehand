@@ -77,7 +77,7 @@ public sealed class BoardProducer(IReadOnlyDictionary<string, WorkKind> kinds, I
                 var area = $"board-{item.Id}";
                 if ((await pool.ItemsAsync(new PoolScope(item.Repository, area), ct)).Count > 0)
                     continue;
-                var result = await pool.EnqueueAsync(new EnqueueRequest(item.Repository, area, item.Title, Body(kind, item), 0, null, Source), ct);
+                var result = await pool.EnqueueAsync(new EnqueueRequest(item.Repository, area, item.Title, Body(kind, item), 0, null, Source) { Ask = item.Id }, ct);
                 if (result.Refusal is { } refusal)
                     warn($"board: {item.Id}: not enqueued: {refusal.Message}");
                 else

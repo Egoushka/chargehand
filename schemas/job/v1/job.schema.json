@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:chargehand:schema:job:v1",
+  "title": "chargehand Job, v1",
+  "description": "One ask from the pool's door to its evidence (ADR 0113), as GET /v1/pool/jobs/{id} answers it.",
+  "type": "object",
+  "required": [
+    "contract_version",
+    "id",
+    "source",
+    "repository",
+    "goal",
+    "state",
+    "created_at",
+    "updated_at",
+    "links",
+    "history"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "job/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^job-.+$",
+      "description": "Stable for the life of the ask: continuations and new workers keep it"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Which producer brought the ask"
+    },
+    "ask": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The producer's reference to the ask; null when it gave none"
+    },
+    "repository": {
+      "type": "string",
+      "minLength": 1
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "acceptance": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What decides that the ask is met; recorded, not run"
+    },
+    "state": {
+      "$ref": "#/$defs/state"
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The check that holds the job, or why it ended"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "item",
+              "worker",
+              "run",
+              "session",
+              "worktree",
+              "branch",
+              "pull_request",
+              "proof",
+              "landing"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "to",
+          "item",
+          "at"
+        ],
+        "properties": {
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/state"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "$ref": "#/$defs/state"
+          },
+          "item": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "waiting_event",
+        "finished",
+        "proved",
+        "landed",
+        "failed",
+        "cancelled"
+      ],
+      "description": "finished: the work ended without a failure and no proof is recorded; proved: a proof digest is recorded; landed: the landing is recorded too"
+    }
+  }
+}

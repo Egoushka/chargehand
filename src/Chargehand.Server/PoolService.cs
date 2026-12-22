@@ -6,7 +6,7 @@ namespace Chargehand.Server;
 /// <summary>The pool's governor loop (ADR 0099): on start, workers whose batch the run service took up again are adopted and every other claim goes
 /// back to the queue; then one tick every <see cref="Period"/>, each starting at most one worker.</summary>
 /// <param name="adopt">Returns the workers still live after a restart and watches their end; runs after <see cref="BatchResumer"/>, which is registered first.</param>
-internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null, PoolWaiter? waiter = null) : IHostedService, IDisposable
+internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null, PoolWaiter? waiter = null, JobEventPublisher? jobs = null) : IHostedService, IDisposable
 {
     public static readonly TimeSpan Period = TimeSpan.FromSeconds(30);
 
@@ -58,8 +58,24 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
             {
                 log($"pool: tick failed: {e.GetType().Name}");
             }
+            await PublishAsync(ct).ConfigureAwait(false);
         }
         while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Apart from the tick: an event log that refuses must not hold the queue, and what it did not take is sent again next time.</summary>
+    private async Task PublishAsync(CancellationToken ct)
+    {
+        if (jobs is null)
+            return;
+        try
+        {
+            await jobs.PublishAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException && (e is not OperationCanceledException || !ct.IsCancellationRequested))
+        {
+            log($"pool: job events not published: {e.GetType().Name}");
+        }
     }
 
     public async Task StopAsync(CancellationToken ct)

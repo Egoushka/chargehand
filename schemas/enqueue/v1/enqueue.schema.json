@@ -55,6 +55,18 @@
         "session"
       ],
       "description": "Absent: a pool worker runs the task. session: the caller's own named session runs it; the pool never starts it, it shows in the line, and the caller closes it with POST /v1/pool/items/{key}/done"
+    },
+    "ask": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The caller's own reference to the ask this task comes from (a message, a board row); the task's job carries it"
+    },
+    "acceptance": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What decides that the ask is met: a command, or a sentence someone can check. It is recorded on the job, never run"
     }
   }
 }

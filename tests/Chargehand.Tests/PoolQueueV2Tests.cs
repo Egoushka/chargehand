@@ -287,7 +287,7 @@ public class PoolQueueV2Tests
 
         Assert.Equal(2, added!.Position);
         Assert.Equal(["p-old", added.Item.Key], (await store.ItemsAsync(null, CancellationToken.None)).Select(i => i.Key));
-        Assert.True(await store.SetSessionAsync("p-old", "s-1", CancellationToken.None));
+        Assert.True(await store.SetSessionAsync("p-old", "s-1", DateTimeOffset.UtcNow, CancellationToken.None));
         Assert.Equal("s-1", (await store.SessionsAsync(["p-old"], CancellationToken.None))["p-old"]);
     }
 }
