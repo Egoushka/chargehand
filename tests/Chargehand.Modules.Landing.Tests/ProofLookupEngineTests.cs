@@ -252,6 +252,31 @@ public sealed class ProofLookupEngineTests
             _ => "x", ProofToml.Parse("[[unit]]\nid = \"u\"\nrun = \"r\"\ncovers = [\"a\"]\n[[unit]]\nid = \"u\"\nrun = \"r\"\ncovers = [\"a\"]\n")));
         Assert.Throws<FormatException>(() => ProofToml.Parse("[[unit]]\nid = \"u\"\nbad = [\"a\" \"b\"]\n"));
         Assert.Throws<FormatException>(() => ProofToml.Parse("[[unit]]\nid = \"u\"\nbad = {a = 1,}\n"));
+
+        var workflow = ProofToml.Parse("""
+            [proof]
+            gate = true
+
+            [[unit]]
+            id = "u"
+            run = "r"
+            file = "a"
+            covers = ["a"]
+
+            [workflow.dropped]
+            "Install zsh" = "runner provisioning"
+
+            [workflow.retire_blocked]
+            ".github/workflows/tests.yml" = "merge train dispatches it"
+            """);
+        Assert.True(ProofUnits.GateEnabled(workflow));
+        Assert.Equal("runner provisioning", ProofToml.String(workflow.Workflow["workflow.dropped"], "Install zsh"));
+        Assert.Equal("merge train dispatches it", ProofToml.String(workflow.Workflow["workflow.retire_blocked"], ".github/workflows/tests.yml"));
+        Assert.Throws<FormatException>(() => ProofToml.Parse("[workflow.dropped]\n\"a\" = \"x\"\n[workflow.dropped]\n\"b\" = \"y\"\n"));
+        Assert.Throws<FormatException>(() => ProofToml.Parse("[workflow.retire_blocked]\n\"a\" = \"x\"\n[workflow.retire_blocked]\n\"b\" = \"y\"\n"));
+        Assert.Throws<FormatException>(() => ProofToml.Parse("[workflow.dropped]\n\"a\" = 1\n"));
+        Assert.Throws<FormatException>(() => ProofToml.Parse("[workflow.retire_blocked]\n\"a\" = true\n"));
+        Assert.Throws<FormatException>(() => ProofToml.Parse("[workflow.dropped]\n\"a\" = \"x\"\n\"a\" = \"y\"\n"));
     }
 
     private static byte[] Pb(int field, int wire, byte[] value)
