@@ -1,0 +1,109 @@
+name: release-recover
+
+# Rebuilds and publishes the linux/arm64 images and the multi-platform indexes of a release tag whose
+# session-arm64 job failed (v0.22.0 stopped on ghcr.io's "unknown blob" push error). Dispatch from main
+# with the existing tag; the tag is checked out, never moved. Normal releases use release.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to recover, for example v0.22.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Check the tag and install the retry helper from main
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "not a release tag: $TAG" >&2; exit 1 ;;
+          esac
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match Version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          git fetch --depth=1 origin main
+          mkdir -p "$RUNNER_TEMP/bin"
+          git show FETCH_HEAD:scripts/registry-retry.sh > "$RUNNER_TEMP/bin/registry-retry.sh"
+          chmod +x "$RUNNER_TEMP/bin/registry-retry.sh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Names
+        run: |
+          echo "SERVER_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "SESSION_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session" >> "$GITHUB_ENV"
+          echo "SESSION_JDK_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-jdk" >> "$GITHUB_ENV"
+          echo "SESSION_MISE_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-session-mise" >> "$GITHUB_ENV"
+      - run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Existing amd64 digests
+        run: |
+          for spec in SERVER:$SERVER_IMAGE SESSION:$SESSION_IMAGE SESSION_JDK:$SESSION_JDK_IMAGE SESSION_MISE:$SESSION_MISE_IMAGE; do
+            name=${spec%%:*}
+            repo=${spec#*:}
+            digest=$(docker buildx imagetools inspect "$repo:$VERSION-amd64" --format '{{.Manifest.Digest}}')
+            echo "${name}_AMD64=$repo@$digest" >> "$GITHUB_ENV"
+          done
+      - name: Server image, linux/arm64
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SERVER_IMAGE:$VERSION-arm64" .
+          registry-retry.sh docker push "$SERVER_IMAGE:$VERSION-arm64"
+          echo "SERVER_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SERVER_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
+      - name: Server index
+        run: registry-retry.sh docker buildx imagetools create -t "$SERVER_IMAGE:$VERSION" "$SERVER_AMD64" "$SERVER_ARM64"
+      - name: Session image, linux/arm64
+        run: |
+          docker build -f images/session/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_IMAGE:$VERSION-arm64" .
+          registry-retry.sh docker push "$SESSION_IMAGE:$VERSION-arm64"
+          echo "SESSION_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
+      - name: Session index
+        run: registry-retry.sh docker buildx imagetools create -t "$SESSION_IMAGE:$VERSION" "$SESSION_AMD64" "$SESSION_ARM64"
+      - name: JDK image, linux/arm64
+        run: |
+          docker build -f images/session-jdk/Dockerfile --build-arg "BASE=$SESSION_ARM64" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_JDK_IMAGE:$VERSION-arm64" .
+          registry-retry.sh docker push "$SESSION_JDK_IMAGE:$VERSION-arm64"
+          echo "SESSION_JDK_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_JDK_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
+      - name: JDK index
+        run: registry-retry.sh docker buildx imagetools create -t "$SESSION_JDK_IMAGE:$VERSION" "$SESSION_JDK_AMD64" "$SESSION_JDK_ARM64"
+      - name: Mise image, linux/arm64
+        run: |
+          docker build -f images/session-mise/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_MISE_IMAGE:$VERSION-arm64" .
+          registry-retry.sh docker push "$SESSION_MISE_IMAGE:$VERSION-arm64"
+          echo "SESSION_MISE_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_MISE_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
+      - name: Mise index
+        run: registry-retry.sh docker buildx imagetools create -t "$SESSION_MISE_IMAGE:$VERSION" "$SESSION_MISE_AMD64" "$SESSION_MISE_ARM64"
+      - name: Digests to pin
+        id: digests
+        run: |
+          {
+            echo "### Images (linux/amd64 and linux/arm64): pin these"
+            for spec in SERVER:$SERVER_IMAGE SESSION:$SESSION_IMAGE SESSION_JDK:$SESSION_JDK_IMAGE SESSION_MISE:$SESSION_MISE_IMAGE; do
+              name=${spec%%:*}
+              repo=${spec#*:}
+              ref="$repo@$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{.Manifest.Digest}}')"
+              echo "- \`$ref\`"
+              echo "$name=$ref" >> "$GITHUB_OUTPUT"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+    outputs:
+      server: ${{ steps.digests.outputs.SERVER }}
+      session: ${{ steps.digests.outputs.SESSION }}
+      session_jdk: ${{ steps.digests.outputs.SESSION_JDK }}
+      session_mise: ${{ steps.digests.outputs.SESSION_MISE }}

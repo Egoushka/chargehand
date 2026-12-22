@@ -126,6 +126,8 @@ jobs:
         run: sh scripts/tests/demo.test.sh
       - name: The release notes script reads both heading forms
         run: sh scripts/tests/test-release-notes.sh
+      - name: The registry retry repeats a failed push and then gives up
+        run: sh scripts/tests/registry-retry.test.sh
       - name: The price guard scans each paragraph once
         run: python3 scripts/tests/test_price_guard.py
       - name: The current version has a changelog section

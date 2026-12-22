@@ -82,16 +82,16 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
       - run: docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE" .
-      - run: docker push "$IMAGE"
+      - run: scripts/registry-retry.sh docker push "$IMAGE"
       # The session image is built from the same checkout, so its driver and plugin match the server's version. A deployment pins both by digest (printed below).
       - run: docker build -f images/session/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_IMAGE" .
-      - run: docker push "$SESSION_IMAGE"
+      - run: scripts/registry-retry.sh docker push "$SESSION_IMAGE"
       # The variant with a JDK and Gradle for Gradle and Maven repositories (ADR 0048) is built on the session image just pushed, named by digest, so the two always match.
       - run: docker build -f images/session-jdk/Dockerfile --build-arg "BASE=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_IMAGE")" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_JDK_IMAGE" .
-      - run: docker push "$SESSION_JDK_IMAGE"
+      - run: scripts/registry-retry.sh docker push "$SESSION_JDK_IMAGE"
       # The mise base image of ADR 0078 (driven.environment: "mise"), from the same checkout, so its driver and plugin match the server's version.
       - run: docker build -f images/session-mise/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_MISE_IMAGE" .
-      - run: docker push "$SESSION_MISE_IMAGE"
+      - run: scripts/registry-retry.sh docker push "$SESSION_MISE_IMAGE"
       # The server and session images are linux/amd64 here, under "<version>-amd64"; the session-arm64 job publishes "<version>" as an index of both platforms and prints the digests to pin.
       - name: Digests to pin
         id: digests
@@ -199,31 +199,31 @@ jobs:
       - name: Server image, linux/arm64
         run: |
           docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SERVER_IMAGE:$VERSION-arm64" .
-          docker push "$SERVER_IMAGE:$VERSION-arm64"
+          scripts/registry-retry.sh docker push "$SERVER_IMAGE:$VERSION-arm64"
           echo "SERVER_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SERVER_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
       - name: Server index
-        run: docker buildx imagetools create -t "$SERVER_IMAGE:$VERSION" "$SERVER_AMD64" "$SERVER_ARM64"
+        run: scripts/registry-retry.sh docker buildx imagetools create -t "$SERVER_IMAGE:$VERSION" "$SERVER_AMD64" "$SERVER_ARM64"
       - name: Session image, linux/arm64
         run: |
           docker build -f images/session/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_IMAGE:$VERSION-arm64" .
-          docker push "$SESSION_IMAGE:$VERSION-arm64"
+          scripts/registry-retry.sh docker push "$SESSION_IMAGE:$VERSION-arm64"
           echo "SESSION_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
       - name: Session index
-        run: docker buildx imagetools create -t "$SESSION_IMAGE:$VERSION" "$SESSION_AMD64" "$SESSION_ARM64"
+        run: scripts/registry-retry.sh docker buildx imagetools create -t "$SESSION_IMAGE:$VERSION" "$SESSION_AMD64" "$SESSION_ARM64"
       - name: JDK image, linux/arm64
         run: |
           docker build -f images/session-jdk/Dockerfile --build-arg "BASE=$SESSION_ARM64" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_JDK_IMAGE:$VERSION-arm64" .
-          docker push "$SESSION_JDK_IMAGE:$VERSION-arm64"
+          scripts/registry-retry.sh docker push "$SESSION_JDK_IMAGE:$VERSION-arm64"
           echo "SESSION_JDK_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_JDK_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
       - name: JDK index
-        run: docker buildx imagetools create -t "$SESSION_JDK_IMAGE:$VERSION" "$SESSION_JDK_AMD64" "$SESSION_JDK_ARM64"
+        run: scripts/registry-retry.sh docker buildx imagetools create -t "$SESSION_JDK_IMAGE:$VERSION" "$SESSION_JDK_AMD64" "$SESSION_JDK_ARM64"
       - name: Mise image, linux/arm64
         run: |
           docker build -f images/session-mise/Dockerfile --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$SESSION_MISE_IMAGE:$VERSION-arm64" .
-          docker push "$SESSION_MISE_IMAGE:$VERSION-arm64"
+          scripts/registry-retry.sh docker push "$SESSION_MISE_IMAGE:$VERSION-arm64"
           echo "SESSION_MISE_ARM64=$(docker inspect --format '{{index .RepoDigests 0}}' "$SESSION_MISE_IMAGE:$VERSION-arm64")" >> "$GITHUB_ENV"
       - name: Mise index
-        run: docker buildx imagetools create -t "$SESSION_MISE_IMAGE:$VERSION" "$SESSION_MISE_AMD64" "$SESSION_MISE_ARM64"
+        run: scripts/registry-retry.sh docker buildx imagetools create -t "$SESSION_MISE_IMAGE:$VERSION" "$SESSION_MISE_AMD64" "$SESSION_MISE_ARM64"
       - name: Digests to pin
         run: |
           {

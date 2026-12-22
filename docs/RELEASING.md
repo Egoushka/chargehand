@@ -17,6 +17,12 @@ packages, the MCP Registry entry and the GitHub Release.
    The tag push is the only trigger of `release.yml`; it fails first when the tag disagrees with `Directory.Build.props`
    or the changelog has no section for it.
 
+The image registry writes (`docker push`, `docker buildx imagetools create`) go through `scripts/registry-retry.sh`,
+because Docker stops on ghcr.io's `unknown blob` answer without retrying and a repeated push sends the same digests.
+If `session-arm64` still fails after the release job succeeded, dispatch `release-recover` from `main` with the tag
+(for example `v0.22.0`): it checks out that tag without moving it, rebuilds the arm64 images, and creates the indexes.
+The amd64 images, NuGet packages and GitHub Release stay as they are.
+
 ## Which version a change gets
 
 - `feat:` raises the minor version; `fix:` and `perf:` raise the patch.
