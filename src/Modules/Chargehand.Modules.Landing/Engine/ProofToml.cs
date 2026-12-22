@@ -18,6 +18,9 @@ internal sealed class ProofToml
 
     public Dictionary<string, object> Extra { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Workflow metadata tables ([workflow.dropped], [workflow.retire_blocked]) the selector does not read.</summary>
+    public Dictionary<string, Dictionary<string, object>> Workflow { get; } = new(StringComparer.Ordinal);
+
     public List<Dictionary<string, object>> Units { get; } = [];
 
     public List<Dictionary<string, object>> UnitSets { get; } = [];
@@ -64,12 +67,15 @@ internal sealed class ProofToml
         }
         if (!state.Current.TryAdd(key, value))
             throw parser.Error($"duplicate key {key} in [{state.Target}]");
+        if (state.Target.StartsWith("workflow.", StringComparison.Ordinal) && value is not string)
+            throw parser.Error($"{key} in [{state.Target}] is not a string");
     }
 
     private sealed class ParseState(ProofToml doc)
     {
         private bool _seenProof;
         private bool _seenExtra;
+        private readonly HashSet<string> _seenWorkflow = [];
 
         public ProofToml Doc { get; } = doc;
 
@@ -100,6 +106,10 @@ internal sealed class ProofToml
                     _seenExtra = true;
                     Current = Doc.Extra;
                     Target = "extra";
+                    break;
+                case (false, var table) when (table is "workflow.dropped" or "workflow.retire_blocked") && _seenWorkflow.Add(table):
+                    Current = Doc.Workflow[table] = new Dictionary<string, object>(StringComparer.Ordinal);
+                    Target = table;
                     break;
                 default:
                     throw parser.Error($"unknown or repeated table [{name}]");
