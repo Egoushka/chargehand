@@ -1,6 +1,40 @@
 # Changelog
 
 
+## v0.22.0 (2026-12-22)
+
+### Features
+- **landing:** Look up signed proof records before running checks (#1350)
+- **pool:** The owner's control of the pool (pause, ration, hold, priority, run now) (#1367)
+- **console:** The Pool screen (pause, ration, hold, priority, run now) (#1368)
+- **prices:** Add Claude Opus 5.6 and Sonnet 5.6 price rows (#1373)
+- **prices:** Add Gemini 3.1 Pro, DeepSeek V4.1 Flash 1214 and Go Hy4 Flash rows (#1375)
+- **pool:** Give every ask one job envelope that outlives its items (#1376)
+
+### Fixes
+- Authenticate GitHub intake fetches and surface run error text (#2372) (#1349)
+- **landing:** Use a GitHub noreply address for the service committer (#1351)
+- **guard:** Scan each paragraph block once in price-guard (#1370)
+- **proof:** Accept workflow retirement tables in units.toml
+- **proof:** Apply narrow unit paths from units.toml (#1372)
+
+### Other
+- Cut duplicate hosted Actions runs and jobs (#1348)
+- **console:** Add periscope-test e2e script (#1352)
+- Bump github/codeql-action/analyze from 4.39.5 to 4.39.6 (#1353)
+- Bump dotnet-sdk from 11.0.100 to 11.0.101 (#1356)
+- Bump github/codeql-action/upload-sarif from 4.39.5 to 4.39.6 (#1355)
+- Bump docker from `4e60c31` to `960ff78` (#1357)
+- Bump node in /images/session-mise (#1359)
+- Bump Microsoft.Extensions.Hosting.Abstractions from 11.0.0 to 11.0.1 (#1363)
+- Bump Microsoft.Extensions.Options from 11.0.0 to 11.0.1 (#1364)
+- Bump Microsoft.NET.Test.Sdk from 18.12.0 to 18.13.0 (#1365)
+- Bump Tomlyn from 2.11.0 to 2.11.2 (#1366)
+- Add Keel estate manifest (#1369)
+- Add testing policy to contributing guide (#1374)
+
+
+
 ## v0.21.0 (2026-12-16)
 
 ### Features
