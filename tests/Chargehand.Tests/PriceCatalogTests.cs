@@ -59,6 +59,9 @@ public class PriceCatalogTests
     [InlineData("claude-fable-5-2", 8, 40)]
     [InlineData("bifrost/opencode-go-plan/deepseek-v4.1-flash", 0.30, 1.20)]
     [InlineData("deepseek-api/deepseek-flash", 0.30, 1.20)]
+    [InlineData("gemini/gemini-3.1-pro-preview", 2, 12)]
+    [InlineData("openrouter/deepseek/deepseek-v4.1-flash-1214", 0.15, 0.60)]
+    [InlineData("opencode-go-plan/hy4-flash", 0.07, 0.281)]
     public void A_model_id_or_alias_finds_the_first_matching_row(string model, decimal input, decimal output)
     {
         Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
@@ -90,6 +93,12 @@ public class PriceCatalogTests
     public void An_opus_4_minor_the_table_does_not_list_is_unknown_not_the_4_1_price()
     {
         Assert.False(PriceCatalog.Shipped.TryGetValue("claude-opus-4-10", out _));
+    }
+
+    [Fact]
+    public void The_free_hy4_flash_route_does_not_take_the_paid_price()
+    {
+        Assert.False(PriceCatalog.Shipped.TryGetValue("opencode/hy4-flash-free", out _));
     }
 
     [Fact]
