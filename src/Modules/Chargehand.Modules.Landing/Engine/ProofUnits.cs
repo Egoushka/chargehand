@@ -79,8 +79,10 @@ internal static partial class ProofUnits
     {
         var ctx = new Ctx(files, cat);
         var units = new List<ProofUnit>();
-        AddUnits(doc, files, cat, ctx, units);
-        AddUnitSets(doc, files, cat, ctx, units);
+        var keep = new List<HashSet<string>>();
+        AddUnits(doc, files, cat, ctx, units, keep);
+        AddUnitSets(doc, files, cat, ctx, units, keep);
+        ApplyNarrowPaths(doc, files, units, keep);
         ApplyExtraPaths(doc, files, units);
         ApplyImpure(doc, units);
         var duplicate = units.GroupBy(u => u.Id, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
@@ -89,13 +91,15 @@ internal static partial class ProofUnits
         return units;
     }
 
-    private static void AddUnits(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    private static void AddUnits(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx,
+        List<ProofUnit> units, List<HashSet<string>> keep)
     {
         foreach (var u in doc.Units)
-            units.Add(ParseUnit(u, files, cat, ctx));
+            units.Add(ParseUnit(u, files, cat, ctx, keep));
     }
 
-    private static ProofUnit ParseUnit(Dictionary<string, object> row, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx)
+    private static ProofUnit ParseUnit(Dictionary<string, object> row, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx,
+        List<HashSet<string>> keep)
     {
         RequireKeys(row, "unit", "id", "run", "file", "covers", "harness", "git", "pure");
         var id = ProofToml.String(row, "id");
@@ -105,22 +109,29 @@ internal static partial class ProofUnits
         var paths = covers.Auto
             ? AutoCovers(file ?? throw new FormatException("a unit with covers = auto needs a file"), files, cat, ctx)
             : Expand(covers.Globs, files);
+        var protectedPaths = new HashSet<string>(StringComparer.Ordinal);
         if (!string.IsNullOrEmpty(file))
+        {
             paths.Add(file);
-        AddCommon(paths, row, files);
+            protectedPaths.Add(file);
+        }
+        AddCommon(paths, protectedPaths, row, files);
+        keep.Add(protectedPaths);
         var pure = ProofToml.HasBool(row, "pure")
             ? ProofToml.Bool(row, "pure", true)
             : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, cat, files);
         return new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(row, "git", false), pure);
     }
 
-    private static void AddUnitSets(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    private static void AddUnitSets(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx,
+        List<ProofUnit> units, List<HashSet<string>> keep)
     {
         foreach (var s in doc.UnitSets)
-            AddUnitSet(s, files, cat, ctx, units);
+            AddUnitSet(s, files, cat, ctx, units, keep);
     }
 
-    private static void AddUnitSet(Dictionary<string, object> s, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx, List<ProofUnit> units)
+    private static void AddUnitSet(Dictionary<string, object> s, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx,
+        List<ProofUnit> units, List<HashSet<string>> keep)
     {
         RequireKeys(s, "unit-set", "glob", "run", "prefix", "covers", "text_match", "text_nomatch", "harness", "git", "pure");
         var rx = GlobRegex(ProofToml.String(s, "glob"));
@@ -136,7 +147,7 @@ internal static partial class ProofUnits
         {
             if (!TextAllows(f, cat, textMatch, textNoMatch, out var body))
                 continue;
-            units.Add(ParseUnitSetMatch(s, f, body, hasPure, pureValue, git, prefix, runTemplate, covers, files, cat, ctx));
+            units.Add(ParseUnitSetMatch(s, f, body, hasPure, pureValue, git, prefix, runTemplate, covers, files, cat, ctx, keep));
         }
     }
 
@@ -162,15 +173,77 @@ internal static partial class ProofUnits
 
     private static ProofUnit ParseUnitSetMatch(Dictionary<string, object> row, string f, string? body, bool hasPure, bool pureValue, bool git,
         string prefix, string runTemplate, (bool Auto, IReadOnlyList<string> Globs) covers, Dictionary<string, ProofFile> files,
-        Func<string, string> cat, Ctx ctx)
+        Func<string, string> cat, Ctx ctx, List<HashSet<string>> keep)
     {
         var stem = SplitExtension(BaseName(f))[0];
         var paths = covers.Auto ? AutoCovers(f, files, cat, ctx) : Expand(covers.Globs, files);
         paths.Add(f);
-        AddCommon(paths, row, files);
+        var protectedPaths = new HashSet<string>(StringComparer.Ordinal) { f };
+        AddCommon(paths, protectedPaths, row, files);
+        keep.Add(protectedPaths);
         var run = runTemplate.Replace("{file}", f, StringComparison.Ordinal).Replace("{stem}", stem, StringComparison.Ordinal);
         var pure = hasPure ? pureValue : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, cat, files);
         return new ProofUnit(prefix + stem, run, Sorted(paths), git, pure);
+    }
+
+    private static void ApplyNarrowPaths(ProofToml doc, Dictionary<string, ProofFile> files, List<ProofUnit> units, List<HashSet<string>> keep)
+    {
+        var known = units.Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
+        static bool IsWild(string s) => s.Any(c => c is '*' or '?' or '[');
+        var unknown = doc.Narrow.Keys.Where(k => !IsWild(k) && !known.Contains(k)).Order(StringComparer.Ordinal).ToList();
+        if (unknown.Count > 0)
+            throw new FormatException($"tests/units.toml: [narrow] names unknown unit id(s) [{string.Join(", ", unknown.Take(5))}]");
+        foreach (var (uid, value) in doc.Narrow)
+        {
+            var matcher = IsWild(uid)
+                ? FnmatchRegex(uid)
+                : null;
+            var matched = Enumerable.Range(0, units.Count)
+                .Where(i => matcher is null ? units[i].Id == uid : matcher.IsMatch(units[i].Id))
+                .ToList();
+            if (matched.Count == 0)
+                throw new FormatException($"tests/units.toml: [narrow] pattern {uid} matches no unit");
+            var drop = Expand(ProofToml.Strings(value), files);
+            foreach (var i in matched)
+            {
+                var remove = drop.Where(p => !keep[i].Contains(p)).ToHashSet(StringComparer.Ordinal);
+                units[i] = units[i] with { Paths = Sorted(units[i].Paths.Where(p => !remove.Contains(p))) };
+            }
+        }
+    }
+
+    private static Regex FnmatchRegex(string pattern)
+    {
+        var sb = new StringBuilder(@"\A");
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var c = pattern[i];
+            if (c == '*')
+                sb.Append(".*");
+            else if (c == '?')
+                sb.Append('.');
+            else if (c == '[')
+            {
+                var j = i + 1;
+                if (j < pattern.Length && pattern[j] is '!' or '^')
+                    j++;
+                if (j < pattern.Length && pattern[j] == ']')
+                    j++;
+                while (j < pattern.Length && pattern[j] != ']')
+                    j++;
+                if (j >= pattern.Length)
+                    sb.Append(@"\[");
+                else
+                {
+                    var stuff = pattern[(i + 1)..j].Replace("\\", @"\\", StringComparison.Ordinal);
+                    sb.Append('[').Append(stuff.StartsWith('!') ? "^" + stuff[1..] : stuff).Append(']');
+                    i = j;
+                }
+            }
+            else
+                sb.Append(Regex.Escape(c.ToString()));
+        }
+        return new Regex(sb.Append(@"\z").ToString(), RegexOptions.CultureInvariant);
     }
 
     private static void ApplyExtraPaths(ProofToml doc, Dictionary<string, ProofFile> files, List<ProofUnit> units)
@@ -247,11 +320,16 @@ internal static partial class ProofUnits
         };
     }
 
-    private static void AddCommon(HashSet<string> paths, Dictionary<string, object> row, Dictionary<string, ProofFile> files)
+    private static void AddCommon(HashSet<string> paths, HashSet<string> protectedPaths, Dictionary<string, object> row, Dictionary<string, ProofFile> files)
     {
-        paths.UnionWith(Expand(ProofToml.Strings(row, "harness"), files));
+        var harness = Expand(ProofToml.Strings(row, "harness"), files);
+        paths.UnionWith(harness);
+        protectedPaths.UnionWith(harness);
         if (files.ContainsKey(UnitsPath))
+        {
             paths.Add(UnitsPath);
+            protectedPaths.Add(UnitsPath);
+        }
     }
 
     private static IReadOnlyList<string> Sorted(IEnumerable<string> paths) => [.. paths.Distinct(StringComparer.Ordinal).OrderBy(p => p, Utf8Comparer.Instance)];
