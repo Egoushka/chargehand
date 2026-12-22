@@ -45,6 +45,9 @@ public class PriceCatalogTests
     }
 
     [Theory]
+    [InlineData("claude-opus-5-6", 4, 20)]
+    [InlineData("claude-sonnet-5-6", 2, 10)]
+    [InlineData("anthropic/claude-sonnet-5-6", 2, 10)]
     [InlineData("claude-opus-5-5", 4, 20)]
     [InlineData("anthropic/claude-sonnet-5-5", 2, 10)]
     [InlineData("sonnet[1m]", 2, 10)]
