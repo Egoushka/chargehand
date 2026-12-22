@@ -72,6 +72,17 @@ public sealed partial class ReleaseWorkflowTests
         Assert.DoesNotContain(release, l => l.Contains(":$version\"", StringComparison.Ordinal) && l.Contains("ghcr.io/", StringComparison.Ordinal));
     }
 
+    /// <summary>Docker stops a push with "unknown blob" when ghcr.io does not serve a layer it has just accepted, and does not retry it; v0.22.0 lost its arm64 images to that twice.</summary>
+    [Fact]
+    public void Every_registry_write_goes_through_the_bounded_retry()
+    {
+        var writes = Lines.Where(l => !l.TrimStart().StartsWith('#') && (l.Contains("docker push", StringComparison.Ordinal) || l.Contains("imagetools create", StringComparison.Ordinal))).ToArray();
+
+        Assert.Equal(12, writes.Length);      // four images on each platform and four indexes
+        Assert.All(writes, l => Assert.Matches(@"^\s*(- )?(run: )?scripts/registry-retry\.sh docker (push|buildx imagetools create) ", l));
+        Assert.True(File.Exists(Repo.Path("scripts", "registry-retry.sh")));
+    }
+
     [Fact]
     public void The_new_job_pins_its_actions_and_keeps_expressions_out_of_shell_commands()
     {
