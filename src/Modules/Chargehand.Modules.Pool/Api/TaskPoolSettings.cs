@@ -8,6 +8,7 @@ namespace Chargehand.Modules.Pool.Api;
 /// <param name="MaxQueued">The queued items the pool holds at most; <c>enqueue</c> refuses with <c>full</c> beyond it, so a runaway producer cannot fill the disk.</param>
 /// <param name="Board">Turns on the board producer (A7): planned wheelhouse board items of a <c>runner = "chargehand"</c> kind become pool items. Null: the producer is not there.</param>
 /// <param name="PeakWindows">UTC weekday hour windows in which background pool starts wait for peak-priced models; null or empty: no peak hold. Interactive runs are never affected and the owner's <c>run now</c> bypasses it.</param>
+// derive: the defaults this record already shipped with; the profile's http.pool sets the real values.
 public sealed record TaskPoolSettings(long WorkerTokens = 150_000, int? MaxOpenDecisions = null, string? Database = null, long MaxBatchBytes = 64 * 1024, int MaxQueued = 1000, BoardProducerSettings? Board = null, IReadOnlyList<PeakWindowSettings>? PeakWindows = null)
 {
     public IReadOnlyList<string> Problems()
