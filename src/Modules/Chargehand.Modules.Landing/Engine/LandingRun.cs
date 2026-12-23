@@ -69,6 +69,9 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             runs = checks.Runs;
             excluded = checks.Excluded;
         }
+        // From here the change goes out: a stop or a cancel comes before the push or not at all, so a pushed change always gets its landed verdict.
+        ct.ThrowIfCancellationRequested();
+        ct = CancellationToken.None;
         var mirrorState = "none";
         if (mirror is not null)
         {
