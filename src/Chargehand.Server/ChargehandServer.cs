@@ -72,7 +72,7 @@ public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirec
     EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null, SignalWatcher? Signals = null,
     PriceRefreshSettings? PriceRefresh = null, ManagedClones? PoolClones = null)
 {
-    /// <summary>False: the server settles the pool on start but never ticks it; for tests that call the tick themselves.</summary>
+    /// <summary>False: the server settles the pool on start but never runs its loop (ticks, waiter checks, job events); for tests that drive the pool themselves.</summary>
     internal bool PoolLoop { get; init; } = true;
 }
 

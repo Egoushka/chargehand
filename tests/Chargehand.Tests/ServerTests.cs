@@ -42,6 +42,8 @@ internal sealed class TestServer : IAsyncDisposable
 
     public RunService Service => _app.Services.GetRequiredService<RunService>();
 
+    public IEnumerable<Microsoft.Extensions.Hosting.IHostedService> HostedServices => _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>();
+
     /// <summary>Every route the server maps: its HTTP method and its pattern, such as <c>/v1/batches/{id}</c>.</summary>
     public IReadOnlyList<(string Method, string Pattern)> Routes =>
         [.. ((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)_app).DataSources.SelectMany(d => d.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
