@@ -20,6 +20,7 @@ public sealed class LandingService
     private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly Dictionary<string, Running> _running = [];
     private readonly object _lock = new();
+    private bool _stopping;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _initLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public LandingService(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter = null, TimeProvider? clock = null, ILandingBoardPoster? boardPoster = null)
@@ -107,12 +108,7 @@ public sealed class LandingService
         var back = Ledger.Rows("submission").Where(r => !done.Contains(r["id"][0])).GroupBy(r => r["id"][0]).Select(g => g.Last()).ToList();
         foreach (var r in back)
         {
-            string[] V(string k) => r.TryGetValue(k, out var v) ? v : [];
-            var ids = V("check_id");
-            var cmds = V("check_cmd");
-            var checks = ids.Select((id, i) => new LandingCheck(id, i < cmds.Length ? cmds[i] : "")).ToList();
-            _ = SubmitAsync(new LandSubmission(r["repo"][0], r["id"][0], V("head").FirstOrDefault() ?? "", checks, V("incident").FirstOrDefault() == "1", V("revert").FirstOrDefault() == "1"),
-                recovered: true, CancellationToken.None);
+            _ = SubmitAsync(LandingRows.Submission(r), recovered: true, CancellationToken.None);
         }
         return back.Count;
     }
@@ -135,21 +131,14 @@ public sealed class LandingService
                 q.Items.AddFirst(pending);
             else
                 q.Items.AddLast(pending);
-            if (!q.Running)
+            if (!q.Running && !_stopping)
             {
                 q.Running = true;
                 _ = Task.Run(() => DrainAsync(sub.Repo, q), CancellationToken.None);
             }
         }
         if (!recovered)
-            Ledger.Append("submission", sub.Id, sub.Repo, new Dictionary<string, string[]>
-            {
-                ["head"] = [sub.Head],
-                ["incident"] = [sub.Incident ? "1" : "0"],
-                ["revert"] = [sub.IsRevert ? "1" : "0"],
-                ["check_id"] = [.. sub.Checks.Select(c => c.Id)],
-                ["check_cmd"] = [.. sub.Checks.Select(c => c.Command)],
-            });
+            Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
         Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
         return pending.Done.Task.WaitAsync(ct);
     }
@@ -195,6 +184,7 @@ public sealed class LandingService
                     }
             if (queued is null && _running.TryGetValue(id, out var run))
             {
+                run.CancelledByOwner = true;
                 run.Ending.Cancel();
                 return "cancelling: it is running, its check's process group is being killed";
             }
@@ -202,19 +192,21 @@ public sealed class LandingService
         if (queued is null)
             return "no such landing in flight";
         var result = Fail(queued.Sub, LandOutcome.Rejected, "cancelled", "removed from the queue by land cancel before its check ran");
-        Ledger.Append("verdict", queued.Sub.Id, where!, Fields(result));
+        Ledger.Append("verdict", queued.Sub.Id, where!, LandingRows.Fields(result));
         queued.Done.SetResult(result);
         return "cancelled: it was queued and has its verdict";
     }
 
-    /// <summary>Ends every landing now (a service stop): nothing a check started outlives the service. Returns when each has its verdict.</summary>
-    public Task CancelAllAsync()
+    /// <summary>A service stop: every running check is ended (nothing it started outlives the service) and nothing new starts. A landing ended this way
+    /// gets no verdict, because a stop says nothing about the change: <see cref="Recover"/> runs it again on the next start. Returns when nothing runs.</summary>
+    public Task StopAsync()
     {
         lock (_lock)
         {
+            _stopping = true;
             foreach (var r in _running.Values)
                 r.Ending.Cancel();
-            return Task.WhenAll(_running.Keys.Select(id => _known.TryGetValue(id, out var t) ? t : Task.CompletedTask));
+            return Task.WhenAll(_running.Values.Select(r => r.Ended.Task));
         }
     }
 
@@ -237,20 +229,7 @@ public sealed class LandingService
     public string? Report(string id) => Ledger.Report(id);
 
     /// <summary>The verdict a landing already has in the ledger (also from before a restart), or null.</summary>
-    public LandResult? Recorded(string id) => Ledger.Rows("verdict", id) is { Count: > 0 } rows ? FromRow(id, rows[^1]) : null;
-
-    private static LandResult FromRow(string id, Dictionary<string, string[]> r)
-    {
-        string One(string k) => r.TryGetValue(k, out var v) ? v[0] : "";
-        string[] Many(string k) => r.TryGetValue(k, out var v) ? [.. v.Where(x => x.Length > 0)] : [];
-        var commit = One("commit");
-        var baseCommit = One("base");
-        return new LandResult(id, Enum.Parse<LandOutcome>(One("outcome"), ignoreCase: true), One("reason"), commit.Length > 0 ? commit : null, Many("files"), One("other_change"),
-            Many("failed_tests"), Many("excluded"), One("detail"), int.Parse(One("test_runs"), System.Globalization.CultureInfo.InvariantCulture), One("mirror"))
-        {
-            Base = baseCommit.Length > 0 ? baseCommit : null,
-        };
-    }
+    public LandResult? Recorded(string id) => Ledger.Rows("verdict", id) is { Count: > 0 } rows ? LandingRows.Result(id, rows[^1]) : null;
 
     private async Task DrainAsync(string repo, RepoQueue q)
     {
@@ -259,7 +238,7 @@ public sealed class LandingService
             Pending next;
             lock (_lock)
             {
-                if (q.Items.First is null)
+                if (_stopping || q.Items.First is null)
                 {
                     q.Running = false;
                     return;
@@ -267,13 +246,18 @@ public sealed class LandingService
                 next = q.Items.First.Value;
                 q.Items.RemoveFirst();
             }
-            LandResult result;
+            LandResult? result;
             using var ending = new CancellationTokenSource();
+            var running = new Running(repo, ending, DateTimeOffset.UtcNow);
             lock (_lock)
-                _running[next.Sub.Id] = new Running(repo, ending, DateTimeOffset.UtcNow);
+            {
+                _running[next.Sub.Id] = running;
+                if (_stopping)      // the stop came between taking this one and listing it
+                    ending.Cancel();
+            }
             try
             {
-                result = await LandAsync(repo, next.Sub, ending.Token);
+                result = await LandAsync(repo, next.Sub, running);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -284,14 +268,19 @@ public sealed class LandingService
             lock (_lock)
             {
                 _running.Remove(next.Sub.Id);
-                _known.Remove(next.Sub.Id);
+                if (result is not null)
+                    _known.Remove(next.Sub.Id);
             }
-            next.Done.SetResult(result);
+            if (result is not null)
+                next.Done.SetResult(result);
+            running.Ended.SetResult();
         }
     }
 
-    private async Task<LandResult> LandAsync(string repo, LandSubmission sub, CancellationToken ct)
+    /// <summary>One landing to its recorded verdict; null when a service stop ended it first, so it has none and runs again on the next start.</summary>
+    private async Task<LandResult?> LandAsync(string repo, LandSubmission sub, Running running)
     {
+        var ct = running.Ending.Token;
         LandResult result;
         try
         {
@@ -300,7 +289,7 @@ public sealed class LandingService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            result = Fail(sub, LandOutcome.Rejected, "cancelled", "ended by land cancel or a service stop: the check's whole process group was killed");
+            result = Fail(sub, LandOutcome.Rejected, "cancelled", "ended by land cancel: the check's whole process group was killed");
         }
         catch (InvalidSubmissionException e)
         {
@@ -310,12 +299,24 @@ public sealed class LandingService
         {
             result = Fail(sub, LandOutcome.Held, "error", DiffScan.Redact(e.Message, _options.Literals ?? []).Text);
         }
+        if (result.Outcome != LandOutcome.Landed && EndedByStop(running))
+        {
+            // Whatever a landing reports while the service goes down (a killed check, a killed git) is about the stop, not the change.
+            Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["service-stopped"], ["detail"] = ["runs again when the service starts"] });
+            return null;
+        }
         if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
             await TidyAsync(repo, sub);
-        Ledger.Append("verdict", sub.Id, sub.Repo, Fields(result));
+        Ledger.Append("verdict", sub.Id, sub.Repo, LandingRows.Fields(result));
         if (sub.BoardItemId is not null && _board is not null)
-            await PostBoardStatusAsync(sub, result, ct);
+            await PostBoardStatusAsync(sub, result, CancellationToken.None);
         return result;
+    }
+
+    private bool EndedByStop(Running running)
+    {
+        lock (_lock)
+            return _stopping && !running.CancelledByOwner;
     }
 
     private async Task PostBoardStatusAsync(LandSubmission sub, LandResult result, CancellationToken ct)
@@ -357,27 +358,17 @@ public sealed class LandingService
     private static LandResult Fail(LandSubmission sub, LandOutcome outcome, string reason, string detail) =>
         new(sub.Id, outcome, reason, null, [], "", [], [], detail, 0, "none");
 
-    private static Dictionary<string, string[]> Fields(LandResult r) => new()
-    {
-        ["outcome"] = [r.Outcome.ToString().ToLowerInvariant()],
-        ["reason"] = [r.Reason],
-        ["commit"] = [r.Commit ?? ""],
-        ["files"] = [.. r.Files],
-        ["other_change"] = [r.OtherChange],
-        ["failed_tests"] = [.. r.FailedTests],
-        ["excluded"] = [.. r.Excluded],
-        ["detail"] = [r.Detail],
-        ["test_runs"] = [r.TestRuns.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-        ["mirror"] = [r.Mirror],
-        ["base"] = [r.Base ?? ""],
-    };
-
     private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done)
     {
         public DateTimeOffset At { get; } = DateTimeOffset.UtcNow;
     }
 
-    private sealed record Running(string Repo, CancellationTokenSource Ending, DateTimeOffset Since);
+    private sealed record Running(string Repo, CancellationTokenSource Ending, DateTimeOffset Since)
+    {
+        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool CancelledByOwner { get; set; }
+    }
 
     private sealed class RepoQueue
     {

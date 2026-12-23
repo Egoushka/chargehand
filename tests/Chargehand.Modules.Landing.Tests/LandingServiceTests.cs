@@ -568,17 +568,69 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_service_stop_ends_every_running_check_and_returns_when_they_have_verdicts()
+    public async Task A_service_stop_ends_the_running_check_starts_nothing_and_the_next_start_lands_both()
+    {
+        var blocker = new BlockingRunner();
+        var options = new LandingOptions(Path.Combine(_dir.Path, "svc"));
+        var svc = new LandingService(options, new GitMirror(), blocker);
+        var running = svc.SubmitAsync(Change("stopped-running", ("a.txt", "ONE\ntwo\nthree\n")));
+        await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        var waiting = svc.SubmitAsync(Change("stopped-waiting", ("c.txt", "kept\n")) with { Checks = [] });
+
+        await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.True(blocker.SawCancel, "nothing a check started outlives the service");
+        Assert.False(running.IsCompleted, "a stop is not a verdict: the client asks again and gets the real one");
+        Assert.False(waiting.IsCompleted);
+        Assert.Null(svc.Recorded("stopped-running"));
+        Assert.Null(svc.Recorded("stopped-waiting"));
+
+        var restarted = NewService(new GitMirror());
+        Assert.Equal(2, restarted.Recover());
+        foreach (var id in new[] { "stopped-running", "stopped-waiting" })
+        {
+            await WaitForVerdictAsync(restarted, id);
+            Assert.Equal(LandOutcome.Landed, restarted.Recorded(id)!.Outcome);
+        }
+    }
+
+    [Fact]
+    public async Task A_landing_its_owner_cancelled_stays_cancelled_through_a_service_stop()
     {
         var blocker = new BlockingRunner();
         var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
-        var running = svc.SubmitAsync(Change("hang9", ("a.txt", "ONE\ntwo\nthree\n")));
+        var running = svc.SubmitAsync(Change("owner-cancel", ("a.txt", "ONE\ntwo\nthree\n")));
         await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
-        await svc.CancelAllAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        svc.Cancel("owner-cancel");
+        await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
-        Assert.True(running.IsCompleted);
-        Assert.Equal("cancelled", (await running).Reason);
+        Assert.Equal("cancelled", (await running.WaitAsync(TimeSpan.FromSeconds(60))).Reason);
+        Assert.Equal(0, NewService(new GitMirror()).Recover());
+    }
+
+    [Fact]
+    public async Task A_landing_put_back_after_a_stop_still_runs_its_derive_step()
+    {
+        var blocker = new BlockingRunner();
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
+        _ = svc.SubmitAsync(Change("derive-kept", ("a.txt", "new source\n")) with { Derive = [new LandingCheck("gen", "derive --base {base}")] });
+        await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
+
+        var derived = 0;
+        _runner.OnDerive = _ => derived++;
+        var restarted = NewService(new GitMirror());
+        Assert.Equal(1, restarted.Recover());
+        await WaitForVerdictAsync(restarted, "derive-kept");
+        Assert.Equal(1, derived);
+    }
+
+    private static async Task WaitForVerdictAsync(LandingService svc, string id)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (svc.Recorded(id) is null)
+            await Task.Delay(20, limit.Token);
     }
 
     [Fact]
