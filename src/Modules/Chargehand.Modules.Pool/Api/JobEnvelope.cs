@@ -18,6 +18,8 @@ public enum JobState
     Landed,
     Failed,
     Cancelled,
+    /// <summary>Landed, and the result was seen working at the job's live version. Worked out from the recorded checks on every read, never stored.</summary>
+    Seen,
 }
 
 /// <summary>What a job's state is worked out from: its current item and which evidence is recorded.</summary>
@@ -33,7 +35,7 @@ public static class JobMachine
         ArgumentNullException.ThrowIfNull(facts);
         return state switch
         {
-            JobState.Landed or JobState.Failed or JobState.Cancelled => null,
+            JobState.Landed or JobState.Failed or JobState.Cancelled or JobState.Seen => null,
             JobState.Finished => facts.Proof ? JobState.Proved : null,
             JobState.Proved => facts.Landing ? JobState.Landed : null,
             _ => OfItem(facts) is var target && target == state ? null : target,
@@ -54,8 +56,17 @@ public static class JobMachine
         JobState.Landed => "landed",
         JobState.Failed => "failed",
         JobState.Cancelled => "cancelled",
+        JobState.Seen => "seen",
         _ => throw new ArgumentOutOfRangeException(nameof(state)),
     };
+
+    /// <summary>The state as a person reads it: a landed job that is not seen says so.</summary>
+    public static string Label(JobState state) => state == JobState.Landed ? "landed, not seen" : Text(state);
+
+    /// <summary>The check that says whether the result works at <paramref name="version"/> now: the latest one that passed for that version or failed for any, so a pass for another
+    /// version counts for nothing and a later failure always reopens. Null when there is none, or no version is recorded.</summary>
+    public static JobCheck? Deciding(IReadOnlyList<JobCheck> checks, string? version) =>
+        version is null ? null : checks.LastOrDefault(c => !c.Ok || c.LiveVersion == version);
 
     internal static JobState Parse(string text) =>
         Enum.GetValues<JobState>().Where(s => Text(s) == text).Select(s => (JobState?)s).FirstOrDefault() ?? throw new InvalidOperationException($"unknown job state '{text}'");
@@ -133,7 +144,17 @@ public sealed partial record JobLink(string Kind, string Value, DateTimeOffset? 
 /// <param name="Acceptance">What decides that the ask is met; null when the producer gave none.</param>
 /// <param name="Reason">The current item's reason: the check that holds it, or why it ended.</param>
 public sealed record JobEnvelope(string Id, string Source, string? Ask, string Repository, string Goal, string? Acceptance, JobState State, string? Reason,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<JobLink> Links);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<JobLink> Links)
+{
+    /// <summary>What was recorded about the job in words and links, oldest first.</summary>
+    public IReadOnlyList<JobFact> Facts { get; init; } = [];
+
+    /// <summary>The evidence that the result works or does not, oldest first.</summary>
+    public IReadOnlyList<JobCheck> Checks { get; init; } = [];
+
+    /// <summary>The latest recorded value of a fact, or null.</summary>
+    public string? Fact(string kind) => Facts.LastOrDefault(f => f.Kind == kind)?.Value;
+}
 
 /// <summary>One state change, written in the transaction that made it.</summary>
 /// <param name="From">Null for the job's creation.</param>

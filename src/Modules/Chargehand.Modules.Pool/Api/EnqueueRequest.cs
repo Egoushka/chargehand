@@ -38,6 +38,9 @@ public sealed record EnqueueRequest(
     /// <summary>What decides that the ask is met, 1–2000 characters: a command, or a sentence someone can check. It is recorded, never run.</summary>
     public string? Acceptance { get; init; }
 
+    /// <summary>The ask in the asker's own words, 1–2000 characters; the job's result card quotes it.</summary>
+    public string? AskWords { get; init; }
+
     /// <summary>The refusal, or null when the request can be written. Messages name the field, never its value.</summary>
     public PoolRefusal? Validate()
     {
@@ -57,8 +60,8 @@ public sealed record EnqueueRequest(
             return refusal;
         if (Encoding.UTF8.GetByteCount(Body) > MaxBodyBytes)
             return new PoolRefusal(413, "too_large", $"body must be at most {MaxBodyBytes} bytes of UTF-8");
-        if (DiffScan.ScanText(string.Join('\n', Title, Body, Ask, Acceptance), []) is { Count: > 0 } kinds)
-            return new PoolRefusal(422, "secret", $"title, body, ask or acceptance holds a credential-shaped value ({string.Join(", ", kinds)}); remove it");
+        if (DiffScan.ScanText(string.Join('\n', Title, Body, Ask, Acceptance, AskWords), []) is { Count: > 0 } kinds)
+            return new PoolRefusal(422, "secret", $"title, body, ask, ask_words or acceptance holds a credential-shaped value ({string.Join(", ", kinds)}); remove it");
         return null;
     }
 
@@ -67,8 +70,12 @@ public sealed record EnqueueRequest(
         : Size is not (null or "S" or "M" or "L") ? Invalid("size must be S, M or L")
         : Kind is not (null or PoolItem.SessionKind) ? Invalid("kind must be session or absent")
         : IdempotencyKey is { } k && (k.Length is 0 or > 200 || k.Trim() != k) ? Invalid("idempotency_key must be 1 to 200 characters without surrounding spaces")
-        : Ask is { } a && (a.Length is 0 or > 200 || a.Trim() != a) ? Invalid("ask must be 1 to 200 characters without surrounding spaces")
+        : JobFields();
+
+    private PoolRefusal? JobFields() =>
+        Ask is { } a && (a.Length is 0 or > 200 || a.Trim() != a) ? Invalid("ask must be 1 to 200 characters without surrounding spaces")
         : Acceptance is { } c && (string.IsNullOrWhiteSpace(c) || c.Length > 2000) ? Invalid("acceptance must be 1 to 2000 characters")
+        : AskWords is { } w && (string.IsNullOrWhiteSpace(w) || w.Length > 2000) ? Invalid("ask_words must be 1 to 2000 characters")
         : null;
 
     private static PoolRefusal Invalid(string message) => new(400, "invalid", message);
