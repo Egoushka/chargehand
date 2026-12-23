@@ -180,6 +180,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             detail: $"a real overlap with {(other.Length > 0 ? other : "a change already on main")} in {string.Join(", ", files)}");
     }
 
+    // derive: about a minute in all, enough for a short GitHub blip while the repository queue waits; a longer outage is held and shipped again
     private static readonly TimeSpan[] DefaultMirrorRetries = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(45)];
 
     /// <summary>Pushes <paramref name="commit"/> and returns null once GitHub has it, otherwise the held verdict that says why not.</summary>
