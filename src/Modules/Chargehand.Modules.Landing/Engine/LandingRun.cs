@@ -81,7 +81,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         }
         if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
             return new Step(null, remote);
-        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: excluded, runs: runs), null);
+        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: excluded, runs: runs, baseRef: main), null);
     }
 
     private async Task<SyncResult> SyncAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
@@ -172,6 +172,6 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         Result(sub, LandOutcome.Held, reason, null, "none", files: files, detail: detail);
 
     private static LandResult Result(LandSubmission sub, LandOutcome outcome, string reason, string? commit, string mirror, IReadOnlyList<string>? files = null,
-        string other = "", IReadOnlyList<string>? excluded = null, string detail = "", int runs = 0) =>
-        new(sub.Id, outcome, reason, commit, files ?? [], other, [], excluded ?? [], detail, runs, mirror);
+        string other = "", IReadOnlyList<string>? excluded = null, string detail = "", int runs = 0, string? baseRef = null) =>
+        new(sub.Id, outcome, reason, commit, files ?? [], other, [], excluded ?? [], detail, runs, mirror) { Base = baseRef };
 }

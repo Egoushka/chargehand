@@ -323,11 +323,33 @@ public sealed class LandingServiceTests : IDisposable
         var second = await _svc.SubmitAsync(Change("d2", ("b.txt", "other\n")) with { Derive = derive });
 
         Assert.Equal((LandOutcome.Landed, "landed"), (first.Outcome, first.Reason));
+        Assert.Equal(before, first.Base);
         Assert.Equal("new source\n", Git(_svc.DirOf(Repo), "show", "refs/heads/main:gen.txt") + "\n");
         Assert.Equal("2", Git(_svc.DirOf(Repo), "rev-list", "--count", $"{before}..{first.Commit}"));
         Assert.Equal((LandOutcome.Landed, "landed"), (second.Outcome, second.Reason));
+        Assert.Equal(first.Commit, second.Base);
+        Assert.Equal(first.Base, _svc.Recorded("d1")!.Base);
+        using var wire = JsonDocument.Parse(LandingWire.Result(first));
+        Assert.Equal(before, wire.RootElement.GetProperty("base").GetString());
         Assert.Equal("1", Git(_svc.DirOf(Repo), "rev-list", "--count", $"{first.Commit}..{second.Commit}"));
         Assert.Contains(_runner.Runs, r => r.Env["LAND_BASE"] == before);
+    }
+
+    [Fact]
+    public async Task An_already_landed_commit_reports_no_base_so_consumers_keep_the_parent_fallback()
+    {
+        var change = Change("a1", ("c.txt", "c\n"));
+        var first = await _svc.SubmitAsync(change);
+        var again = await _svc.SubmitAsync(change with { Id = "a2" });
+
+        Assert.Equal((LandOutcome.Landed, "landed"), (first.Outcome, first.Reason));
+        Assert.NotNull(first.Base);
+        Assert.NotEqual(first.Commit, first.Base);
+        Assert.Equal((LandOutcome.Landed, "already-landed"), (again.Outcome, again.Reason));
+        Assert.Null(again.Base);
+        Assert.Null(_svc.Recorded("a2")!.Base);
+        using var wire = JsonDocument.Parse(LandingWire.Result(again));
+        Assert.False(wire.RootElement.TryGetProperty("base", out _));
     }
 
     [Fact]

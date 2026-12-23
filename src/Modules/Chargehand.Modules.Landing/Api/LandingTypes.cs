@@ -29,7 +29,12 @@ public sealed record LandResult(
     IReadOnlyList<string> Excluded,
     string Detail,
     int TestRuns,
-    string Mirror);
+    string Mirror)
+{
+    /// <summary>The pre-landing main commit a landed change was applied to; null for verdicts that landed nothing. Consumers use it as
+    /// the range base for all commits the landing added (including derive commits).</summary>
+    public string? Base { get; init; }
+}
 
 /// <summary>Where a test that is red on main, and not touched by the change, is reported: one board item per distinct red test, filed once.</summary>
 public interface IBaselineReporter

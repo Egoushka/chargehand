@@ -244,8 +244,12 @@ public sealed class LandingService
         string One(string k) => r.TryGetValue(k, out var v) ? v[0] : "";
         string[] Many(string k) => r.TryGetValue(k, out var v) ? [.. v.Where(x => x.Length > 0)] : [];
         var commit = One("commit");
+        var baseCommit = One("base");
         return new LandResult(id, Enum.Parse<LandOutcome>(One("outcome"), ignoreCase: true), One("reason"), commit.Length > 0 ? commit : null, Many("files"), One("other_change"),
-            Many("failed_tests"), Many("excluded"), One("detail"), int.Parse(One("test_runs"), System.Globalization.CultureInfo.InvariantCulture), One("mirror"));
+            Many("failed_tests"), Many("excluded"), One("detail"), int.Parse(One("test_runs"), System.Globalization.CultureInfo.InvariantCulture), One("mirror"))
+        {
+            Base = baseCommit.Length > 0 ? baseCommit : null,
+        };
     }
 
     private async Task DrainAsync(string repo, RepoQueue q)
@@ -365,6 +369,7 @@ public sealed class LandingService
         ["detail"] = [r.Detail],
         ["test_runs"] = [r.TestRuns.ToString(System.Globalization.CultureInfo.InvariantCulture)],
         ["mirror"] = [r.Mirror],
+        ["base"] = [r.Base ?? ""],
     };
 
     private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done)
