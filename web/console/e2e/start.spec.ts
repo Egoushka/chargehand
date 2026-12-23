@@ -134,6 +134,13 @@ for (const [device, viewport] of Object.entries(SIZES)) {
           page.getByText(/the flat L budget; only 3 past L tasks/).first(),
         ).toBeVisible();
         await settle(page);
+        const depSelect = await page
+          .getByLabel('Add a dependency to report-peak-memory-per-container')
+          .boundingBox();
+        expect(depSelect).not.toBeNull();
+        expect(Math.ceil(depSelect!.x + depSelect!.width)).toBeLessThanOrEqual(
+          device === 'phone' ? SIZES.phone.width : SIZES.desktop.width,
+        );
         expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
         await shot(page, `start-tasks-${device}-${scheme}`);
         expect(await violations(page)).toEqual([]);
