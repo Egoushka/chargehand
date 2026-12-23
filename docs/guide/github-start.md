@@ -20,7 +20,7 @@ Intake runs inside a chargehand server that can start containers, so three thing
 | Secrets as environment variables | an item named `chargehand-app-key` is read from `CHARGEHAND_APP_KEY`: upper case, dashes as underscores. The profile's `secrets` list, `{ "env": true }`, is the default source. A PEM goes into `.env` on one line with `\n` escapes, or as a quoted multi-line value (`deploy/compose/.env.example` says so) |
 
 <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
-When something does not happen, run `docker compose exec chargehand dotnet /app/bin/Chargehand.Cli.dll doctor` first: it names the missing secret, the runner it cannot reach and the image that is not pinned. To report it, run the same command with `report --stdout` instead of `doctor` and paste the output into a [setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml). The [troubleshooting page](troubleshooting.md#docker-compose-and-github-intake) lists the usual causes.
+When something does not happen, run `docker compose exec chargehand dotnet /app/bin/Chargehand.Cli.dll doctor` first: it names the missing secret, the runner it cannot reach and the image that is not pinned. To report it, run the same command with `report --stdout` instead of `doctor` and paste the output into a [setup problem](https://github.com/Egoushka/chargehand/issues/new?template=setup.yml). The [troubleshooting page](troubleshooting.md#docker-install) lists the usual causes.
 <!-- cites: src/Chargehand/Onboarding/DoctorCli.cs -->
 
 ## 1. Create the GitHub App

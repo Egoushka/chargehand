@@ -191,7 +191,7 @@ Without an `env` field, `dnx` and the `claude` command it starts must find their
 
 ## Junie
 
-**Vendor docs** (Junie CLI, "MCP configuration"): `~/.junie/mcp/mcp.json` for every project, or `.junie/mcp/mcp.json` in a project. In a JetBrains IDE, the Junie plugin's MCP Settings page has an Add button that opens an `mcp.json` for editing; its page does not name the path, so check that it is the file above.
+**Vendor docs** (Junie CLI, "MCP configuration"): `~/.junie/mcp/mcp.json` for every project, or `.junie/mcp/mcp.json` in a project. The same files configure Junie in ACP sessions.
 
 ```json
 {
@@ -337,7 +337,7 @@ Each page was read on 2026-10-28.
 - VS Code: [MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), [agent plugins](https://code.visualstudio.com/docs/copilot/customization/agent-plugins), [plugin reference](https://code.visualstudio.com/docs/agents/reference/agent-plugin-reference), [agent skills](https://code.visualstudio.com/docs/agent-customization/agent-skills).
 - Visual Studio: [MCP servers](https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers).
 - JetBrains AI Assistant: [MCP](https://www.jetbrains.com/help/ai-assistant/mcp.html).
-- Junie: [CLI MCP configuration](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html), [plugin MCP settings](https://junie.jetbrains.com/docs/junie-plugin-mcp-settings.html).
+- Junie: [CLI MCP configuration](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html).
 - Codex: [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 - Gemini CLI: [MCP servers](https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/tools/mcp-server.md).
 - Warp: [MCP](https://docs.warp.dev/agents/capabilities/mcp.md).
