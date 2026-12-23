@@ -53,6 +53,7 @@
 
 .taskedit__deps .ch-select-native {
   width: auto;
+  min-width: 0;
   max-width: 14rem;
 }
 
@@ -232,7 +233,7 @@ textarea.start-json {
   }
 
   .taskedit__deps .ch-select-native {
-    max-width: none;
+    max-width: 100%;
     flex: 1 1 10rem;
   }
 
