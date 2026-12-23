@@ -1,6 +1,16 @@
 # Changelog
 
 
+## v0.23.0 (2026-12-23)
+
+### Features
+- **pool:** Peak windows from the scheduling policy: background starts wait during peak pricing (#1381)
+
+### Fixes
+- **pool:** Keep a declared wait and its job alive when the worker's run ends (#1379)
+- **landing:** Record pre-landing main as base on landed results (#1380)
+- **release:** Retry ghcr image writes and recover a failed arm64 job (#1378)
+
 ## v0.22.0 (2026-12-22)
 
 ### Features
