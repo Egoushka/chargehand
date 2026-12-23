@@ -2,13 +2,15 @@ using Chargehand.Kernel;
 
 namespace Chargehand.Modules.Landing.Api;
 
-public enum PushState { Pushed, Raced, Failed }
+/// <summary><c>Raced</c>: the saved copy moved. <c>Unreachable</c>: the network or GitHub did not answer; retry later. <c>Refused</c>: a rule on
+/// GitHub (a required status, a ruleset, a protected branch) said no. <c>Failed</c>: anything else git reported.</summary>
+public enum PushState { Pushed, Raced, Unreachable, Refused, Failed }
 
 /// <param name="Message">Git's own words for a push that did not go through; never a credential.</param>
 public sealed record PushResult(PushState State, string Message);
 
-/// <summary>Where the landed commits are saved (ADR 0102, D-274): GitHub, behind the service. The service's own main is the truth; the mirror only
-/// receives it and tells the service when someone else moved the saved copy.</summary>
+/// <summary>Where the landed commits are saved (ADR 0102, D-274): GitHub, behind the service. The mirror takes a commit before the service's own main
+/// does (ADR 0102): a landing GitHub does not accept is held, and main stays where it was.</summary>
 public interface ILandingMirror
 {
     /// <summary>Fetches the saved copy of <paramref name="branch"/> into the store and returns its commit, or null when there is no remote or no such branch.</summary>
@@ -39,8 +41,21 @@ public sealed class GitMirror(string remote = "origin", IReadOnlyDictionary<stri
             await GitRunner.RunAsync(repoDir, ["update-ref", $"refs/remotes/{remote}/{branch}", commit], ct);
             return new PushResult(PushState.Pushed, "");
         }
-        var raced = r.Stderr.Contains("non-fast-forward", StringComparison.Ordinal) || r.Stderr.Contains("fetch first", StringComparison.Ordinal)
-            || r.Stderr.Contains("stale info", StringComparison.Ordinal);
-        return new PushResult(raced ? PushState.Raced : PushState.Failed, r.Stderr.Trim());
+        return new PushResult(Classify(r.Stderr), r.Stderr.Trim());
     }
+
+    /// <summary>Git's refusal words -> the state. A rule is never retried and never worked around; a network word is retried by the run.</summary>
+    public static PushState Classify(string stderr)
+    {
+        if (Any(stderr, "non-fast-forward", "fetch first", "stale info"))
+            return PushState.Raced;
+        if (Any(stderr, "GH013", "required status check", "Repository rule violations", "push declined due to repository rule", "protected branch", "Changes must be made through a pull request"))
+            return PushState.Refused;
+        if (Any(stderr, "Could not resolve host", "Failed to connect", "Connection timed out", "Connection refused", "Connection reset", "Operation timed out",
+                "early EOF", "hung up unexpectedly", "RPC failed", "returned error: 5"))
+            return PushState.Unreachable;
+        return PushState.Failed;
+    }
+
+    private static bool Any(string text, params string[] words) => words.Any(w => text.Contains(w, StringComparison.Ordinal));
 }

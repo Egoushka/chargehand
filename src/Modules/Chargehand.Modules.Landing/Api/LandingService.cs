@@ -115,7 +115,8 @@ public sealed class LandingService
 
     private Task<LandResult> SubmitAsync(LandSubmission sub, bool recovered, CancellationToken ct)
     {
-        if (Recorded(sub.Id) is { Outcome: not LandOutcome.Held } done)
+        // "pending" is a verdict from before a landing had to reach GitHub to count: it runs again, which pushes it
+        if (Recorded(sub.Id) is { Outcome: not LandOutcome.Held, Mirror: not "pending" } done)
             return Task.FromResult(done);
         var pending = new Pending(sub, new TaskCompletionSource<LandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
         lock (_lock)
