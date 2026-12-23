@@ -80,3 +80,11 @@ stages do not start. The targets are starting values: conflicts ≤ 60, rejectio
 - Stage 1 misses its 30-day check.
 - A reap ever loses work.
 - GitHub ships server-side commit or merge-queue APIs for user-owned repositories that make the queue redundant.
+
+## Amendment 2026-12-23: GitHub takes the commit before main does
+
+A redesign was reported landed while GitHub refused the push for a missing required status, and was never live. The
+service pushes to GitHub first and advances its own main only when GitHub accepted. A refused or unreachable push
+holds the landing (`mirror-refused`, `mirror-unreachable`, `mirror-raced`, `mirror-failed`); an unreachable one is
+retried with backoff first. A repository whose main already ran ahead lands nothing until the catch-up push succeeds.
+The service does not post statuses or open pull requests by itself yet.

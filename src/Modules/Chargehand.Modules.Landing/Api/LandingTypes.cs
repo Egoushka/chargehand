@@ -17,7 +17,8 @@ public enum LandOutcome { Landed, Rejected, Held }
 /// <c>scan</c> (a secret or private term; <see cref="Files"/> are the paths, never the text), <c>invalid</c>, or, for a held landing, <c>infra</c>,
 /// <c>diverged</c> or <c>error</c>: the change is fine, the service could not decide.</summary>
 /// <param name="Excluded">Failing tests that were already red on main and did not count against this change.</param>
-/// <param name="Mirror"><c>pushed</c>, <c>pending</c> (landed on the service, the saved copy not yet updated) or <c>none</c> (the repository has no mirror).</param>
+/// <param name="Mirror"><c>pushed</c> (on GitHub; the only landed state with a mirror), <c>not-pushed</c> (GitHub refused or did not answer, so nothing
+/// landed) or <c>none</c> (the repository has no mirror, or the verdict did not reach a push).</param>
 public sealed record LandResult(
     string Id,
     LandOutcome Outcome,
@@ -62,4 +63,8 @@ public sealed record LandingOptions(
     IReadOnlyList<string>? Terms = null,
     string? ProofStore = null,
     string? ProofProver = null,
-    string? ProofPinFile = null);
+    string? ProofPinFile = null)
+{
+    /// <summary>Waits between retries of a push the network or GitHub did not answer. Three retries by default: a landing waits about a minute, then is held.</summary>
+    public IReadOnlyList<TimeSpan>? MirrorRetryDelays { get; init; }
+}

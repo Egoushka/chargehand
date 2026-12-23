@@ -462,20 +462,67 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_failed_mirror_push_still_lands_and_the_next_landing_catches_the_mirror_up()
+    public async Task An_unreachable_mirror_holds_the_landing_main_does_not_run_ahead_and_the_next_landing_pushes()
     {
-        var flaky = new FlakyMirror(new GitMirror()) { FailPushes = 1 };
-        _svc = NewService(flaky);
+        var flaky = new FlakyMirror(new GitMirror()) { FailPushes = 10, FailWith = PushState.Unreachable };
+        _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")) { MirrorRetryDelays = NoDelay }, flaky, _runner, _reporter);
+        var before = ServiceMain();
         var first = await _svc.SubmitAsync(Change("m1", ("c.txt", "c\n")));
-        Assert.Equal("pending", first.Mirror);
-        Assert.NotEqual(ServiceMain(), RemoteMain());
+        Assert.Equal((LandOutcome.Held, "mirror-unreachable", "not-pushed"), (first.Outcome, first.Reason, first.Mirror));
+        Assert.Null(first.Commit);
+        Assert.Equal(before, ServiceMain());
+        Assert.Equal(before, RemoteMain());
 
+        flaky.FailPushes = 0;
         var second = await _svc.SubmitAsync(Change("m2", ("d.txt", "d\n")));
 
-        Assert.Equal("pushed", second.Mirror);
+        Assert.Equal(("pushed", LandOutcome.Landed), (second.Mirror, second.Outcome));
         Assert.Equal(ServiceMain(), RemoteMain());
-        Assert.Contains("c.txt", Git(_remote, "ls-tree", "-r", "--name-only", "refs/heads/main"));
+        Assert.Contains("d.txt", Git(_remote, "ls-tree", "-r", "--name-only", "refs/heads/main"));
+        Assert.DoesNotContain("c.txt", Git(_remote, "ls-tree", "-r", "--name-only", "refs/heads/main"));
     }
+
+    [Fact]
+    public async Task A_push_that_fails_once_is_retried_with_backoff_and_the_landing_lands()
+    {
+        var flaky = new FlakyMirror(new GitMirror()) { FailPushes = 1, FailWith = PushState.Unreachable };
+        _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")) { MirrorRetryDelays = NoDelay }, flaky, _runner, _reporter);
+
+        var result = await _svc.SubmitAsync(Change("retry1", ("c.txt", "c\n")));
+
+        Assert.Equal((LandOutcome.Landed, "pushed"), (result.Outcome, result.Mirror));
+        Assert.Equal(ServiceMain(), RemoteMain());
+    }
+
+    [Fact]
+    public async Task A_refusal_by_a_github_rule_is_held_with_the_reason_and_lands_once_github_accepts()
+    {
+        var refused = new FlakyMirror(new GitMirror()) { FailPushes = 1, FailWith = PushState.Refused, Message = "remote: - Required status check \"fast-tier\" is expected. GH013" };
+        _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")) { MirrorRetryDelays = NoDelay }, refused, _runner, _reporter);
+        var before = ServiceMain();
+
+        var change = Change("rule1", ("c.txt", "c\n"));
+
+        var result = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Held, "mirror-refused", "not-pushed"), (result.Outcome, result.Reason, result.Mirror));
+        Assert.Contains("GH013", result.Detail);
+        Assert.Equal(before, ServiceMain());
+        Assert.Equal(before, RemoteMain());
+
+        Assert.Equal(LandOutcome.Landed, (await _svc.SubmitAsync(change)).Outcome);   // the same id runs again
+        Assert.Equal(ServiceMain(), RemoteMain());
+    }
+
+    [Theory]
+    [InlineData("! [remote rejected] main -> main (non-fast-forward)", PushState.Raced)]
+    [InlineData("remote: error: GH013: Repository rule violations found\n - Required status check \"fast-tier\" is expected", PushState.Refused)]
+    [InlineData("fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com", PushState.Unreachable)]
+    [InlineData("error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502", PushState.Unreachable)]
+    [InlineData("fatal: the remote end hung up unexpectedly", PushState.Unreachable)]
+    [InlineData("remote: Permission to x/y denied to someone", PushState.Failed)]
+    public void Git_refusal_words_map_to_one_push_state(string stderr, PushState expected) =>
+        Assert.Equal(expected, GitMirror.Classify(stderr));
 
     [Fact]
     public async Task Landings_unknown_to_the_store_are_rejected_not_crashed()
@@ -518,14 +565,18 @@ public sealed class LandingServiceTests : IDisposable
         await server;
     }
 
+    private static readonly IReadOnlyList<TimeSpan> NoDelay = [TimeSpan.Zero, TimeSpan.Zero];
+
     private sealed class FlakyMirror(ILandingMirror inner) : ILandingMirror
     {
         public int FailPushes { get; set; }
+        public PushState FailWith { get; set; } = PushState.Unreachable;
+        public string Message { get; set; } = "network down";
 
         public Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct) => inner.FetchAsync(repoDir, branch, ct);
 
         public Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct) =>
-            FailPushes-- > 0 ? Task.FromResult(new PushResult(PushState.Failed, "network down")) : inner.PushAsync(repoDir, commit, branch, ct);
+            FailPushes-- > 0 ? Task.FromResult(new PushResult(FailWith, Message)) : inner.PushAsync(repoDir, commit, branch, ct);
     }
 
     private sealed class RecordingReporter : IBaselineReporter

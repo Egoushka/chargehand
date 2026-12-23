@@ -7,7 +7,8 @@ namespace Chargehand.Modules.Landing.Engine;
 internal sealed class InvalidSubmissionException(string message) : Exception(message);
 
 /// <summary>What the service's main looked like against the saved copy before a landing.</summary>
-internal sealed record SyncResult(bool Diverged, IReadOnlyList<string> Files, string? Remote);
+/// <summary>What the sync with the saved copy decided. <paramref name="Verdict"/> is set when the saved copy refused the catch-up push: nothing lands on top of it.</summary>
+internal sealed record SyncResult(bool Diverged, IReadOnlyList<string> Files, string? Remote, LandResult? Verdict = null);
 
 /// <summary>The merge of a submission onto the service's main: the commit to land, its tree, a conflict, or "already there".</summary>
 internal sealed record Integration(string? Commit, string? Tree, IReadOnlyList<string> Conflict, bool AlreadyIn);
@@ -25,6 +26,8 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         for (; ; )
         {
             var sync = await SyncAsync(repo, sub, ct);
+            if (sync.Verdict is not null)
+                return sync.Verdict;
             if (sync.Diverged)
                 return Held(sub, "diverged", $"the saved copy and the service main diverged and replay conflicts in {string.Join(", ", sync.Files)}", sync.Files);
             var main = await repo.MainAsync(ct);
@@ -75,12 +78,17 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         var mirrorState = "none";
         if (mirror is not null)
         {
-            var push = await mirror.PushAsync(repo.Dir, merged.Commit!, repo.Branch, ct);
+            // GitHub first, main second: main never runs ahead of the saved copy. A refused or unreachable push holds the landing
+            // with its reason and leaves main where it was, so the next landing starts from the same base.
+            var push = await PushMirrorAsync(repo, merged.Commit!, ct);
             if (push.State == PushState.Raced && (lastRemote is null || remote != lastRemote))
                 return new Step(null, remote);
-            mirrorState = push.State == PushState.Pushed ? "pushed" : "pending";
             if (push.State != PushState.Pushed)
-                Stage(sub, "mirror-pending", DiffScan.Redact(push.Message, options.Literals ?? []).Text);
+            {
+                Stage(sub, "mirror-" + MirrorReason(push.State), DiffScan.Redact(push.Message, options.Literals ?? []).Text);
+                return new Step(MirrorVerdict(sub, push, options.Literals ?? []), null);
+            }
+            mirrorState = "pushed";
         }
         if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
             return new Step(null, remote);
@@ -103,7 +111,13 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         }
         if (await repo.IsAncestorAsync(remote, local, ct))
         {
-            await mirror.PushAsync(repo.Dir, local, repo.Branch, ct);
+            // main is already ahead (a landing from before this rule): push it first, and land nothing on top of it until it is there
+            var push = await PushMirrorAsync(repo, local, ct);
+            if (push.State != PushState.Pushed)
+            {
+                Stage(sub, "mirror-" + MirrorReason(push.State), DiffScan.Redact(push.Message, options.Literals ?? []).Text);
+                return new SyncResult(false, [], remote, MirrorVerdict(sub, push, options.Literals ?? []));
+            }
             return new SyncResult(false, [], remote);
         }
         return await ReplayAsync(repo, sub, local, remote, ct);
@@ -166,6 +180,36 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         var other = await repo.OtherChangeAsync(await repo.MergeBaseAsync(main, sub.Head, ct), main, files, ct);
         return Result(sub, LandOutcome.Rejected, "conflict", null, "none", files: files, other: other,
             detail: $"a real overlap with {(other.Length > 0 ? other : "a change already on main")} in {string.Join(", ", files)}");
+    }
+
+    private static readonly TimeSpan[] DefaultMirrorRetries = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(45)];
+
+    private async Task<PushResult> PushMirrorAsync(ServiceRepo repo, string commit, CancellationToken ct)
+    {
+        var delays = options.MirrorRetryDelays ?? DefaultMirrorRetries;
+        for (var attempt = 0; ; attempt++)
+        {
+            var push = await mirror!.PushAsync(repo.Dir, commit, repo.Branch, ct);
+            if (push.State != PushState.Unreachable || attempt >= delays.Count)
+                return push;
+            await Task.Delay(delays[attempt], ct);
+        }
+    }
+
+    private static string MirrorReason(PushState state) => state switch
+    {
+        PushState.Refused => "refused",
+        PushState.Unreachable => "unreachable",
+        PushState.Raced => "raced",
+        _ => "failed",
+    };
+
+    private static LandResult MirrorVerdict(LandSubmission sub, PushResult push, IReadOnlyList<string> literals)
+    {
+        var said = DiffScan.Redact(push.Message, literals).Text;
+        var why = push.State == PushState.Refused ? "GitHub refused the push" : "the push to GitHub did not go through";
+        // held, never rejected: a rejected verdict is remembered for its id, and this change is fine once GitHub accepts it
+        return Result(sub, LandOutcome.Held, "mirror-" + MirrorReason(push.State), null, "not-pushed", detail: why + ", so nothing landed: " + said);
     }
 
     private void Stage(LandSubmission sub, string what, string detail) =>
