@@ -191,7 +191,7 @@ Without an `env` field, `dnx` and the `claude` command it starts must find their
 
 ## Junie
 
-**Vendor docs** (Junie CLI, "MCP configuration"): `~/.junie/mcp/mcp.json` for every project, or `.junie/mcp/mcp.json` in a project. The same files configure Junie in ACP sessions.
+**Vendor docs** (Junie CLI, "MCP configuration"): `~/.junie/mcp/mcp.json` for every project, or `.junie/mcp/mcp.json` in a project.
 
 ```json
 {

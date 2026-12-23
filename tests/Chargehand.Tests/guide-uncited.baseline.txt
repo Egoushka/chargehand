@@ -379,7 +379,6 @@ clients.md	1578db5679	So HTTP with a key is not documented, and the stdio packag
 clients.md	7aea53ae32	Without an `env` field, `dnx` and the `claude` command it starts must 
 clients.md	cef0783d63	Streamable HTTP and SSE are supported for servers that need no header.
 clients.md	844da914ff	**Vendor docs** (Junie CLI, "MCP configuration"): `~/.junie/mcp/mcp.js
-clients.md	32aef61707	In a JetBrains IDE, the Junie plugin's MCP Settings page has an Add bu
 clients.md	2e1291e36e	The page does not describe variable expansion, so the key sits in the 
 clients.md	8ff1799680	Keep `.junie/mcp/mcp.json` out of version control, or use the user fil
 clients.md	36b70f2fbf	A local server takes `command`, `args` and `env` as in the Cursor entr
@@ -434,7 +433,7 @@ clients.md	6de4754523	Claude Desktop: [local servers](https://modelcontextprotoc
 clients.md	3e8db9e20d	VS Code: [MCP configuration](https://code.visualstudio.com/docs/agents
 clients.md	48e732880b	Visual Studio: [MCP servers](https://learn.microsoft.com/en-us/visuals
 clients.md	69244a428e	JetBrains AI Assistant: [MCP](https://www.jetbrains.com/help/ai-assist
-clients.md	7a079ff862	Junie: [CLI MCP configuration](https://junie.jetbrains.com/docs/junie-
+clients.md	a9c7060b99	Junie: [CLI MCP configuration](https://junie.jetbrains.com/docs/junie-
 clients.md	5507eb84c0	Gemini CLI: [MCP servers](https://raw.githubusercontent.com/google-gem
 clients.md	55f6aff08e	Android Studio: [Add MCP servers](https://developer.android.com/studio
 clients.md	a0880733dc	ChatGPT: [authentication](https://developers.openai.com/apps-sdk/build
