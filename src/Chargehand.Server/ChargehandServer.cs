@@ -70,7 +70,11 @@ public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirec
     ProxySignInSettings? ProxySignIn = null, Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? ProxyResolver = null,
     IReadOnlyList<DependencyProbe>? Probes = null, ConversationSettings? Conversations = null, string? ConversationsDirectory = null, IConversationRuntime? ConversationRuntime = null,
     EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null, SignalWatcher? Signals = null,
-    PriceRefreshSettings? PriceRefresh = null, ManagedClones? PoolClones = null);
+    PriceRefreshSettings? PriceRefresh = null, ManagedClones? PoolClones = null)
+{
+    /// <summary>False: the server settles the pool on start but never ticks it; for tests that call the tick themselves.</summary>
+    internal bool PoolLoop { get; init; } = true;
+}
 
 /// <summary>
 /// The v1 HTTP interface and MCP server (ADR 0014, ADR 0018), on 127.0.0.1 unless the profile opens it (ADR 0024): POST /v1/runs, GET /v1/runs/{id},

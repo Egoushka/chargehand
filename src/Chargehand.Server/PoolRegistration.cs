@@ -40,7 +40,7 @@ internal static class PoolRegistration
         });
         services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>(),
-            jobs: settings.Events?.Log is { } events ? new JobEventPublisher(sp.GetRequiredService<SqlitePoolStore>(), events, write) : null));
+            jobs: settings.Events?.Log is { } events ? new JobEventPublisher(sp.GetRequiredService<SqlitePoolStore>(), events, write) : null, loop: settings.PoolLoop));
         if (pool.Board is { } board)
             services.AddHostedService(sp => new BoardProducerService(
                 new BoardProducer(WorkKinds.Parse(File.ReadAllText(board.KindsFile!)), new WhBoardSource(board.Wh!, board.KindsFile!), sp.GetRequiredService<TaskPool>(),
