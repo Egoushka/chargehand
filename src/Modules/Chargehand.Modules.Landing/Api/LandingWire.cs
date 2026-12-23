@@ -23,6 +23,8 @@ public static class LandingWire
         w.WriteString("detail", r.Detail);
         w.WriteNumber("test_runs", r.TestRuns);
         w.WriteString("mirror", r.Mirror);
+        if (r.Base is not null)
+            w.WriteString("base", r.Base);
     });
 
     public static string Ok(string? text = null) => Write(w =>
