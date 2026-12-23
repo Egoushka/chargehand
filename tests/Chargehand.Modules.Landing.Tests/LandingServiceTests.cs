@@ -573,9 +573,11 @@ public sealed class LandingServiceTests : IDisposable
         var blocker = new BlockingRunner();
         var options = new LandingOptions(Path.Combine(_dir.Path, "svc"));
         var svc = new LandingService(options, new GitMirror(), blocker);
-        var running = svc.SubmitAsync(Change("stopped-running", ("a.txt", "ONE\ntwo\nthree\n")));
+        var first = Change("stopped-running", ("a.txt", "ONE\ntwo\nthree\n"));
+        var second = Change("stopped-waiting", ("c.txt", "kept\n")) with { Checks = [] };
+        var running = svc.SubmitAsync(first);
         await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
-        var waiting = svc.SubmitAsync(Change("stopped-waiting", ("c.txt", "kept\n")) with { Checks = [] });
+        var waiting = svc.SubmitAsync(second);
 
         await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
@@ -587,11 +589,8 @@ public sealed class LandingServiceTests : IDisposable
 
         var restarted = NewService(new GitMirror());
         Assert.Equal(2, restarted.Recover());
-        foreach (var id in new[] { "stopped-running", "stopped-waiting" })
-        {
-            await WaitForVerdictAsync(restarted, id);
-            Assert.Equal(LandOutcome.Landed, restarted.Recorded(id)!.Outcome);
-        }
+        foreach (var sub in new[] { first, second })     // a client asks again with the same id and waits for the same landing
+            Assert.Equal(LandOutcome.Landed, (await restarted.SubmitAsync(sub).WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
     }
 
     [Fact]
@@ -614,7 +613,8 @@ public sealed class LandingServiceTests : IDisposable
     {
         var blocker = new BlockingRunner();
         var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
-        _ = svc.SubmitAsync(Change("derive-kept", ("a.txt", "new source\n")) with { Derive = [new LandingCheck("gen", "derive --base {base}")] });
+        var sub = Change("derive-kept", ("a.txt", "new source\n")) with { Derive = [new LandingCheck("gen", "derive --base {base}")] };
+        _ = svc.SubmitAsync(sub);
         await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
@@ -622,15 +622,8 @@ public sealed class LandingServiceTests : IDisposable
         _runner.OnDerive = _ => derived++;
         var restarted = NewService(new GitMirror());
         Assert.Equal(1, restarted.Recover());
-        await WaitForVerdictAsync(restarted, "derive-kept");
+        await restarted.SubmitAsync(sub).WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(1, derived);
-    }
-
-    private static async Task WaitForVerdictAsync(LandingService svc, string id)
-    {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        while (svc.Recorded(id) is null)
-            await Task.Delay(20, limit.Token);
     }
 
     [Fact]
