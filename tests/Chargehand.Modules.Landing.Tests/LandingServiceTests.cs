@@ -514,6 +514,41 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal(ServiceMain(), RemoteMain());
     }
 
+    [Fact]
+    public async Task A_landing_main_holds_but_github_does_not_is_never_reported_landed_until_it_is_there()
+    {
+        var change = Change("old1", ("c.txt", "c\n"));
+        await NewService(null).SubmitAsync(change);   // main runs ahead of GitHub, as the old pending landings left it
+        var ledger = Path.Combine(_dir.Path, "svc", "ledger.jsonl");   // and their recorded verdicts said "pending"
+        var rows = File.ReadAllText(ledger);
+        Assert.Contains("\"mirror\":\"none\"", rows);
+        File.WriteAllText(ledger, rows.Replace("\"mirror\":\"none\"", "\"mirror\":\"pending\"", StringComparison.Ordinal));
+        var mirror = new FlakyMirror(new GitMirror()) { FailPushes = 100, FetchFails = true };
+        _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")) { MirrorRetryDelays = NoDelay }, mirror, _runner, _reporter);
+
+        var down = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Held, "mirror-unreachable"), (down.Outcome, down.Reason));
+        Assert.NotEqual(ServiceMain(), RemoteMain());
+
+        (mirror.FailPushes, mirror.FetchFails) = (0, false);
+        var up = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Landed, "pushed"), (up.Outcome, up.Mirror));
+        Assert.Equal(ServiceMain(), RemoteMain());
+    }
+
+    [Fact]
+    public async Task A_push_that_keeps_racing_while_the_fetch_fails_is_held_and_does_not_loop()
+    {
+        var mirror = new FlakyMirror(new GitMirror()) { FailPushes = int.MaxValue, FailWith = PushState.Raced, FetchFails = true };
+        _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")) { MirrorRetryDelays = NoDelay }, mirror, _runner, _reporter);
+
+        var result = await _svc.SubmitAsync(Change("race1", ("c.txt", "c\n"))).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal((LandOutcome.Held, "mirror-raced"), (result.Outcome, result.Reason));
+    }
+
     [Theory]
     [InlineData("! [remote rejected] main -> main (non-fast-forward)", PushState.Raced)]
     [InlineData("remote: error: GH013: Repository rule violations found\n - Required status check \"fast-tier\" is expected", PushState.Refused)]
@@ -572,8 +607,10 @@ public sealed class LandingServiceTests : IDisposable
         public int FailPushes { get; set; }
         public PushState FailWith { get; set; } = PushState.Unreachable;
         public string Message { get; set; } = "network down";
+        public bool FetchFails { get; set; }
 
-        public Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct) => inner.FetchAsync(repoDir, branch, ct);
+        public Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct) =>
+            FetchFails ? Task.FromResult<string?>(null) : inner.FetchAsync(repoDir, branch, ct);
 
         public Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct) =>
             FailPushes-- > 0 ? Task.FromResult(new PushResult(FailWith, Message)) : inner.PushAsync(repoDir, commit, branch, ct);
