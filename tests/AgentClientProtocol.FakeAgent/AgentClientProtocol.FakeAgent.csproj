@@ -6,6 +6,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>AgentClientProtocol.FakeAgent</RootNamespace>
+    <!-- Tests start it with an empty environment, as a real agent is; without this it needs the machine's ICU library. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
 </Project>

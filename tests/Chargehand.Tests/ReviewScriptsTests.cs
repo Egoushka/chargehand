@@ -273,7 +273,7 @@ public sealed partial class ReviewScriptsTests : IDisposable
         return (exit, result, stderr);
     }
 
-    [Fact]
+    [CurlFact]
     public async Task A_run_that_outlasts_the_first_call_is_polled_until_its_result()
     {
         var runtime = new ScriptedRuntime(Runs.DraftReply) { Hold = new() };
@@ -289,7 +289,7 @@ public sealed partial class ReviewScriptsTests : IDisposable
         Assert.Equal("completed", result.GetProperty("status").GetString());
     }
 
-    [Fact]
+    [CurlFact]
     public async Task A_wrong_key_unreachable_server_and_timeout_each_give_a_failed_result_that_names_no_address()
     {
         await using var server = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply) { Hold = new() });
@@ -311,7 +311,7 @@ public sealed partial class ReviewScriptsTests : IDisposable
         Assert.Contains("run ", result.GetProperty("error").GetProperty("message").GetString(), StringComparison.Ordinal);
     }
 
-    [Fact]
+    [CurlFact]
     public async Task A_request_the_server_refuses_is_reported_with_its_reasons()
     {
         await using var server = await TestServer.StartAsync(new ScriptedRuntime(Runs.DraftReply));

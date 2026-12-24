@@ -174,7 +174,7 @@ public sealed class SandboxedStepRunnerTests
     {
         using var root = new TempDir();
         var (checkout, outside) = DecoyRestoreTarget(root);
-        var runner = new SandboxedStepRunner(new NoSandbox(), network: false, [], new Dictionary<string, string>(), []);
+        var runner = new SandboxedStepRunner(new NoSandbox(), network: false, [], new Dictionary<string, string> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, []);
 
         await runner.RunAsync(DecoyRestoreStep(checkout), default);
 
@@ -186,7 +186,7 @@ public sealed class SandboxedStepRunnerTests
     {
         using var root = new TempDir();
         var (checkout, outside) = DecoyRestoreTarget(root);
-        var runner = new SandboxedStepRunner(new BubblewrapSandbox(), network: false, [], new Dictionary<string, string>(), []);
+        var runner = new SandboxedStepRunner(new BubblewrapSandbox(), network: false, [], new Dictionary<string, string> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, []);
 
         var exit = await runner.RunAsync(DecoyRestoreStep(checkout), default);
 
@@ -204,6 +204,16 @@ public sealed class BwrapFactAttribute : FactAttribute
             Skip = "requires bubblewrap (bwrap) on PATH";
     }
 
-    private static bool OnPath(string name) =>
+    internal static bool OnPath(string name) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries).Any(d => File.Exists(Path.Combine(d, name)));
+}
+
+/// <summary>Runs a test of a script that calls curl only where curl is installed. CI always runs it: a runner without curl fails there.</summary>
+public sealed class CurlFactAttribute : FactAttribute
+{
+    public CurlFactAttribute()
+    {
+        if (!BwrapFactAttribute.OnPath("curl") && Environment.GetEnvironmentVariable("CI") != "true")
+            Skip = "requires curl on PATH";
+    }
 }
