@@ -34,7 +34,10 @@ internal static class LandCommand
         var runner = new ProcessCheckRunner { OutputDir = Path.Combine(root, "outputs") };
         var options = new LandingOptions(root, Literals: literals, Terms: terms,
             ProofStore: Environment.GetEnvironmentVariable("TCACHE_STORE"),
-            ProofProver: Environment.GetEnvironmentVariable("TCACHE_PROVER"));
+            ProofProver: Environment.GetEnvironmentVariable("TCACHE_PROVER"))
+        {
+            Statuses = new GhCommitStatuses(),
+        };
         var service = new LandingService(options, new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
         runner.SilenceLimit = service.SlowestLanding;
         var back = service.Recover();
