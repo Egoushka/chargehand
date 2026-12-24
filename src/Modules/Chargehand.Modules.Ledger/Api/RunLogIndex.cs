@@ -34,11 +34,20 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
     /// <summary>Changes whenever a start or run line is added or the index is read again from the start: what the console's run index (starts and runs) was decoded from.</summary>
     public long RunsVersion { get; private set; }
 
-    /// <summary>The starts and runs decoded for <see cref="RunsVersion"/>, held weakly so memory pressure can take them; the next read then decodes them again.</summary>
+    /// <summary>The starts and runs last decoded, held weakly so memory pressure can take them; the next read then decodes them again.</summary>
     public WeakReference<RunLogData>? RunsDecoded { get; set; }
 
-    /// <summary>The <see cref="RunsVersion"/> that <see cref="RunsDecoded"/> was decoded for.</summary>
-    public long RunsDecodedVersion { get; set; }
+    /// <summary>Where the starts of <see cref="RunsDecoded"/> are in the file, in its order.</summary>
+    public LineRef[] DecodedStarts { get; set; } = [];
+
+    /// <summary>Where the runs of <see cref="RunsDecoded"/> are in the file, in its order.</summary>
+    public LineRef[] DecodedRuns { get; set; } = [];
+
+    /// <summary>The run list's part of each start line, in the order the runs first appear.</summary>
+    public Dictionary<string, RunStart> StartRows { get; private set; } = [];
+
+    /// <summary>The run list's part of each run line.</summary>
+    public Dictionary<string, RunEnd> EndRows { get; private set; } = [];
 
     public Dictionary<string, LineRef> Starts { get; private set; } = [];
 
@@ -124,6 +133,10 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
         _scannedTo = 0;
         RunsVersion++;
         RunsDecoded = null;
+        DecodedStarts = [];
+        DecodedRuns = [];
+        StartRows = [];
+        EndRows = [];
         Starts = [];
         Runs = [];
         CallLines = [];
@@ -142,6 +155,7 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
                 var start = root.Deserialize(LedgerJsonContext.Default.StartRecord)!;
                 RunsVersion++;
                 Starts[start.RunId] = at;
+                StartRows[start.RunId] = RunStart.Of(start);
                 SpendStarts[start.RunId] = new(start.Actor, start.ParentRunId, start.Request.Driven is not null, start.BootId, start.Pid);
                 if (start.Actor is { } actor)
                 {
@@ -154,6 +168,7 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
                 var run = root.Deserialize(LedgerJsonContext.Default.RunRecord)!;
                 RunsVersion++;
                 Runs[run.RunId] = at;
+                EndRows[run.RunId] = RunEnd.Of(run);
                 SpendRuns[run.RunId] = new(run.Finished, run.Result.Usage.Usd, run.Credential, run.Result.Usage.Input + run.Result.Usage.Output);
                 break;
             case "call":

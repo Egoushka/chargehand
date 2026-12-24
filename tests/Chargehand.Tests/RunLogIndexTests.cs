@@ -54,18 +54,44 @@ public class RunLogIndexTests : IDisposable
 
         Assert.Equal(decoded, log.Loads);
 
-        // A new start line is new input: the records are decoded once more, and then not again.
+        // A new start line is new input: only that record is decoded, the two already held are not read again (#1318).
         await log.AppendAsync(new StartRecord("r3", Now.AddMinutes(2), new string('0', 32), Runs.DraftRequest(), 1, null, "boot", "alice"), ct);
         var second = await log.ReadRunsAsync(ct);
         Assert.Equal(3, second.Starts.Count);
-        Assert.Equal(decoded + 3, log.Loads);
+        Assert.Equal(decoded + 1, log.Loads);
         Assert.Same(second, await log.ReadRunsAsync(ct));
-        Assert.Equal(decoded + 3, log.Loads);
+        Assert.Equal(decoded + 1, log.Loads);
 
         // A call line changes neither the starts nor the runs, so the console's run index stays as it was.
         await File.AppendAllTextAsync(path, "{\"type\":\"call\",\"run_id\":\"r3\"}\n");
         Assert.Same(second, await log.ReadRunsAsync(ct));
         GC.KeepAlive(first);
+    }
+
+    [Fact]
+    public async Task A_run_list_decodes_no_record_and_keeps_the_rows_of_finished_and_restarted_runs()
+    {
+        var (log, _) = await Seeded();
+        var ct = CancellationToken.None;
+        var start = ConsoleSeed.Start("r3", Runs.DraftRequest(), "alice", Now.AddMinutes(2));
+        await log.AppendAsync(start, ct);
+        var branch = new Artifact("branch", "application/json", new string('0', 64), Content: "{\"branch\":\"work/r3\"}");
+        var run = ConsoleSeed.Finish(start, ConsoleSeed.Result("r3", ResultStatus.Completed, "done", [branch], usage: new Usage(10, 5, 0, 0, 0.25m)), Now.AddMinutes(3));
+        await log.AppendAsync(run, ct);
+
+        var rows = await log.ListAsync(new RunListQuery(), ct);
+
+        Assert.Equal(0, log.Loads);
+        Assert.Equal(["r3", "r2", "r1"], rows.Select(r => r.RunId));
+        Assert.Equal(("work/r3", 0.25m, 15L, RunState.Completed), (rows[0].Branch, rows[0].Usd, rows[0].Tokens, rows[0].Status));
+        Assert.Equal(JsonlRunLog.SummaryOf(start, run), rows[0]);
+        Assert.Equal(["r3", "r1"], (await log.ListAsync(new RunListQuery(Actor: "alice"), ct)).Select(r => r.RunId));
+
+        // The run is started again: the latest start counts, beside the run record it already has.
+        await log.AppendAsync(start with { Actor = "bob" }, ct);
+        var again = Assert.Single(await log.ListAsync(new RunListQuery(RunId: "r3"), ct));
+        Assert.Equal(("bob", "work/r3"), (again.Actor, again.Branch));
+        Assert.Equal(0, log.Loads);
     }
 
     [Fact]
@@ -107,10 +133,12 @@ public class RunLogIndexTests : IDisposable
         var (log, path) = await Seeded();
         var ct = CancellationToken.None;
         Assert.Equal(2, (await log.ReadRunsAsync(ct)).Starts.Count);
+        Assert.Equal(2, (await log.ListAsync(new RunListQuery(), ct)).Count);
 
         await File.WriteAllTextAsync(path, (await File.ReadAllLinesAsync(path)).First() + "\n", new UTF8Encoding(false));
 
         Assert.Single((await log.ReadRunsAsync(ct)).Starts);
+        Assert.Equal("r1", Assert.Single(await log.ListAsync(new RunListQuery(), ct)).RunId);
         Assert.Null((await log.ReadAsync("r2", ct)).Start);
     }
 
