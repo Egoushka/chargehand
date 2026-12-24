@@ -32,6 +32,7 @@ internal static class ConsolePoolRead
             }
             var items = await pool.OpenAndDoneSinceAsync(since, ctx.RequestAborted).ConfigureAwait(false);
             var sessions = await pool.SessionsAsync(items.Select(i => i.Key).ToList(), ctx.RequestAborted).ConfigureAwait(false);
+            var links = await pool.LinksAsync(since, ctx.RequestAborted).ConfigureAwait(false);
             var places = new Dictionary<(string, string), int>();
             var queue = new List<object>();
             var done = new List<object>();
@@ -43,13 +44,24 @@ internal static class ConsolePoolRead
                     var scope = (item.Repository, item.Area);
                     places[scope] = place = places.GetValueOrDefault(scope) + 1;
                 }
-                (item.Status is PoolStatus.Done or PoolStatus.Cancelled ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key)));
+                (item.Status is PoolStatus.Done or PoolStatus.Cancelled ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key), links.GetValueOrDefault(item.Key)));
             }
             done.Reverse();
-            var readings = PoolLive.Readings(ctx.RequestServices.GetRequiredService<RunService>().Held);
-            var workers = (await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false))
-                .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = PoolLive.Tokens(w, readings), started_at = w.StartedAt, items = w.Items });
-            return ChargehandServer.Json(new { at = now, queue, done, workers }, StatusCodes.Status200OK);
+            var held = ctx.RequestServices.GetRequiredService<RunService>().Held;
+            var (workers, finishing, carried) = await ConsolePoolLine.WorkersAsync(pool, items, held, ctx.RequestAborted).ConfigureAwait(false);
+            var quiet = ctx.RequestServices.GetService<PoolQuiet>()?.Line;
+            return ChargehandServer.Json(new
+            {
+                at = now,
+                queue,
+                done,
+                workers,
+                finishing,
+                others = (ctx.RequestServices.GetService<PoolOtherRuns>()?.Read(held, carried) ?? []).Select(ConsolePoolLine.Row),
+                // What the last try of a scope was told; the item's own `reason` names only the check.
+                holds = pool.Holds.Select(h => new { repository = h.Scope.Repository, area = h.Scope.Area, check = h.Check, detail = Redaction.Scrub(h.Detail), every = h.Every, at = h.At }),
+                quiet = quiet is null ? null : new { quiet_seconds = quiet.QuietSeconds, stuck_seconds = quiet.StuckSeconds, samples = quiet.Samples },
+            }, StatusCodes.Status200OK);
         });
         // The queue sorted out for a person: by repository and area with count, oldest age and repeated titles, and whether the window throttle holds and why, with the window's share left, source and reset, the workers running with their age, and the scope that starts next.
         app.MapGet("/v1/pool/triage", async (HttpContext ctx) =>
@@ -151,8 +163,8 @@ internal static class ConsolePoolRead
             ? ChargehandServer.Json(ChargehandServer.Problem("forbidden: only the owner reads the pool"), StatusCodes.Status403Forbidden)
             : null;
 
-    /// <summary>The item without its body; <c>position</c> is the place among the scope's queued items (1 = next) and 0 for any other state; <c>session</c> is the one a caller recorded with <c>PUT /v1/pool/items/{key}/session</c>.</summary>
-    private static object Row(PoolItem i, int position, string? session) => new
+    /// <summary>The item without its body; <c>position</c> is the place among the scope's queued items (1 = next) and 0 for any other state; <c>session</c> is the one a caller recorded with <c>PUT /v1/pool/items/{key}/session</c>; the line adds <c>run_id</c> and <c>opened</c>, the batch that carried it and the pull request (<c>owner/name#number</c>) that batch opened.</summary>
+    private static object Row(PoolItem i, int position, string? session, PoolItemLinks? links = null) => new
     {
         key = i.Key,
         source = i.Source,
@@ -165,6 +177,8 @@ internal static class ConsolePoolRead
         position,
         worker = i.Worker,
         session,
+        run_id = links?.Run,
+        opened = links?.PullRequest,
         kind = i.Kind,
         reason = i.Reason,
         enqueued_at = i.EnqueuedAt,

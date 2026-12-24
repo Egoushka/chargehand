@@ -19,6 +19,10 @@ internal static class PoolRegistration
         services.AddSingleton(_ => new PoolBreakerCheck(settings.Events?.Log, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => new PoolRunStarter(sp.GetRequiredService<RunService>(), account, settings.Profile?.Automation?.Github?.Repositories,
             sp.GetRequiredService<TaskPool>, pool, write, sp.GetRequiredService<PoolBreakerCheck>(), clones: settings.PoolClones));
+        if (driven is not null)
+            services.AddSingleton(new PoolOtherRuns(driven.LiveBatches, [.. settings.Profile?.Automation?.Github?.Repositories?.Keys ?? Enumerable.Empty<string>()]));
+        if (driven?.Records is { } records)
+            services.AddSingleton(_ => new PoolQuiet(records.Root, records.ReadEvents, settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp => WindowCheck(log, sp.GetRequiredService<SqlitePoolStore>(), settings.Clock ?? TimeProvider.System));
         services.AddSingleton(sp =>
         {

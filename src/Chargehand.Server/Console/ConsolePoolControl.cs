@@ -125,9 +125,9 @@ internal static class ConsolePoolControl
         var cores = HostLoad.Cores();
         var live = (await pool.AllLiveWorkersAsync(ct).ConfigureAwait(false)).Count;
         int? allowed = control.RationPercent is { } percent ? RationCheck.Allowed(cores, percent) : null;
-        var why = control.Paused ? "paused by the owner: no worker starts"
-            : allowed is { } n ? string.Create(CultureInfo.InvariantCulture, $"the ration of {control.RationPercent}% of {cores} cores allows {n} worker(s); {live} running")
-            : string.Create(CultureInfo.InvariantCulture, $"auto: the capacity check derives the room from the live host ({cores} cores); {live} worker(s) running");
+        var why = control.Paused ? "Paused by the owner: no worker starts."
+            : allowed is { } n ? string.Create(CultureInfo.InvariantCulture, $"Pool workers allowed by {control.RationPercent}% of {cores} cores: {n}. Running: {live}.")
+            : string.Create(CultureInfo.InvariantCulture, $"Auto: the capacity check sets the room from the live host ({cores} cores). Pool workers running: {live}.");
         var held = await pool.HeldScopesAsync(ct).ConfigureAwait(false);
         var log = await pool.ControlLogAsync(LogLimit, ct).ConfigureAwait(false);
         return new

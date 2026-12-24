@@ -35,6 +35,9 @@ public sealed record RunStatus(
     /// <summary>The run's friendly name, like "Brave Capybara"; the id stays the key.</summary>
     public string? Name { get; init; }
 
+    /// <summary>Driven sessions, container_started: the model the session runs on, as the profile or the router names it.</summary>
+    public string? Model { get; init; }
+
     public static RunStatus Of(string runId, RunState status, RunEventKind? kind = null) => new("run-status/v1", runId, status, kind, DateTimeOffset.UtcNow) { Name = RunNames.Of(runId) };
 
     /// <summary>The run state a finished run's result status maps to.</summary>

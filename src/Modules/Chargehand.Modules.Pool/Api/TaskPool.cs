@@ -49,6 +49,7 @@ public sealed partial class TaskPool(SqlitePoolStore store, TaskPoolSettings set
             if (refusedRepositories.Contains(scope.Repository))
                 continue;
             var tick = await TryAsync(scope, ct).ConfigureAwait(false);
+            Remember(scope, tick);
             if (tick.Worker is not null)
                 return tick;
             first ??= tick;

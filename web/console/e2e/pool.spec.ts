@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import type { PoolWorkerBody } from '../src/api/pool';
+import { busyPool, workerTask } from '../src/testing/pool';
 import { SIZES, settle, shot, sidewaysScroll, violations } from './looks.ts';
 import { listenForViolations, mockApi, signIn, watch } from './mock.ts';
 
@@ -18,7 +20,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
         const seen = watch(page);
         await signIn(page, '/console/pool');
         await expect(page.getByRole('heading', { level: 1, name: 'Pool' })).toBeVisible();
-        await expect(page.getByText('Fix the typo in the readme')).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Running' })).toContainText('18.4k tokens');
         await settle(page);
         await shot(page, `pool-${device}-${scheme}`);
         expect(await violations(page)).toEqual([]);
@@ -51,4 +53,42 @@ for (const [device, viewport] of Object.entries(SIZES)) {
       });
     });
   }
+}
+
+// The two widths the owner reads the pool at, with a busy evening: 4 workers, 160 waiting, 60 finished.
+for (const [name, viewport] of Object.entries({
+  1440: { width: 1440, height: 900 },
+  390: { width: 390, height: 844 },
+})) {
+  test.describe(`busy pool at ${name}`, () => {
+    test.use({ viewport, colorScheme: 'dark' });
+
+    test('a worker opens from the keyboard and shows what it does', async ({ page }) => {
+      await listenForViolations(page);
+      const items = busyPool();
+      const first = items.workers[2] as PoolWorkerBody;
+      const task = `/v1/batches/${first.run_id}/tasks/${first.id}`;
+      await mockApi(page, {
+        pool: { items },
+        replies: { [task]: { body: workerTask(first) } },
+      });
+      const seen = watch(page);
+      await signIn(page, '/console/pool');
+      await expect(page.getByRole('region', { name: 'Running' })).toContainText('tokens');
+      await settle(page);
+      await shot(page, `pool-busy-${name}`);
+      expect(await violations(page)).toEqual([]);
+      expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+
+      await page.keyboard.press('j');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: /^Stop the worker on/ })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Recent events' })).toBeVisible();
+      await settle(page);
+      await shot(page, `pool-busy-open-${name}`);
+      expect(await violations(page)).toEqual([]);
+      expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+      expect(await seen.finish()).toEqual([]);
+    });
+  });
 }
