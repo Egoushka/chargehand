@@ -16,7 +16,7 @@ public sealed partial class IssueSweep
 
     private sealed class Tally
     {
-        private int _ready, _needsYou, _blocked, _epic;
+        private int _ready, _needsYou, _tried, _blocked, _epic;
 
         public int Skipped { get; set; }
 
@@ -33,6 +33,7 @@ public sealed partial class IssueSweep
             switch (result.Verdict)
             {
                 case SweepVerdict.Ready: _ready++; break;
+                case SweepVerdict.NeedsOwner when WasTried(result): _tried++; break;
                 case SweepVerdict.NeedsOwner:
                     _needsYou++;
                     NeedsYouItems.Add(new SweepNeedsYou(repository, issue.Number, issue.Title, result.Reason,
@@ -43,7 +44,7 @@ public sealed partial class IssueSweep
             }
         }
 
-        public SweepRepoRow Row(string repository, string? problem) => new(repository, _ready, _needsYou, _blocked, _epic, Skipped, Enqueued, problem, Deferred);
+        public SweepRepoRow Row(string repository, string? problem) => new(repository, _ready, _needsYou, _blocked, _epic, Skipped, Enqueued, problem, Deferred) { Tried = _tried };
     }
 
     /// <summary>What one repository's pass reads once: its open chargehand pull requests and its rules file.</summary>
@@ -120,8 +121,8 @@ public sealed partial class IssueSweep
 
     private static (IReadOnlyList<string> Add, IReadOnlyList<string> Remove) LabelChanges(IntakeIssue issue, SortResult result)
     {
-        var verdictLabels = new[] { SweepLabels.Ready, SweepLabels.NeedsYou, SweepLabels.Blocked, SweepLabels.Epic };
-        var wanted = new List<string> { VerdictLabel(result.Verdict) };
+        var verdictLabels = new[] { SweepLabels.Ready, SweepLabels.NeedsYou, SweepLabels.Tried, SweepLabels.Blocked, SweepLabels.Epic };
+        var wanted = new List<string> { VerdictLabel(result) };
         var sizeLabels = new[] { "size:S", "size:M", "size:L" };
         if (result.Size is "S" or "M" or "L") wanted.Add($"size:{result.Size}");
         var known = verdictLabels.Concat(sizeLabels).ToList();
@@ -131,14 +132,21 @@ public sealed partial class IssueSweep
     }
 
     /// <summary>A changed verdict, or a first one the owner needs the reason for; a Ready issue's result is its pull request, and a label already there means an earlier sweep spoke.</summary>
-    private static bool ShouldComment(IntakeIssue issue, SweepVerdict verdict, SweepVerdict? last)
+    private static bool ShouldComment(IntakeIssue issue, SortResult result, SweepVerdict? last)
     {
-        if (Has(issue, VerdictLabel(verdict))) return false;
-        return last is null ? verdict != SweepVerdict.Ready : last != verdict;
+        if (Has(issue, VerdictLabel(result))) return false;
+        // Tried and needs-owner are one saved verdict, so the label tells them apart: an issue chargehand tried that now needs the owner says why.
+        if (Has(issue, SweepLabels.Tried) && result.Verdict == SweepVerdict.NeedsOwner) return true;
+        return last is null ? result.Verdict != SweepVerdict.Ready : last != result.Verdict;
     }
 
-    private static string VerdictLabel(SweepVerdict verdict) => verdict switch
+    /// <summary>Whether the pool already worked on the issue's exact text. It is kept as a needs-owner verdict with its own reason, not as a verdict of its own: an older build that cannot parse a verdict drops the
+    /// whole state file, and would queue every tried issue again after a rollback.</summary>
+    private static bool WasTried(SortResult result) => result.Verdict == SweepVerdict.NeedsOwner && result.Reason == AlreadyTried;
+
+    private static string VerdictLabel(SortResult result) => result.Verdict switch
     {
+        SweepVerdict.NeedsOwner when WasTried(result) => SweepLabels.Tried,
         SweepVerdict.Ready => SweepLabels.Ready,
         SweepVerdict.NeedsOwner => SweepLabels.NeedsYou,
         SweepVerdict.Blocked => SweepLabels.Blocked,
@@ -150,6 +158,7 @@ public sealed partial class IssueSweep
         var words = result.Verdict switch
         {
             SweepVerdict.Ready => "ready for an agent",
+            SweepVerdict.NeedsOwner when WasTried(result) => "tried once",
             SweepVerdict.NeedsOwner => "needs the owner",
             SweepVerdict.Blocked => "blocked",
             _ => "an epic to split",
@@ -175,6 +184,7 @@ public sealed partial class IssueSweep
             w.WriteString("repository", r.Repository);
             w.WriteNumber("ready", r.Ready);
             w.WriteNumber("needs_you", r.NeedsYou);
+            w.WriteNumber("tried", r.Tried);
             w.WriteNumber("blocked", r.Blocked);
             w.WriteNumber("epic", r.Epic);
             w.WriteNumber("skipped", r.Skipped);

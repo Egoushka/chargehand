@@ -308,13 +308,46 @@ public sealed class IssueSweepTests : IDisposable
         await sweep.RunAsync("manual", CancellationToken.None);
 
         Assert.Single(await _pool.ItemsAsync(null, CancellationToken.None));
-        Assert.Contains((App, 1, SweepLabels.NeedsYou), _github.LabelAdds);
-        Assert.Single(_github.RepoComments, c => c.Body.Contains("edit it to have chargehand try again", StringComparison.Ordinal));
+        Assert.Contains((App, 1, "agent:tried"), _github.LabelAdds);
+        Assert.DoesNotContain((App, 1, SweepLabels.NeedsYou), _github.LabelAdds);
+        Assert.DoesNotContain("needs the owner", Assert.Single(_github.RepoComments, c => c.Body.Contains("edit it to have chargehand try again", StringComparison.Ordinal)).Body);
 
         _github.OpenIssuesByRepo[App] = [Issue(1, body: "Now with the missing detail.")];
         await sweep.RunAsync("manual", CancellationToken.None);
 
         Assert.Equal(2, (await _pool.ItemsAsync(null, CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task A_tried_issue_that_after_an_edit_needs_the_owner_says_so_in_a_comment()
+    {
+        var edited = Issue(1, "Ask", labels: "agent:tried");
+        var state = new SweepState(Path.Combine(_dir.Path, "sweep.json"));
+        await state.PutAsync($"{App}#1", "the hash before the edit", new SortResult(SweepVerdict.NeedsOwner, "M", IssueSweep.AlreadyTried));
+        _github.OpenIssuesByRepo[App] = [edited];
+        _sorter.Verdicts["Ask"] = SweepVerdict.NeedsOwner;
+
+        await Sweep(repositories: App).RunAsync("manual", CancellationToken.None);
+
+        Assert.Contains((App, 1, SweepLabels.NeedsYou), _github.LabelAdds);
+        Assert.Contains("needs the owner", Assert.Single(_github.RepoComments).Body);
+    }
+
+    [Fact]
+    public async Task An_issue_an_older_build_left_to_the_owner_as_tried_is_relabelled_without_a_comment()
+    {
+        var tried = Issue(1);
+        var state = new SweepState(Path.Combine(_dir.Path, "sweep.json"));
+        await state.PutAsync($"{App}#1", SweepState.Hash(tried), new SortResult(SweepVerdict.NeedsOwner, "M", IssueSweep.AlreadyTried));
+        _github.OpenIssuesByRepo[App] = [tried with { Labels = [.. tried.Labels, SweepLabels.NeedsYou] }];
+
+        var report = await Sweep(repositories: App).RunAsync("manual", CancellationToken.None);
+
+        Assert.Contains((App, 1, "agent:tried"), _github.LabelAdds);
+        Assert.Empty(_github.RepoComments);
+        Assert.Empty(report!.NeedsYouItems!);
+        Assert.Equal((0, 1), (report.Repositories[0].NeedsYou, report.Repositories[0].Tried));
+        Assert.Empty(await _pool.ItemsAsync(null, CancellationToken.None));
     }
 
     [Fact]

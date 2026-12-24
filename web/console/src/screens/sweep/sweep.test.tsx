@@ -24,7 +24,7 @@ describe('the Sweep screen', () => {
       within(app)
         .getAllByRole('cell')
         .map((c) => c.textContent),
-    ).toEqual(['example/app', '3', '2', '1', '1', '0', '0', '0', '—']);
+    ).toEqual(['example/app', '3', '2', '1', '1', '2', '0', '0', '0', '—']);
     expect(within(table).getByText('Running')).toBeTruthy();
   });
 
