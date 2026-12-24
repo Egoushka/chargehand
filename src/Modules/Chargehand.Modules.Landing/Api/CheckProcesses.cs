@@ -6,7 +6,7 @@ namespace Chargehand.Modules.Landing.Api;
 /// <summary>Every process a check started, read from /proc: its session, all descendants, and any that carries the check's mark in its environment (one that
 /// detached with <c>setsid</c> has neither). A wrapper that gives its command a group of its own (a shell with <c>set -m</c>) hid the command from a kill
 /// and a CPU reading by group: cancelled checks ran on for an hour, holding their cores (2026-12-24). Out of reach: a process that detached and also
-/// dropped its environment.</summary>
+/// dropped its environment, and one that keeps replacing itself with a new process and ending (only a cgroup kill would catch it).</summary>
 internal static class CheckProcesses
 {
     private const int KillPasses = 50;

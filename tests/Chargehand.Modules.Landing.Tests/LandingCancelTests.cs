@@ -118,7 +118,7 @@ public sealed class LandingCancelTests
         using var dir = new TempDir();
         var ready = Fifo(dir);
         var pids = Path.Combine(dir.Path, "pids");
-        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"n=0\nwhile [ $n -lt 2000 ]; do sleep 100000 & echo $! >> '{pids}'; n=$((n+1)); [ $n = 10 ] && echo go > '{ready}'; sleep 0.005; done\n");
+        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"echo $$ >> '{pids}'; n=0\nwhile [ $n -lt 2000 ]; do sleep 100000 & echo $! >> '{pids}'; n=$((n+1)); [ $n = 10 ] && echo go > '{ready}'; sleep 0.005; done\n");
         File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), wrap);
         using var cancel = new CancellationTokenSource();
         var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("detached", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
