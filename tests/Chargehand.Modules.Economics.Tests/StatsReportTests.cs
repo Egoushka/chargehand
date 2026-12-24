@@ -1,5 +1,5 @@
-using Chargehand.Kernel;
 using Chargehand.Contracts;
+using Chargehand.Kernel;
 using Chargehand.Modules.Economics.Api;
 using Chargehand.Modules.Ledger.Api;
 using static Chargehand.Modules.Economics.Tests.Fixtures;
