@@ -208,7 +208,27 @@
         "allow_server_credential": false,
         "pause_on_forecast": false,
         "public_clone": true,
+        "allowed_hosts": null,
         "max_pct_per_day_7d": null,
+        "max_pct_per_day_5h": null
+      },
+      {
+        "name": "kiwi",
+        "max_usd_per_day": 5.0,
+        "max_usd_per_month": null,
+        "max_tokens_per_day": null,
+        "max_tokens_per_month": null,
+        "max_concurrent_runs": 2,
+        "driven": true,
+        "repositories": null,
+        "model": null,
+        "allow_server_credential": true,
+        "pause_on_forecast": false,
+        "public_clone": false,
+        "allowed_hosts": [
+          "github.com"
+        ],
+        "max_pct_per_day_7d": 5,
         "max_pct_per_day_5h": null
       }
     ],

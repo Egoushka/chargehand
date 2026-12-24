@@ -7,8 +7,11 @@ public sealed record RunRequest(
     RequestContext Context,
     IReadOnlyList<CallerInput>? Inputs = null,
     IReadOnlyList<PromptBlock>? CallerBlocks = null,
-    RequestDriven? Driven = null,
-    RequestOrigin? Origin = null);
+    RequestDriven? Driven = null)
+{
+    /// <summary>Who asked; a property, not a constructor parameter, so the published constructor keeps its shape.</summary>
+    public RequestOrigin? Origin { get; init; }
+}
 
 /// <summary>Who is asking and what the run would do, for a caller that decides what to run and leaves the doing to chargehand (kiwi). Runs, run summaries and inbox items carry it so a client can say who asked.</summary>
 /// <param name="Caller">The calling system's name, like <c>kiwi</c>.</param>
