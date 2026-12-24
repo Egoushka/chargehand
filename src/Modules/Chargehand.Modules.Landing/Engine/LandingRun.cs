@@ -20,6 +20,9 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
 {
     private readonly ProofLookup _proofLookup = new(proofRecords ?? new HttpProofRecords(options.ProofStore, options.ProofProver, options.ProofPinFile));
 
+    /// <summary>Checks the changes that wait behind the one this run lands; null when the service checks one at a time.</summary>
+    public CheckAhead? Ahead { get; set; }
+
     public async Task<LandResult> RunAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
     {
         string? lastRemote = null;
@@ -59,6 +62,42 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         var scan = await ScanAsync(repo, main, merged.Commit!, ct);
         if (scan is not null)
             return new Step(Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), null);
+        var early = Ahead?.Front(repo, sub, main, await repo.TreeAsync(main, ct), merged.Commit!, merged.Tree!);
+        try
+        {
+            return await CheckAndPushAsync(repo, sub, main, merged, remote, lastRemote, early, ct);
+        }
+        finally
+        {
+            if (early is not null)
+                await early.EndAsync();     // a cancelled landing gets its verdict when its check's processes are gone, early or not
+        }
+    }
+
+    /// <summary>What a waiting change would land on top of <paramref name="onto"/>; null when it does not merge there or its derive commands fail.</summary>
+    public async Task<Prediction?> PredictAsync(ServiceRepo repo, LandSubmission sub, string onto, string label, CancellationToken ct)
+    {
+        try
+        {
+            var merged = await IntegrateAsync(repo, onto, sub, ct);
+            if (merged.Commit is null)
+                return null;
+            var derived = await new DeriveStep(options, runner, ledger).RunAsync(repo, sub, onto, merged, ct, label);
+            if (derived.Verdict is not null)
+                return null;
+            var (commit, tree) = (derived.Merged.Commit!, derived.Merged.Tree!);
+            var proof = await _proofLookup.LookupAsync(repo, sub, onto, commit, await repo.ChangedAsync(onto, commit, ct), ct);
+            return new Prediction(commit, tree, proof.SkipChecks);
+        }
+        catch (InvalidSubmissionException)
+        {
+            return null;    // its own turn rejects it with the reason
+        }
+    }
+
+    private async Task<Step> CheckAndPushAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, string? remote, string? lastRemote,
+        EarlyRun? early, CancellationToken ct)
+    {
         var runs = 0;
         IReadOnlyList<string> excluded = [];
         var changed = await repo.ChangedAsync(main, merged.Commit!, ct);
@@ -71,7 +110,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         {
             if (proof.Stage)
                 Stage(sub, "proof-lookup", proof.Detail);
-            var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct);
+            var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct, early);
             if (checks.Verdict is not null)
                 return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
             runs = checks.Runs;

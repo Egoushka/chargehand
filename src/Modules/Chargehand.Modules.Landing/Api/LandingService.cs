@@ -9,7 +9,7 @@ namespace Chargehand.Modules.Landing.Api;
 /// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first); the service merges the
 /// change onto its main itself, so a main that moved is never the submitter's problem, and only a real overlap comes back, naming the files and the other
 /// change. The verdict event is written once, to the ledger, with the service's own timestamp.</summary>
-public sealed class LandingService
+public sealed partial class LandingService
 {
     private readonly LandingOptions _options;
     private readonly ILandingMirror? _mirror;
@@ -37,6 +37,8 @@ public sealed class LandingService
         Ledger = new LandingLedger(Path.Combine(options.Root, "ledger.jsonl"), clock);
         Verdicts = new VerdictStore(Path.Combine(options.Root, "verdicts.jsonl"));
         _run = new LandingRun(options, mirror, runner, reporter, Verdicts, Ledger, proofRecords);
+        if (options.CheckAhead > 0)
+            _run.Ahead = new CheckAhead(options, _run.PredictAsync, runner, Verdicts, Ledger, Waiting, new CancellationTokenSource());
     }
 
     public LandingLedger Ledger { get; }
@@ -141,6 +143,7 @@ public sealed class LandingService
         if (!recovered)
             Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
         Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
+        _run.Ahead?.Changed(sub.Repo);
         return pending.Done.Task.WaitAsync(ct);
     }
 
@@ -195,6 +198,7 @@ public sealed class LandingService
         var result = Fail(queued.Sub, LandOutcome.Rejected, "cancelled", "removed from the queue by land cancel before its check ran");
         Ledger.Append("verdict", queued.Sub.Id, where!, LandingRows.Fields(result));
         queued.Done.SetResult(result);
+        _run.Ahead?.Changed(where!);
         return "cancelled: it was queued and has its verdict";
     }
 
@@ -207,7 +211,7 @@ public sealed class LandingService
             _stopping = true;
             foreach (var r in _running.Values)
                 r.Ending.Cancel();
-            return Task.WhenAll(_running.Values.Select(r => r.Ended.Task));
+            return Task.WhenAll([.. _running.Values.Select(r => r.Ended.Task), _run.Ahead?.StopAsync() ?? Task.CompletedTask]);
         }
     }
 
@@ -246,6 +250,7 @@ public sealed class LandingService
                 }
                 next = q.Items.First.Value;
                 q.Items.RemoveFirst();
+                q.Current = next;
             }
             LandResult? result;
             using var ending = new CancellationTokenSource();
@@ -266,6 +271,9 @@ public sealed class LandingService
                 // and every later submitter of the repository waited on a task nobody completed.
                 result = Fail(next.Sub, LandOutcome.Held, "error", e.GetType().Name);
             }
+            lock (_lock)
+                q.Current = null;
+            _run.Ahead?.Finished(next.Sub, result?.Outcome == LandOutcome.Landed);
             lock (_lock)
             {
                 _running.Remove(next.Sub.Id);
@@ -376,5 +384,8 @@ public sealed class LandingService
         public LinkedList<Pending> Items { get; } = new();
 
         public bool Running { get; set; }
+
+        /// <summary>The one taken off the queue last: until it has its merged commit it still counts as waiting for the plan ahead.</summary>
+        public Pending? Current { get; set; }
     }
 }

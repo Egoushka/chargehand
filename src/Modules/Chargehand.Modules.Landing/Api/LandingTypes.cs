@@ -81,4 +81,7 @@ public sealed record LandingOptions(
 
     /// <summary>Who posts the statuses a submission asks for. Without one, such a submission is held.</summary>
     public ILandingStatuses? Statuses { get; init; }
+
+    /// <summary>How many waiting changes of a repository are checked while the one in front still is. 0 checks one at a time.</summary>
+    public int CheckAhead { get; init; }
 }

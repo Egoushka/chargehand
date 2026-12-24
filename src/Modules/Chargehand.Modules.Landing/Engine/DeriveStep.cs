@@ -12,11 +12,11 @@ internal sealed record DeriveOutcome(Integration Merged, LandResult? Verdict);
 /// A command that fails rejects the landing with its output; an infra error holds it.</summary>
 internal sealed class DeriveStep(LandingOptions options, ICheckRunner runner, LandingLedger ledger)
 {
-    public async Task<DeriveOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, CancellationToken ct)
+    public async Task<DeriveOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, CancellationToken ct, string label = "merged")
     {
         if (sub.Derive is not { Count: > 0 })
             return new DeriveOutcome(merged, null);
-        var dir = await repo.CheckoutAsync(options.Root, sub.Repo, merged.Commit!, "merged", ct);
+        var dir = await repo.CheckoutAsync(options.Root, sub.Repo, merged.Commit!, label, ct);
         var env = new Dictionary<string, string>
         {
             ["LAND_REPO"] = sub.Repo,
@@ -41,7 +41,8 @@ internal sealed class DeriveStep(LandingOptions options, ICheckRunner runner, La
         var head = (await GitRunner.RunAsync(dir, ["rev-parse", "HEAD"], ct)).Stdout.Trim();
         if (head == merged.Commit)
             return new DeriveOutcome(merged, null);
-        ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["derived"], ["detail"] = [string.Join(", ", sub.Derive.Select(d => d.Id))] });
+        if (label == "merged")    // an early run of the same commands is not this landing's derive stage
+            ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["derived"], ["detail"] = [string.Join(", ", sub.Derive.Select(d => d.Id))] });
         return new DeriveOutcome(new Integration(head, await repo.TreeAsync(head, ct), [], false), null);
     }
 }

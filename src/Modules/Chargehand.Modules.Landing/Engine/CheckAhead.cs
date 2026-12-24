@@ -1,0 +1,245 @@
+using Chargehand.Kernel;
+using Chargehand.Modules.Landing.Api;
+
+namespace Chargehand.Modules.Landing.Engine;
+
+/// <summary>Merges a waiting change onto a commit in the checkout named by the label; null when it does not merge or its derive commands fail.</summary>
+internal delegate Task<Prediction?> Predictor(ServiceRepo repo, LandSubmission sub, string onto, string label, CancellationToken ct);
+
+/// <summary>Checks the waiting changes of a repository while the one in front is still being checked, each merged onto what main should be by its turn, so a
+/// queue takes about as long as its slowest check and not the sum of all. Changes still land one at a time and in order. An early result is never a
+/// verdict: the landing takes it at its own turn, and only when main then has the tree the result was made on; otherwise it is dropped.</summary>
+internal sealed class CheckAhead(LandingOptions options, Predictor predict, ICheckRunner runner, VerdictStore verdicts, LandingLedger ledger,
+    Func<string, IReadOnlyList<LandSubmission>> waiting, CancellationTokenSource stop)
+{
+    private readonly object _lock = new();
+    private readonly Dictionary<string, Line> _lines = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The landing in front has the commit it wants to land. Returns its own early run when that was made on this very main and tree (the caller ends
+    /// it), and plans the changes behind it on top of this commit.</summary>
+    public EarlyRun? Front(ServiceRepo repo, LandSubmission sub, string main, string mainTree, string commit, string tree)
+    {
+        EarlyRun? mine;
+        lock (_lock)
+        {
+            var line = LineOf(sub.Repo);
+            line.Repo = repo;
+            line.Unplannable.Clear();
+            mine = line.Runs.Find(r => r.Id == sub.Id);
+            if (mine is not null)
+                line.Runs.Remove(mine);
+            if (mine is not null && !(mine.IsFor(sub, mainTree) && mine.Tree == tree))
+            {
+                mine.Cancel();
+                mine = null;
+            }
+            line.Front = new Tip(sub.Id, (main, mainTree), (commit, tree), mine);
+        }
+        Changed(sub.Repo);
+        return mine;
+    }
+
+    /// <summary>A landing got its verdict. When the one in front did not land, everything planned on top of it is wrong and ends now.</summary>
+    public void Finished(LandSubmission sub, bool landed)
+    {
+        if (landed)
+            return;
+        lock (_lock)
+        {
+            var line = LineOf(sub.Repo);
+            var wasFront = line.Front?.Id == sub.Id;
+            var builtOn = wasFront && line.Front!.Early is not { Red: true };   // known red: the plan already left it out
+            if (wasFront)
+                line.Front = null;
+            foreach (var wrong in line.Runs.Where(r => builtOn || r.Id == sub.Id).ToList())
+            {
+                wrong.Cancel();
+                line.Runs.Remove(wrong);
+            }
+        }
+        Changed(sub.Repo);  // it can end before it had a commit (a cancel, a conflict): the ones behind it were planned on top of its early run
+    }
+
+    /// <summary>The queue of a repository changed: plan again.</summary>
+    public void Changed(string repo)
+    {
+        lock (_lock)
+        {
+            var line = LineOf(repo);
+            line.Dirty = true;
+            if (line.Front is null || line.Planning || stop.IsCancellationRequested)
+                return;
+            line.Planning = true;
+            Track(line, Task.Run(() => PlanAsync(repo, line), CancellationToken.None));
+        }
+    }
+
+    /// <summary>Ends every early run; returns when none of their processes is left.</summary>
+    public Task StopAsync()
+    {
+        lock (_lock)
+        {
+            stop.Cancel();
+            foreach (var run in _lines.Values.SelectMany(l => l.Runs))
+                run.Cancel();
+            return Task.WhenAll(_lines.Values.SelectMany(l => l.Work));
+        }
+    }
+
+    private async Task PlanAsync(string repo, Line line)
+    {
+        for (; ; )
+        {
+            Tip? front;
+            lock (_lock)
+            {
+                front = line.Front;
+                if (!line.Dirty || front is null || stop.IsCancellationRequested)
+                {
+                    line.Planning = false;
+                    return;
+                }
+                line.Dirty = false;
+            }
+            try
+            {
+                await PlanOnceAsync(repo, line, front);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // Planning is only a head start: what it could not plan is checked at its own turn.
+                if (e is not OperationCanceledException)
+                    ledger.Append("stage", front.Id, repo, new Dictionary<string, string[]> { ["what"] = ["check-ahead-failed"], ["detail"] = [e.GetType().Name] });
+            }
+        }
+    }
+
+    private async Task PlanOnceAsync(string repo, Line line, Tip front)
+    {
+        var (commit, tree) = front.Next;
+        var keep = new List<EarlyRun>();
+        foreach (var sub in waiting(repo).Where(s => s.Id != front.Id).Take(options.CheckAhead))
+        {
+            EarlyRun? run;
+            lock (_lock)
+            {
+                if (line.Dirty)
+                    return;     // the queue moved on: the next pass starts from what it is now
+                run = line.Runs.Find(r => r.IsFor(sub, tree));
+            }
+            run ??= await StartAsync(line, sub, commit, tree);
+            if (run is null)
+                continue;
+            keep.Add(run);
+            if (!run.Red)
+                (commit, tree) = (run.Commit, run.Tree);
+        }
+        lock (_lock)
+        {
+            if (line.Dirty)
+                return;
+            foreach (var stale in line.Runs.Except(keep).ToList())
+            {
+                stale.Cancel();
+                line.Runs.Remove(stale);
+            }
+        }
+    }
+
+    private async Task<EarlyRun?> StartAsync(Line line, LandSubmission sub, string onto, string ontoTree)
+    {
+        var tried = $"{sub.Id}\u001f{sub.Head}\u001f{ontoTree}";
+        int slot;
+        lock (_lock)
+        {
+            if (line.Unplannable.Contains(tried))
+                return null;
+            for (slot = 1; !line.Slots.Add(slot);)
+                slot++;
+        }
+        var started = false;
+        try
+        {
+            var label = $"ahead-{slot}";
+            var predicted = await predict(line.Repo!, sub, onto, label, stop.Token);
+            lock (_lock)
+            {
+                if (predicted is null)
+                {
+                    line.Unplannable.Add(tried);
+                    return null;
+                }
+                // Its turn came while it was being planned (it runs its own checks), or the change in front is out: nothing to start.
+                if (stop.IsCancellationRequested || line.Front is null || line.Front.Id == sub.Id)
+                    return null;
+                foreach (var old in line.Runs.Where(r => r.Id == sub.Id).ToList())
+                {
+                    old.Cancel();
+                    line.Runs.Remove(old);
+                }
+                var run = new EarlyRun(sub, ontoTree, predicted, new CancellationTokenSource());
+                line.Runs.Add(run);
+                run.Start((check, ct) => CheckAsync(line.Repo!, sub, check, onto, predicted, label, ct), red => Ended(sub.Repo, line, slot, red));
+                Track(line, run.Work);
+                started = true;
+                return run;
+            }
+        }
+        finally
+        {
+            if (!started)
+                lock (_lock)
+                    line.Slots.Remove(slot);
+        }
+    }
+
+    private async Task<CheckRun?> CheckAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string onto, Prediction predicted, string label, CancellationToken ct)
+    {
+        if (verdicts.Get(sub.Repo, predicted.Tree, check) is not null)
+            return null;    // the landing reads the recorded verdict itself
+        var dir = await repo.CheckoutAsync(options.Root, sub.Repo, predicted.Commit, label, ct);
+        var run = await new CheckSet(options, runner, null, verdicts, ledger).RunStableAsync(dir, check, sub, onto, predicted.Commit, predicted.Tree, ct);
+        return run.Infra is null ? run : null;
+    }
+
+    private void Ended(string repo, Line line, int slot, bool red)
+    {
+        lock (_lock)
+            line.Slots.Remove(slot);
+        if (red)
+            Changed(repo);  // the ones behind it are planned again without it
+    }
+
+    private Line LineOf(string repo) => _lines.TryGetValue(repo, out var line) ? line : _lines[repo] = new Line();
+
+    private static void Track(Line line, Task work)
+    {
+        line.Work.RemoveAll(t => t.IsCompleted);
+        line.Work.Add(work);
+    }
+
+    /// <summary>The landing in front. What main should be after it is its own commit, or main as it is once its early run turned out red.</summary>
+    private sealed record Tip(string Id, (string Commit, string Tree) Main, (string Commit, string Tree) Own, EarlyRun? Early)
+    {
+        public (string Commit, string Tree) Next => Early is { Red: true } ? Main : Own;
+    }
+
+    private sealed class Line
+    {
+        public ServiceRepo? Repo { get; set; }
+
+        public Tip? Front { get; set; }
+
+        public bool Dirty { get; set; }
+
+        public bool Planning { get; set; }
+
+        public List<EarlyRun> Runs { get; } = [];
+
+        public HashSet<int> Slots { get; } = [];
+
+        public HashSet<string> Unplannable { get; } = new(StringComparer.Ordinal);
+
+        public List<Task> Work { get; } = [];
+    }
+}
