@@ -45,7 +45,8 @@ public class ConsoleOverviewPoolTests
 
         Assert.Equal((1000, 3), (p.GetProperty("ceiling").GetProperty("worker_tokens").GetInt32(), p.GetProperty("ceiling").GetProperty("max_open_decisions").GetInt32()));
         var live = Assert.Single(p.GetProperty("workers").EnumerateArray());
-        Assert.Equal((worker, "o/r", 0, 1), (live.GetProperty("id").GetString(), live.GetProperty("repository").GetString(), live.GetProperty("tokens").GetInt32(), live.GetProperty("items").GetInt32()));
+        Assert.Equal((worker, "o/r", 1), (live.GetProperty("id").GetString(), live.GetProperty("repository").GetString(), live.GetProperty("items").GetInt32()));
+        Assert.False(live.TryGetProperty("tokens", out _), "no run has reported a count, which is not zero");
         Assert.True(live.TryGetProperty("started_at", out _));
         var queued = Assert.Single(p.GetProperty("queued").EnumerateArray());
         Assert.Equal(("o/x", "a", "one", 0), (queued.GetProperty("repository").GetString(), queued.GetProperty("area").GetString(), queued.GetProperty("title").GetString(), queued.GetProperty("priority").GetInt32()));

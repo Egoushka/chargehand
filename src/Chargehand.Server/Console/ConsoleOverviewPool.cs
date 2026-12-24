@@ -10,7 +10,8 @@ public sealed record OverviewPoolCeiling(long WorkerTokens, int? MaxOpenDecision
 public sealed record OverviewPoolQueued(string Key, string Repository, string Area, string Title, int Priority, int? PullRequest, DateTimeOffset EnqueuedAt, string? Reason);
 
 /// <param name="Items">The items the worker holds now.</param>
-public sealed record OverviewPoolWorker(string Id, string Repository, string Area, long Tokens, DateTimeOffset StartedAt, int Items);
+/// <param name="Tokens">What its run's model has processed so far, cache included; null when nothing has measured it yet.</param>
+public sealed record OverviewPoolWorker(string Id, string Repository, string Area, long? Tokens, DateTimeOffset StartedAt, int Items);
 
 public sealed record OverviewPoolDone(string Key, string Repository, string Area, string Title, DateTimeOffset DoneAt);
 
@@ -29,7 +30,8 @@ internal static class ConsoleOverviewPool
         if (!who.IsOwner || c.Settings.Pool is not { } settings || c.Pool is not { } pool)
             return null;
         var queued = (await pool.QueuedAsync(Cap, ct)).Select(i => new OverviewPoolQueued(i.Key, i.Repository, i.Area, Redaction.Scrub(i.Title), i.Priority, i.PullRequest, i.EnqueuedAt, i.Reason)).ToList();
-        var live = (await pool.LiveWorkersAsync(Cap, ct)).Select(w => new OverviewPoolWorker(w.Id, w.Scope.Repository, w.Scope.Area, w.Tokens, w.StartedAt, w.Items)).ToList();
+        var readings = PoolLive.Readings(c.Runs.Held);
+        var live = (await pool.LiveWorkersAsync(Cap, ct)).Select(w => new OverviewPoolWorker(w.Id, w.Scope.Repository, w.Scope.Area, PoolLive.Tokens(w, readings), w.StartedAt, w.Items)).ToList();
         var done = (await pool.DoneSinceAsync(since, Cap, ct)).Select(i => new OverviewPoolDone(i.Key, i.Repository, i.Area, Redaction.Scrub(i.Title), i.DoneAt)).ToList();
         var retired = (await pool.RetiredSinceAsync(since, Cap, ct)).Select(i => new OverviewPoolRetired(i.Key, i.Repository, i.Area, Redaction.Scrub(i.Title), i.Reason is { } why ? Redaction.Scrub(why) : null, i.At)).ToList();
         return new OverviewPool(new OverviewPoolCeiling(settings.WorkerTokens, settings.MaxOpenDecisions), queued, live, done, retired);

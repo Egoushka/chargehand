@@ -65,7 +65,8 @@ export interface OverviewPoolWorker {
   id: string;
   repository: string;
   area: string;
-  tokens: number;
+  /** Left out while nothing has measured the worker's run. */
+  tokens?: number;
   started_at: string;
   /** The items the worker holds now. */
   items: number;
