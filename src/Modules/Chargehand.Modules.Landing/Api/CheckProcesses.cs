@@ -6,10 +6,12 @@ namespace Chargehand.Modules.Landing.Api;
 /// <summary>Every process a check started, read from /proc: its session, all descendants, and any that carries the check's mark in its environment (one that
 /// detached with <c>setsid</c> has neither). A wrapper that gives its command a group of its own (a shell with <c>set -m</c>) hid the command from a kill
 /// and a CPU reading by group: cancelled checks ran on for an hour, holding their cores (2026-12-24). Out of reach: a process that detached and also
-/// dropped its environment.</summary>
+/// dropped its environment, and one that keeps replacing itself with a new process and ending (only a cgroup kill would catch it).</summary>
 internal static class CheckProcesses
 {
     private const int KillPasses = 50;
+
+    private const int QuietPasses = 3;
 
     private const string MarkName = "LAND_CHECK_RUN";
 
@@ -26,14 +28,19 @@ internal static class CheckProcesses
     /// <summary>CPU ticks (user + system) of the check's live processes; any change is life. Zero when /proc cannot be read.</summary>
     internal static long Cpu(int root, string mark) => Of(root, mark).Sum(r => r.Cpu);
 
-    /// <summary>Kills all of them, and looks again until none is left: one may have started another between the look and the kill.</summary>
+    /// <summary>Kills all of them, and looks again until several looks in a row find none: one may have started another between the look and the kill, and one
+    /// that starts its successor and ends can fall between the listing of /proc and the read.</summary>
     internal static void Kill(int root, string mark)
     {
-        for (var pass = 0; pass < KillPasses; pass++)
+        for (int pass = 0, quiet = 0; pass < KillPasses && quiet < QuietPasses; pass++)
         {
             var live = Of(root, mark);
-            if (live.Count == 0)
-                return;
+            quiet = live.Count == 0 ? quiet + 1 : 0;
+            if (quiet > 0)
+            {
+                Thread.Sleep(quiet);
+                continue;
+            }
             var start = new ProcessStartInfo("kill") { ArgumentList = { "-KILL", "--" }, RedirectStandardError = true };
             foreach (var row in live)
                 start.ArgumentList.Add(row.Pid.ToString(CultureInfo.InvariantCulture));
@@ -52,13 +59,31 @@ internal static class CheckProcesses
 
     private static bool Carries(int pid, string mark)
     {
+        var own = Environ($"/proc/{pid}");
+        if (own.Length > 0)
+            return Marked(own, mark);
         try
         {
-            return File.ReadAllText($"/proc/{pid}/environ").Split('\0').Any(v => v.StartsWith(MarkName + "=", StringComparison.Ordinal) && v.Contains(mark, StringComparison.Ordinal));
+            return Directory.GetDirectories($"/proc/{pid}/task").Any(t => Marked(Environ(t), mark));   // its main thread has ended: the threads that go on still have it
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return false;   // gone, or another user's
+            return false;   // gone
+        }
+    }
+
+    private static bool Marked(string environ, string mark) =>
+        environ.Split('\0').Any(v => v.StartsWith(MarkName + "=", StringComparison.Ordinal) && v.Contains(mark, StringComparison.Ordinal));
+
+    private static string Environ(string dir)
+    {
+        try
+        {
+            return File.ReadAllText(Path.Combine(dir, "environ"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return "";   // gone, ended, or another user's
         }
     }
 
