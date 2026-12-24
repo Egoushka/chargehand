@@ -162,13 +162,16 @@ public sealed class CheckAheadTests : IDisposable
         Assert.Equal(LandOutcome.Landed, (await landings[0].WaitAsync(Soon)).Outcome);
     }
 
-    [Fact]
-    public async Task A_checkout_left_locked_by_a_killed_git_is_made_again_not_checked_as_it_is()
+    [Theory]
+    [InlineData("index.lock")]
+    [InlineData("index.lock", "locked")]    // killed inside `worktree add`: git keeps its entry locked until the files are out
+    public async Task A_checkout_left_locked_by_a_killed_git_is_made_again_not_checked_as_it_is(params string[] left)
     {
         var service = await ServiceAsync(ahead: 0);    // every check then runs in the one checkout the lock is in
         _runner.End("c1", passes: true);
         Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(Change(service, "c1")).WaitAsync(Soon)).Outcome);
-        File.WriteAllText(Path.Combine(service.DirOf(Repo), "worktrees", "merged", "index.lock"), "");
+        foreach (var file in left)
+            File.WriteAllText(Path.Combine(service.DirOf(Repo), "worktrees", "merged", file), "");
 
         _runner.End("c1 c2", passes: true);
         Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(Change(service, "c2")).WaitAsync(Soon)).Outcome);

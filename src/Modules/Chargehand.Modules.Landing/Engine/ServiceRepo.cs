@@ -111,6 +111,8 @@ internal sealed class ServiceRepo(string dir, string branch)
 
     public async Task WorktreeRemoveAsync(string path, CancellationToken ct)
     {
+        // A git killed inside `worktree add` leaves its entry locked, and a locked entry is neither removed nor pruned: no checkout could be made here again.
+        await TryAsync(null, ct, "worktree", "unlock", path);
         await TryAsync(null, ct, "worktree", "remove", "--force", path);
         if (Directory.Exists(path))
             Directory.Delete(path, recursive: true);
