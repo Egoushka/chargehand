@@ -30,6 +30,17 @@ public sealed class LandingCancelTests
         Assert.False(Alive(child), "the child the check started is gone with it");
     }
 
+    /// <summary>A named pipe the check writes to when it got that far; reading it waits for exactly that.</summary>
+    private static string Fifo(TempDir dir)
+    {
+        var path = Path.Combine(dir.Path, "ready");
+        using var made = System.Diagnostics.Process.Start("mkfifo", [path]);
+        made.WaitForExit();
+        return path;
+    }
+
+    private static async Task<string> Said(string fifo) => (await Task.Run(() => File.ReadAllText(fifo)).WaitAsync(TimeSpan.FromSeconds(60))).Trim();
+
     private static bool Alive(int pid)
     {
         try
@@ -78,14 +89,12 @@ public sealed class LandingCancelTests
         if (!OperatingSystem.IsLinux())
             return;
         using var dir = new TempDir();
-        var pidFile = Path.Combine(dir.Path, "child.pid");
-        File.WriteAllText(Path.Combine(dir.Path, "child.sh"), $"echo $$ > '{pidFile}.new'\nmv '{pidFile}.new' '{pidFile}'\nexec sleep 100000\n");
+        var ready = Fifo(dir);
+        File.WriteAllText(Path.Combine(dir.Path, "child.sh"), $"echo $$ > '{ready}'\nexec sleep 100000\n");
         File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), wrapper + "$exec_in bash child.sh &\nwait\n");
         using var cancel = new CancellationTokenSource();
         var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("wrapped", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
-        for (var i = 0; i < 200 && !File.Exists(pidFile); i++)
-            await Task.Delay(50);
-        var child = int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        var child = int.Parse(await Said(ready), System.Globalization.CultureInfo.InvariantCulture);
 
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
@@ -101,13 +110,13 @@ public sealed class LandingCancelTests
         if (!OperatingSystem.IsLinux())
             return;
         using var dir = new TempDir();
+        var ready = Fifo(dir);
         var pids = Path.Combine(dir.Path, "pids");
-        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"while :; do sleep 100000 & echo $! >> '{pids}'; sleep 0.005; done\n");
+        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"n=0\nwhile :; do sleep 100000 & echo $! >> '{pids}'; n=$((n+1)); [ $n = 10 ] && echo go > '{ready}'; sleep 0.005; done\n");
         File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), wrap);
         using var cancel = new CancellationTokenSource();
         var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("detached", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
-        for (var i = 0; i < 200 && (!File.Exists(pids) || new FileInfo(pids).Length < 60); i++)
-            await Task.Delay(50);
+        await Said(ready);
 
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
