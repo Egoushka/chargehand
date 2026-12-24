@@ -57,7 +57,7 @@ internal static class LandCommand
             stop.Cancel();
         });
         await new LandingSocketServer(service, socket).RunAsync(stop.Token);
-        await service.StopAsync();   // a check's process group never outlives the service: it would hold the lock and the socket
+        await service.StopAsync();   // what a check started never outlives the service: it would hold the lock and the socket
         return 0;
     }
 
