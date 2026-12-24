@@ -24,7 +24,7 @@ describe('the rail (desktop)', () => {
       .getAllByRole('link')
       .map((a) => a.getAttribute('aria-label'));
     await waitFor(() =>
-      expect(within(rail).getByRole('link', { name: 'Needs you, 3 waiting' })).toBeTruthy(),
+      expect(within(rail).getByRole('link', { name: 'Needs you 3 waiting' })).toBeTruthy(),
     );
     expect(links.slice(0, 5)).toEqual([
       'Overview',
@@ -352,13 +352,13 @@ describe('a phone', () => {
     expect(bar.className).toBe('ch-tabbar');
     expect(document.querySelector('.ch-rail')).toBeNull();
     await waitFor(() =>
-      expect(within(bar).getByRole('link', { name: 'Needs you, 3 waiting' })).toBeTruthy(),
+      expect(within(bar).getByRole('link', { name: 'Needs you 3 waiting' })).toBeTruthy(),
     );
     expect(
       within(bar)
         .getAllByRole('link')
         .map((a) => a.textContent),
-    ).toEqual(['Overview', 'Needs you3', 'Runs', 'Start']);
+    ).toEqual(['Overview', 'Needs you 3', 'Runs', 'Start']);
     expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
     expect(within(bar).getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe(
       'page',

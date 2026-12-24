@@ -20,14 +20,14 @@ describe('notices', () => {
   it('stays quiet about what was already waiting when the console opened', async () => {
     serveApi();
     renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 3 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 3 waiting' });
     expect(screen.queryByText(/asked a question|PR ready|failed/)).toBeNull();
   });
 
   it('says so when a task asks a question, with the action that answers it', async () => {
     serveApi({ inbox: inbox([pullRequest, failure] as never) });
     const { client, router } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 2 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 2 waiting' });
 
     serveApi({ inbox: inbox([question, pullRequest, failure] as never) });
     await settle(client, 'inbox');
@@ -57,7 +57,7 @@ describe('notices', () => {
     };
     serveApi({ inbox: inbox([pullRequest] as never) });
     const { client, router } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
 
     serveApi({ inbox: inbox([held, pullRequest] as never) });
     await settle(client, 'inbox');
@@ -73,7 +73,7 @@ describe('notices', () => {
   it('says so when a pull request is ready, and when a task fails, and says each once', async () => {
     serveApi({ inbox: inbox([question] as never) });
     const { client } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
 
     serveApi({ inbox: inbox([pullRequest, failure, question] as never) });
     await settle(client, 'inbox');
@@ -130,10 +130,10 @@ describe('notices', () => {
     });
     serveApi({ inbox: inbox([pullRequest] as never) });
     const { client } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
     serveApi({ inbox: inbox([question, pullRequest] as never) });
     await settle(client, 'inbox');
-    await screen.findByRole('link', { name: 'Needs you, 2 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 2 waiting' });
     expect(screen.queryByText('t3-memory-ttl asked a question')).toBeNull();
   });
 });
@@ -170,7 +170,7 @@ describe('browser notifications', () => {
     arrange('hidden', 'granted');
     serveApi({ inbox: inbox([pullRequest] as never) });
     const { client } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
     serveApi({ inbox: inbox([question, pullRequest] as never) });
     await settle(client, 'inbox');
 
@@ -186,7 +186,7 @@ describe('browser notifications', () => {
     arrange('visible', 'granted');
     serveApi({ inbox: inbox([pullRequest] as never) });
     const { client } = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
     serveApi({ inbox: inbox([question, pullRequest] as never) });
     await settle(client, 'inbox');
     expect(await screen.findByText('t3-memory-ttl asked a question')).toBeTruthy();
@@ -197,7 +197,7 @@ describe('browser notifications', () => {
     arrange('hidden', 'denied');
     serveApi({ inbox: inbox([pullRequest] as never) });
     const first = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
     serveApi({ inbox: inbox([question, pullRequest] as never) });
     await settle(first.client, 'inbox');
     await screen.findByText('t3-memory-ttl asked a question');
@@ -207,7 +207,7 @@ describe('browser notifications', () => {
     arrange('hidden', 'granted', false);
     serveApi({ inbox: inbox([pullRequest] as never) });
     const second = renderConsole('/console/runs');
-    await screen.findByRole('link', { name: 'Needs you, 1 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 1 waiting' });
     serveApi({ inbox: inbox([question, pullRequest] as never) });
     await settle(second.client, 'inbox');
     await screen.findByText('t3-memory-ttl asked a question');
@@ -218,7 +218,7 @@ describe('browser notifications', () => {
     Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
     serveApi();
     const plain = renderConsole('/console/');
-    await screen.findByRole('link', { name: 'Needs you, 3 waiting' });
+    await screen.findByRole('link', { name: 'Needs you 3 waiting' });
     expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
     plain.unmount();
 

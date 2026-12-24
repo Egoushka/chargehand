@@ -216,7 +216,7 @@ describe('Repositories with data', () => {
     expect(shop.getByText(/Under 60: tasks here complete less often/)).toBeTruthy();
     expect(card('infra').queryByText('Agent readiness')).toBeNull();
     fireEvent.click(
-      shop.getByRole('button', { name: 'Propose a task that makes web-shop agent-ready' }),
+      shop.getByRole('button', { name: 'Propose agent-ready task for web-shop' }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe('/new'));
     expect(router.state.location.state.startBatch?.request).toEqual(adm.readiness.below.proposal);

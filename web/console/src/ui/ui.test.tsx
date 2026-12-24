@@ -689,7 +689,7 @@ describe('Navigation', () => {
         onNavigate={onNavigate}
       />,
     );
-    const link = screen.getByRole('link', { name: 'Needs you, 3 waiting' });
+    const link = screen.getByRole('link', { name: 'Needs you 3 waiting' });
     expect(link.getAttribute('aria-current')).toBe('page');
     expect(link.getAttribute('href')).toBe('/console/needs-you');
     expect(link.querySelector('.ch-count')?.getAttribute('data-tone')).toBe('accent');
@@ -711,7 +711,7 @@ describe('Navigation', () => {
     expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe(
       'page',
     );
-    expect(screen.getByRole('link', { name: 'Needs you, 2 waiting' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Needs you 2 waiting' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'More' })).toBeTruthy();
   });
 });
