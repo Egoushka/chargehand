@@ -10,6 +10,17 @@ public class FreeRouteTests
         [providers.free]
         name = "pool"
         key_file = "/nowhere"
+        paid = true
+        cap_usd_total = 20.0
+        models = ["a", "b"]
+        limits = { rpm = 5 }
+        windows = [
+          ["day", 1000],
+          ["minute", 20]
+        ]
+
+        [[providers.free.keys]]
+        shared = false
 
         [[model]]
         id = "zen/alpha-free"          # private tier, zero retention

@@ -19,7 +19,7 @@ public sealed record FreeModel(string Id, FreeTier Tier, IReadOnlyDictionary<Fre
 }
 
 /// <summary>The maintainer's free-model list, read from a mounted TOML file (spec 2026-11-25, D1). The reader takes the subset the file uses (comments, tables, arrays of tables,
-/// strings, integers, inline tables of strings) and nothing else: any line it does not understand fails the whole file, and a failed file offers no model.</summary>
+/// strings, integers, inline tables of strings) and nothing else: any line outside a <c>[providers.*]</c> table, which it skips, that it does not understand fails the whole file, and a failed file offers no model.</summary>
 public sealed class FreeModelCatalog
 {
     public static readonly FreeModelCatalog Empty = new([]);
@@ -46,6 +46,7 @@ public sealed class FreeModelCatalog
     {
         var models = new List<Dictionary<string, object>>();
         Dictionary<string, object>? current = null;
+        var skipping = false;
         var lineNo = 0;
         foreach (var raw in toml.Split('\n'))
         {
@@ -53,35 +54,46 @@ public sealed class FreeModelCatalog
             var line = StripComment(raw).Trim();
             if (line.Length == 0)
                 continue;
-            if (line.StartsWith("[[", StringComparison.Ordinal))
+            // A row of a multi-line array starts like a table header, but a header of this list holds bare words only.
+            if (skipping && line.AsSpan().IndexOfAny(',', '"', '\'') >= 0)
+                continue;
+            if (line.StartsWith("[[", StringComparison.Ordinal) && !line.StartsWith("[[providers.", StringComparison.Ordinal))
             {
                 if (line != "[[model]]")
                     throw new FormatException($"line {lineNo}: unknown array of tables {line}");
                 current = [];
+                skipping = false;
                 models.Add(current);
             }
             else if (line.StartsWith('['))
             {
                 // Only the provider tables of the list are skipped: a model written as [model] or [model.tasks] would lose its keys silently.
-                if (!line.StartsWith("[providers.", StringComparison.Ordinal))
+                if (!line.TrimStart('[').StartsWith("providers.", StringComparison.Ordinal) || !line.EndsWith(']'))
                     throw new FormatException($"line {lineNo}: unknown table {line}");
                 current = null;
+                skipping = true;
             }
-            else
+            // A provider table belongs to the list's other readers: a value kind this reader does not know there (a boolean, a decimal, an array) must not cost every free model.
+            else if (!skipping)
             {
-                var eq = line.IndexOf('=', StringComparison.Ordinal);
-                if (eq <= 0)
-                    throw new FormatException($"line {lineNo}: expected key = value");
-                var key = line[..eq].Trim();
-                if (key.Length == 0 || !key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
-                    throw new FormatException($"line {lineNo}: keys are bare words");
-                var value = ParseValue(line[(eq + 1)..].Trim(), lineNo);
-                // A repeated key is an error in TOML: the last one winning could turn a public model private.
-                if (current is not null && !current.TryAdd(key, value))
-                    throw new FormatException($"line {lineNo}: {key} is set twice");
+                AddKey(current, line, lineNo);
             }
         }
         return new FreeModelCatalog([.. models.Select((m, i) => ToModel(m, i + 1))]);
+    }
+
+    private static void AddKey(Dictionary<string, object>? model, string line, int lineNo)
+    {
+        var eq = line.IndexOf('=', StringComparison.Ordinal);
+        if (eq <= 0)
+            throw new FormatException($"line {lineNo}: expected key = value");
+        var key = line[..eq].Trim();
+        if (key.Length == 0 || !key.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            throw new FormatException($"line {lineNo}: keys are bare words");
+        var value = ParseValue(line[(eq + 1)..].Trim(), lineNo);
+        // A repeated key is an error in TOML: the last one winning could turn a public model private.
+        if (model is not null && !model.TryAdd(key, value))
+            throw new FormatException($"line {lineNo}: {key} is set twice");
     }
 
     private static FreeModel ToModel(Dictionary<string, object> m, int n)
