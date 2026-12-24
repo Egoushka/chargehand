@@ -117,7 +117,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 lock (stdout)
                     lock (stderr)
                         said = stdout + "\n" + stderr;
-                return Kept(env, check, said, new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's processes for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed));
+                return Kept(env, check, said, new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's processes for {limit!.Value.TotalSeconds:0}s, longer than this repository's landings normally take from submit to verdict; it was killed", null, clock.Elapsed));
             }
             catch (OperationCanceledException)
             {
