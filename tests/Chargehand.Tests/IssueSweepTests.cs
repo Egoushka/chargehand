@@ -330,6 +330,7 @@ public sealed class IssueSweepTests : IDisposable
         await Sweep(repositories: App).RunAsync("manual", CancellationToken.None);
 
         Assert.Contains((App, 1, SweepLabels.NeedsYou), _github.LabelAdds);
+        Assert.Contains((App, 1, "agent:tried"), _github.LabelRemoves);
         Assert.Contains("needs the owner", Assert.Single(_github.RepoComments).Body);
     }
 
@@ -344,6 +345,7 @@ public sealed class IssueSweepTests : IDisposable
         var report = await Sweep(repositories: App).RunAsync("manual", CancellationToken.None);
 
         Assert.Contains((App, 1, "agent:tried"), _github.LabelAdds);
+        Assert.Contains((App, 1, SweepLabels.NeedsYou), _github.LabelRemoves);
         Assert.Empty(_github.RepoComments);
         Assert.Empty(report!.NeedsYouItems!);
         Assert.Equal((0, 1), (report.Repositories[0].NeedsYou, report.Repositories[0].Tried));
