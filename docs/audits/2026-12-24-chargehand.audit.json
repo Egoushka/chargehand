@@ -1,0 +1,461 @@
+{
+  "target": "chargehand",
+  "kind": "code",
+  "commit": "d324361a",
+  "date": "2026-12-24",
+  "profile": "quick",
+  "run_status": "incomplete",
+  "incomplete_reason": "quick pass: 5 units deferred",
+  "units": [
+    {
+      "id": "ledger-reliability",
+      "surface": "run log and its index",
+      "lens": "reliability",
+      "status": "covered",
+      "read": [
+        "src/Modules/Chargehand.Modules.Ledger/Api/JsonlRunLog.cs",
+        "src/Modules/Chargehand.Modules.Ledger/Api/RunLogIndex.cs",
+        "180 one-minute process samples from a live server"
+      ]
+    },
+    {
+      "id": "accounts-defects",
+      "surface": "free-model list reader",
+      "lens": "defects",
+      "status": "covered",
+      "read": [
+        "src/Modules/Chargehand.Modules.Accounts/Api/FreeModelCatalog.cs",
+        "server log, 23 hours"
+      ]
+    },
+    {
+      "id": "sweep-usage",
+      "surface": "issue sweep and its labels",
+      "lens": "usage",
+      "status": "covered",
+      "read": [
+        "src/Chargehand.Automation/IssueSweep.cs",
+        "src/Chargehand.Automation/IssueSweep.Repository.cs",
+        "src/Chargehand.Automation/SweepState.cs",
+        "labels of all 149 open issues"
+      ]
+    },
+    {
+      "id": "images-reliability",
+      "surface": "session images",
+      "lens": "reliability",
+      "status": "covered",
+      "read": [
+        "images/session/Dockerfile",
+        "images/session-jdk/Dockerfile",
+        "images/session-mise/Dockerfile",
+        "global.json"
+      ]
+    },
+    {
+      "id": "ci-reliability",
+      "surface": "CodeQL workflow and Dependabot",
+      "lens": "reliability",
+      "status": "covered",
+      "read": [
+        ".github/workflows/codeql.yml",
+        ".github/dependabot.yml",
+        "CodeQL runs on v0.23.0 and on main"
+      ]
+    },
+    {
+      "id": "tasks-usage",
+      "surface": "run outcomes and the continuation limit",
+      "lens": "usage",
+      "status": "covered",
+      "read": [
+        "src/Modules/Chargehand.Modules.Oversight/Api/ContinuationHistory.cs",
+        "src/Modules/Chargehand.Modules.Tasks/Api/TaskRunner.Learn.cs",
+        "25 pull requests opened by runs since 2026-11-29"
+      ]
+    },
+    {
+      "id": "pool-defects",
+      "surface": "pool database migration",
+      "lens": "defects",
+      "status": "covered",
+      "read": [
+        "src/Modules/Chargehand.Modules.Pool/Api/SqlitePoolStore.Migrate.cs",
+        "tests/Chargehand.Modules.Pool.Tests/PoolSweepTests.cs"
+      ]
+    },
+    {
+      "id": "landing-defects",
+      "surface": "landing service",
+      "lens": "defects",
+      "status": "covered",
+      "read": [
+        "src/Modules/Chargehand.Modules.Landing/Api/CheckRunner.cs",
+        "src/Modules/Chargehand.Modules.Landing/Api/CheckProcesses.cs",
+        "src/Modules/Chargehand.Modules.Landing/Api/LandingService.cs",
+        "landing queue and core leases on the live service, 2026-12-24"
+      ]
+    },
+    {
+      "id": "security",
+      "surface": "HTTP API, accounts and gateway",
+      "lens": "security",
+      "status": "deferred",
+      "reason": "not read in this quick pass"
+    },
+    {
+      "id": "console-ux",
+      "surface": "operator console beyond the Sweep screen",
+      "lens": "ux",
+      "status": "deferred",
+      "reason": "not read in this quick pass"
+    },
+    {
+      "id": "handover-defects",
+      "surface": "handover and integrator",
+      "lens": "defects",
+      "status": "deferred",
+      "reason": "not read in this quick pass"
+    },
+    {
+      "id": "structure",
+      "surface": "module boundaries and duplication",
+      "lens": "structure",
+      "status": "deferred",
+      "reason": "not read in this quick pass"
+    },
+    {
+      "id": "outside",
+      "surface": "comparable projects and upstream changelogs",
+      "lens": "outside",
+      "status": "deferred",
+      "reason": "not read in this quick pass"
+    }
+  ],
+  "findings": [
+    {
+      "fingerprint": "continuation-limit-locks-at-one",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "tasks-usage",
+      "title": "The follow-up limit locked itself at 1",
+      "claim": "A task cut off by its continuation limit counted as proof that continuations do not pay, so the learned limit fell to 1 and could not rise.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "https://github.com/Egoushka/chargehand/pulls",
+          "detail": "all 11 run pull requests since 2026-12-07 stopped at exactly 1 continuation; all are partial, none merged"
+        },
+        {
+          "type": "file",
+          "ref": "src/Modules/Chargehand.Modules.Oversight/Api/ContinuationHistory.cs",
+          "detail": "a partial task at level k counts against level k"
+        }
+      ],
+      "verification": {
+        "method": "Unit tests on the rule with eleven cut-off tasks",
+        "result": "limit 1 before the change, 2 after; the live learning records were not read",
+        "reproduced": true
+      },
+      "severity": "high",
+      "trigger": "a repository whose larger tasks need more than one follow-up session",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1398",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "share of run pull requests opened after the release that merge"
+    },
+    {
+      "fingerprint": "sweep-parks-tried-issues-on-owner",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "sweep-usage",
+      "title": "Issues the pool already tried were parked on the owner",
+      "claim": "An issue whose text was already queued got agent:needs-you although nothing in it needs the owner.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "https://github.com/Egoushka/chargehand/issues",
+          "detail": "91 of 149 open issues carry agent:needs-you on 2026-12-24; how many come from this path is not known"
+        },
+        {
+          "type": "file",
+          "ref": "src/Chargehand.Automation/IssueSweep.cs",
+          "detail": "an already queued text becomes a needs-owner verdict"
+        }
+      ],
+      "verification": {
+        "method": "Unit test plus the comments on four of the issues",
+        "result": "the label and the comment match this path in all four",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "a pool item ends without a pull request",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1394",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "open issues labelled agent:needs-you"
+    },
+    {
+      "fingerprint": "run-log-full-rescan",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "ledger-reliability",
+      "title": "A run list re-read the whole run log after every append",
+      "claim": "Every record was decoded again once anything was appended.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "live process samples",
+          "detail": "70 of 180 one-minute samples re-read about 23,800 records (342 MB); those minutes averaged 0.57 s of GC pause against 0.03 s"
+        }
+      ],
+      "verification": {
+        "method": "Unit test counting decoded records",
+        "result": "4 decoded where 3 were expected before the change; passes after",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "listing runs on a server with a long run log",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1391",
+      "effort": "M",
+      "tier": "fix",
+      "signal": "GC pause per minute"
+    },
+    {
+      "fingerprint": "free-model-list-provider-values",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "accounts-defects",
+      "title": "One boolean made the free-model list unusable",
+      "claim": "A value kind the reader did not know in a provider table refused the whole file, so no free model was offered.",
+      "evidence": [
+        {
+          "type": "log",
+          "ref": "server log",
+          "detail": "line 55: unsupported value true"
+        }
+      ],
+      "verification": {
+        "method": "Unit test with a boolean, decimal, array and nested table",
+        "result": "8 tests failed before, 93 pass after; the real list parses with 43 models, 15 routable",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "a provider table with a boolean, decimal or array",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1392",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "the log line stops"
+    },
+    {
+      "fingerprint": "session-image-lacks-pinned-sdk",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "images-reliability",
+      "title": "The session image lacked the SDK this repository pins",
+      "claim": "The final stage had only .NET 10 while global.json pins 11.0, so sessions downgraded or deleted global.json.",
+      "evidence": [
+        {
+          "type": "url",
+          "ref": "https://github.com/Egoushka/chargehand/pull/1388",
+          "detail": "a run deleted global.json and its build and aot checks failed"
+        },
+        {
+          "type": "file",
+          "ref": "images/session/Dockerfile",
+          "detail": "final stage from sdk:10.0"
+        }
+      ],
+      "verification": {
+        "method": "Test on the Dockerfile; the image build now checks the SDK itself",
+        "result": "the test fails on the old file and passes on the new one",
+        "reproduced": true
+      },
+      "severity": "high",
+      "trigger": "any session on this repository",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1393",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "run pull requests that touch global.json"
+    },
+    {
+      "fingerprint": "codeql-split-versions",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "ci-reliability",
+      "title": "CodeQL failed on every language",
+      "claim": "init and analyze were pinned at two versions, which the action refuses.",
+      "evidence": [
+        {
+          "type": "url",
+          "ref": "https://github.com/Egoushka/chargehand/actions/runs/51591675016",
+          "detail": "all four languages pass on main after the fix"
+        }
+      ],
+      "verification": {
+        "method": "Ran the workflow on main after the change",
+        "result": "success",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "a release tag or the weekly run",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1393",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "CodeQL result on the next tag"
+    },
+    {
+      "fingerprint": "pool-migration-race",
+      "verdict": "rejected",
+      "kind": "defect",
+      "unit": "pool-defects",
+      "title": "Two openers race the pool migration",
+      "claim": "Issue 1043 says two processes can both run the migration.",
+      "evidence": [
+        {
+          "type": "file",
+          "ref": "src/Modules/Chargehand.Modules.Pool/Api/SqlitePoolStore.Migrate.cs",
+          "detail": "reads the version again inside BEGIN IMMEDIATE"
+        }
+      ],
+      "verification": {
+        "method": "Read the code and its test",
+        "result": "already fixed, with a test that opens one file six times at once",
+        "reproduced": false
+      },
+      "rejection_reason": "Already fixed on main; the issue was closed."
+    },
+    {
+      "fingerprint": "pr-body-home-paths",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "tasks-usage",
+      "title": "Run pull requests published home paths",
+      "claim": "A run's pull request quotes the task's goal, which may name files under a home directory on the machine that queued it.",
+      "evidence": [
+        {
+          "type": "url",
+          "ref": "https://github.com/Egoushka/chargehand/pull/1290",
+          "detail": "the body held an absolute home path"
+        },
+        {
+          "type": "file",
+          "ref": "src/Modules/Chargehand.Modules.Tasks/Api/TaskRunner.FollowUp.cs",
+          "detail": "GoalSection copies the goal into the body"
+        }
+      ],
+      "verification": {
+        "method": "Unit test on opening and editing a pull request",
+        "result": "2 cases failed before the change, 92 tests pass after",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "a goal that names a file by absolute path, in a public repository",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1402",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "run pull requests whose body holds a home path"
+    },
+    {
+      "fingerprint": "overview-pool-test-race",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "ci-reliability",
+      "title": "One racing test failed CI on unrelated pull requests",
+      "claim": "The test server ticked the pool in the background while the test ticked it too, so the item's reason changed under the assertion.",
+      "evidence": [
+        {
+          "type": "url",
+          "ref": "https://github.com/Egoushka/chargehand/pull/1361",
+          "detail": "ConsoleOverviewPoolTests expected ceiling, got starter; the same on 1362, 1389 and 1398"
+        }
+      ],
+      "verification": {
+        "method": "Read four failed CI logs",
+        "result": "the same assertion failed on all four",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "the background tick lands inside the test",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1404",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "CI failures naming this test"
+    },
+    {
+      "fingerprint": "context-checkpoint-fills-early",
+      "verdict": "needs_validation",
+      "kind": "risk",
+      "unit": "tasks-usage",
+      "title": "Sessions reach the context checkpoint before they finish",
+      "claim": "12 of 18 partial pull requests stopped at the context checkpoint, one after 24 turns.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "https://github.com/Egoushka/chargehand/pulls",
+          "detail": "stops: 12 context, 4 spend, 2 wall clock"
+        }
+      ],
+      "verification": {
+        "method": "Counted the stop line in each pull request body",
+        "result": "the count holds; the cause of the fast growth was not read",
+        "reproduced": false
+      },
+      "missing_fact": "what fills the context in the first turns of a stopped session (its transcript)",
+      "effort": "M",
+      "signal": "turns per session before a context checkpoint"
+    },
+    {
+      "fingerprint": "landing-check-outlives-its-kill",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "landing-defects",
+      "title": "A cancelled or hung landing check kept running",
+      "claim": "Only the wrapper was killed; its command had a process group of its own and went on holding its cores.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "landing service core leases, 2026-12-24",
+          "detail": "a check cancelled at 16:37 still renewed its lease at 17:15; 7 of 24 cores were held by such processes at 17:22"
+        }
+      ],
+      "verification": {
+        "method": "Cancel a check whose command detached with set -m or setsid",
+        "result": "the command survived before the change and is gone after it",
+        "reproduced": true
+      },
+      "severity": "high",
+      "trigger": "a check is cancelled, superseded or judged hung",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1419",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "core leases older than an hour"
+    },
+    {
+      "fingerprint": "landing-queue-serial-checks",
+      "verdict": "confirmed",
+      "kind": "defect",
+      "unit": "landing-defects",
+      "title": "Waiting changes were checked one after another",
+      "claim": "The service started the next check only when the one before had landed.",
+      "evidence": [
+        {
+          "type": "number",
+          "ref": "landing service queue, 2026-12-24",
+          "detail": "after the fix three waiting changes landed within 28 seconds"
+        }
+      ],
+      "verification": {
+        "method": "Read the queue on the live service before and after",
+        "result": "checks of waiting changes run at the same time after the change",
+        "reproduced": true
+      },
+      "severity": "medium",
+      "trigger": "two or more changes wait at once",
+      "fix": "https://github.com/Egoushka/chargehand/pull/1409",
+      "effort": "S",
+      "tier": "fix",
+      "signal": "time a change waits in the queue"
+    }
+  ]
+}
