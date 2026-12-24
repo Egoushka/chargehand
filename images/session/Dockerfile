@@ -1,4 +1,4 @@
-# The image a driven writing session runs in (ADR 0039): the .NET 10 SDK, Node, Python, git, Claude Code and Codex at the profile's pinned versions, the
+# The image a driven writing session runs in (ADR 0039): the .NET 10 and 11 SDKs, Node, Python, git, Claude Code and Codex at the profile's pinned versions, the
 # chargehand plugin and the `chargehand session` driver. No Docker client, no cloud CLI, no credential. Build from the repository root:
 #   docker build -f images/session/Dockerfile -t chargehand-session .
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
@@ -7,6 +7,10 @@ COPY . .
 RUN dotnet publish src/Chargehand.Cli -c Release -o /out
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0
+# The SDK this repository's global.json pins, beside the base's 10.0, whose runtime the net10.0 tests need. A session without it edits or deletes global.json to make `dotnet` run (#1343).
+COPY --from=build /usr/share/dotnet /usr/share/dotnet
+COPY global.json /tmp/sdk-pin/
+RUN cd /tmp/sdk-pin && dotnet --version && dotnet --list-runtimes | grep -q '^Microsoft.NETCore.App 10\.' && rm -r /tmp/sdk-pin
 # claude_code.version in the profile must be satisfied by this: an exact string, or `>=X.Y.Z` to take X.Y.Z and
 # newer of major X without a matching profile change — prefer `>=` where this argument moves on its own schedule
 # (the adapter refuses to run otherwise, ADR 0020).
