@@ -10,7 +10,7 @@
 
   <!-- The store is SQLite, as the event log's is (ADR 0090). -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
   </ItemGroup>
 
 </Project>
