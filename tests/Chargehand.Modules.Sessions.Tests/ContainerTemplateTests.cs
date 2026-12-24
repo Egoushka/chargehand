@@ -26,7 +26,8 @@ public class ContainerTemplateTests
         Assert.Equal("512", After("--pids-limit"));
         Assert.Equal("4096m", After("--memory"));
         Assert.Equal("8192m", After("--memory-swap"));
-        Assert.Equal("2", After("--cpus"));
+        Assert.Equal("interactive.slice", After("--cgroup-parent"));
+        Assert.DoesNotContain("--cpus", args);
         Assert.Equal("net-batch-1", After("--network"));
         Assert.Equal("chargehand.run=run-1", After("--label"));
         Assert.Contains("--init", args);

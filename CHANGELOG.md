@@ -1,6 +1,26 @@
 # Changelog
 
 
+## v0.23.1 (2026-12-24)
+
+### Fixes
+- **landing:** A service stop leaves running landings to run again, not cancelled (#1385)
+- **console:** Keep dependency select within the phone width (#1386)
+- **landing:** Say landed only when GitHub has the commit (#1387)
+- **accounts:** Keep the free-model list when a provider table holds a boolean, decimal or array (#1392)
+- **images:** Put the pinned .NET SDK in the session image and pin both CodeQL actions at one version (#1393)
+
+### Other
+- Add the question form, upgrade notes and clean-install workflow (#1383)
+- Fix two dead links in the public guide (#1390)
+- Bump docker from 29.10.1-cli to 29.10.2-cli (#1395)
+- Bump the modelcontextprotocol group with 3 updates (#1399)
+
+### Performance
+- **ledger:** List runs from compact rows and decode only new log lines (#1391)
+
+
+
 ## v0.23.0 (2026-12-23)
 
 ### Features

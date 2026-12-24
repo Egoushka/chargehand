@@ -37,6 +37,7 @@ internal static class LandCommand
             ProofProver: Environment.GetEnvironmentVariable("TCACHE_PROVER"))
         {
             Statuses = new GhCommitStatuses(),
+            CheckAhead = 3,     // a starting value: `ws land flow` shows how long a queue still waits
         };
         var service = new LandingService(options, new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
         runner.SilenceLimit = service.SlowestLanding;
