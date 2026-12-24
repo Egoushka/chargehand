@@ -74,7 +74,7 @@ public sealed class GitHubPullRequests(HttpClient http, Func<CancellationToken, 
         var token = await TokenAsync(ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"repos/{Uri.EscapeDataString(repo.Owner)}/{Uri.EscapeDataString(repo.Name)}/pulls")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new DraftPullRequest(title, head, @base, body, Draft: true, MaintainerCanModify: false), ForgeJsonContext.Default.DraftPullRequest), Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(new DraftPullRequest(PublicText.Of(title), head, @base, PublicText.Of(body), Draft: true, MaintainerCanModify: false), ForgeJsonContext.Default.DraftPullRequest), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -115,7 +115,7 @@ public sealed class GitHubPullRequests(HttpClient http, Func<CancellationToken, 
         var token = await TokenAsync(ct);
         using var request = new HttpRequestMessage(HttpMethod.Patch, $"repos/{Uri.EscapeDataString(repo.Owner)}/{Uri.EscapeDataString(repo.Name)}/pulls/{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}")
         {
-            Content = new StringContent(JsonSerializer.Serialize(new TitleAndBody(title, body), ForgeJsonContext.Default.TitleAndBody), Encoding.UTF8, "application/json"),
+            Content = new StringContent(JsonSerializer.Serialize(new TitleAndBody(PublicText.Of(title), PublicText.Of(body)), ForgeJsonContext.Default.TitleAndBody), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

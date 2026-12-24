@@ -57,6 +57,29 @@ public class GitHubPullRequestsTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("Brief: /home/alice/work/scratch/brief.md slice 1.", "Brief: ~/work/scratch/brief.md slice 1.")]
+    [InlineData("see `/Users/bob.s/Projects/app`, then /root/.config/x", "see `~/Projects/app`, then ~/.config/x")]
+    [InlineData("the route /home/index.html and GET /Users/{id}", "the route /home/index.html and GET /Users/{id}")]
+    [InlineData("https://example.test/home/alice/page and src/home/alice/x.cs", "https://example.test/home/alice/page and src/home/alice/x.cs")]
+    public async Task A_home_directory_never_reaches_a_pull_request(string written, string published)
+    {
+        // The body quotes the task's goal, and a goal may name files on the machine that queued it; the repository may be public.
+        var handler = new Recorder();
+        var client = Client(handler);
+
+        await client.CreateDraftAsync(new RemoteRepository("o", "r"), "chargehand/run1", "main", written, written, default);
+        await client.EditAsync(new RemoteRepository("o", "r"), 7, written, written, default);
+
+        Assert.Equal(2, handler.Requests.Count);
+        foreach (var request in handler.Requests)
+        {
+            using var doc = JsonDocument.Parse(request.Body!);
+            Assert.Equal(published, doc.RootElement.GetProperty("title").GetString());
+            Assert.Equal(published, doc.RootElement.GetProperty("body").GetString());
+        }
+    }
+
     private sealed class Sequence : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Url)> Requests { get; } = [];
