@@ -49,6 +49,8 @@ public static class LandingWire
         Commands(w, "checks", s.Checks);
         if (s.Derive is { Count: > 0 })
             Commands(w, "derive", s.Derive);
+        if (s.Statuses.Count > 0)
+            Commands(w, "statuses", s.Statuses);
         w.WriteBoolean("incident", s.Incident);
         w.WriteBoolean("revert", s.IsRevert);
         if (s.BoardItemId is not null)
@@ -73,7 +75,10 @@ public static class LandingWire
             return null;
         }
         string? boardItemId = e.TryGetProperty("board_item_id", out var boardId) && boardId.ValueKind == JsonValueKind.String ? boardId.GetString() : null;
-        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId, ReadCommands(e, "derive"));
+        return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId, ReadCommands(e, "derive"))
+        {
+            Statuses = ReadCommands(e, "statuses"),
+        };
     }
 
     private static void Commands(Utf8JsonWriter w, string name, IReadOnlyList<LandingCheck> commands)

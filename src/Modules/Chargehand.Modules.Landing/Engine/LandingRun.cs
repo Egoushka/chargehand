@@ -87,7 +87,9 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         {
             // GitHub first, main second: main never runs ahead of the saved copy. A refused or unreachable push holds the landing
             // with its reason and leaves main where it was, so the next landing starts from the same base.
-            var push = await PushMirrorAsync(repo, merged.Commit!, ct, stop);
+            var push = sub.Statuses.Count > 0 && excluded.Count == 0
+                ? await PushWithStatusesAsync(repo, sub, merged.Commit!, ct, stop)
+                : await PushMirrorAsync(repo, merged.Commit!, ct, stop);
             if (push.State == PushState.Raced && remote is not null && (lastRemote is null || remote != lastRemote))
                 return new Step(null, remote);
             if (push.State != PushState.Pushed)
@@ -194,6 +196,36 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
     {
         Stage(sub, "mirror-" + MirrorReason(push.State), DiffScan.Redact(push.Message, options.Literals ?? []).Text);
         return MirrorVerdict(sub, push, options.Literals ?? []);
+    }
+
+    /// <summary>For a repository whose rules on GitHub ask for passing statuses: GitHub takes a status only for a commit it has, so the commit goes to a side
+    /// branch, gets the statuses its checks earned, and then main moves to it. GitHub's rule still decides.</summary>
+    private async Task<PushResult> PushWithStatusesAsync(ServiceRepo repo, LandSubmission sub, string commit, CancellationToken ct, CancellationToken stop)
+    {
+        if (options.Statuses is not { } statuses)
+            return new PushResult(PushState.Failed, "this service cannot post the statuses the submission asks for");
+        var side = "landing/" + sub.Id;
+        var saved = await mirror!.PushAsync(repo.Dir, commit, side, ct);
+        if (saved.State == PushState.Raced)   // left behind by an earlier try that ended in the middle
+        {
+            await mirror.DeleteAsync(repo.Dir, side, ct);
+            saved = await mirror.PushAsync(repo.Dir, commit, side, ct);
+        }
+        if (saved.State != PushState.Pushed)
+            return saved;
+        try
+        {
+            await statuses.PostAsync(sub.Repo, commit, sub.Statuses, ct);
+            return await PushMirrorAsync(repo, commit, ct, stop);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return new PushResult(PushState.Failed, "a required status was not posted: " + e.Message);
+        }
+        finally
+        {
+            await mirror.DeleteAsync(repo.Dir, side, CancellationToken.None);
+        }
     }
 
     private async Task<PushResult> PushMirrorAsync(ServiceRepo repo, string commit, CancellationToken ct, CancellationToken stop)

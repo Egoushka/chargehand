@@ -8,7 +8,18 @@ namespace Chargehand.Modules.Landing.Api;
 /// <param name="Derive">Commands that regenerate files derived from what the change touched, run on the merged commit before the scan and the checks
 /// (<c>{base}</c> is the service main before the landing). What they commit lands with the change; nothing new means nothing lands extra.</param>
 public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false, string? BoardItemId = null,
-    IReadOnlyList<LandingCheck>? Derive = null);
+    IReadOnlyList<LandingCheck>? Derive = null)
+{
+    /// <summary>The commit statuses GitHub's rules ask for on main (<c>Id</c> is the context, <c>Command</c> its description). They are posted for the
+    /// landed commit only after the checks passed on it, with nothing excluded; empty for a repository whose main has no such rule.</summary>
+    public IReadOnlyList<LandingCheck> Statuses { get; init; } = [];
+}
+
+/// <summary>Posts passing commit statuses for a commit GitHub already has. Throws when one was not accepted.</summary>
+public interface ILandingStatuses
+{
+    Task PostAsync(string repo, string commit, IReadOnlyList<LandingCheck> statuses, CancellationToken ct);
+}
 
 public enum LandOutcome { Landed, Rejected, Held }
 
@@ -67,4 +78,7 @@ public sealed record LandingOptions(
 {
     /// <summary>Waits between retries of a push the network or GitHub did not answer. Three retries by default: a landing waits about a minute, then is held.</summary>
     public IReadOnlyList<TimeSpan>? MirrorRetryDelays { get; init; }
+
+    /// <summary>Who posts the statuses a submission asks for. Without one, such a submission is held.</summary>
+    public ILandingStatuses? Statuses { get; init; }
 }
