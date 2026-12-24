@@ -25,54 +25,23 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     private const string Setsid = "/usr/bin/setsid";
 
     /// <summary>How long a repository's check may show no sign of life, from that repository's own record (null: no record, so no cut). Set by the host
-    /// after it has built the service. A sign of life is a chunk of output or any change in the CPU time of the check's process group.</summary>
+    /// after it has built the service. A sign of life is a chunk of output or any change in the CPU time of the processes it started.</summary>
     public Func<string, TimeSpan?>? SilenceLimit { get; set; }
 
     /// <summary>Where the full output of a failed check is kept, one file per tree and check (null: only the tail is carried). The verdict's tail ends with the path,
     /// so a red that needs more than 40 lines can be read after the fact (2026-12-14: a 26-test failure could not be read in full).</summary>
     public string? OutputDir { get; set; }
 
-    /// <summary>CPU ticks (user + system) of every live process in the group; any change is life. Zero when /proc cannot be read.</summary>
-    internal static long GroupCpu(int group)
+    private static async Task WatchAsync(int root, TimeSpan limit, Func<long> seen, CancellationTokenSource hung, CancellationToken stop)
     {
-        long sum = 0;
-        try
-        {
-            foreach (var dir in Directory.EnumerateDirectories("/proc"))
-            {
-                if (!int.TryParse(Path.GetFileName(dir), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
-                    continue;
-                string stat;
-                try
-                {
-                    stat = File.ReadAllText(Path.Combine(dir, "stat"));
-                }
-                catch (IOException)
-                {
-                    continue;   // gone between the listing and the read
-                }
-                var f = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');   // state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime
-                if (f.Length > 12 && int.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture) == group)
-                    sum += long.Parse(f[11], System.Globalization.CultureInfo.InvariantCulture) + long.Parse(f[12], System.Globalization.CultureInfo.InvariantCulture);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentOutOfRangeException)
-        {
-            return 0;
-        }
-        return sum;
-    }
-
-    private static async Task WatchAsync(int group, TimeSpan limit, Func<long> seen, CancellationTokenSource hung, CancellationToken stop)
-    {
-        var last = (Cpu: GroupCpu(group), Seen: seen());
+        var last = (Cpu: CheckProcesses.Cpu(root), Seen: seen());
         var alive = Stopwatch.StartNew();
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 await Task.Delay(limit / 10, stop);
-                var now = (Cpu: GroupCpu(group), Seen: seen());
+                var now = (Cpu: CheckProcesses.Cpu(root), Seen: seen());
                 if (now != last)
                 {
                     last = now;
@@ -91,16 +60,13 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         }
     }
 
-    /// <summary>Ends the check and everything in its group, at once and for good. A check that already ended leaves nothing to end.</summary>
+    /// <summary>Ends the check and everything it started, at once and for good. A check that already ended leaves nothing to end.</summary>
     private static void EndGroup(Process p, bool grouped)
     {
         try
         {
             if (grouped)
-            {
-                using var kill = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-KILL", "--", "-" + p.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) }, RedirectStandardError = true });
-                kill?.WaitForExit();
-            }
+                CheckProcesses.Kill(p.Id);
             p.Kill(entireProcessTree: true);
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -115,7 +81,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         var clock = Stopwatch.StartNew();
         if (args.Count == 0)
             return new CheckRun(false, [], "empty command", null, clock.Elapsed);
-        // Its own session and process group (setsid execs in place when it is not a group leader, so the pid is the group id): ending the check ends
+        // Its own session (setsid execs in place when it is not a group leader, so the pid is the session id): ending the check ends
         // everything it started, and nothing it left behind keeps the pipes or the service's lock (chargehand#1274, a check hung 50 minutes).
         var grouped = OperatingSystem.IsLinux() && File.Exists(Setsid);
         var psi = new ProcessStartInfo(grouped ? Setsid : args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
@@ -150,7 +116,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 lock (stdout)
                     lock (stderr)
                         said = stdout + "\n" + stderr;
-                return Kept(env, check, said, new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's process group for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed));
+                return Kept(env, check, said, new CheckRun(false, [], Tail(said) + $"\ncheck-hung: no output and no CPU from the check's processes for {limit!.Value.TotalSeconds:0}s, the longest this repository's landings have taken; it was killed", null, clock.Elapsed));
             }
             catch (OperationCanceledException)
             {

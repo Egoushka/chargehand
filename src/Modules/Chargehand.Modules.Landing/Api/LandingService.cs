@@ -168,7 +168,7 @@ public sealed partial class LandingService
 
     private static string Field(Dictionary<string, string[]> row, string key) => row.TryGetValue(key, out var v) && v.Length > 0 ? v[0] : "";
 
-    /// <summary>Ends one landing: a queued one leaves its queue, a running one has its check's whole process group killed; either gets a recorded
+    /// <summary>Ends one landing: a queued one leaves its queue, a running one has everything its check started killed; either gets a recorded
     /// verdict (rejected, reason <c>cancelled</c>), so its submitter wakes. -> what was done.</summary>
     public string Cancel(string id)
     {
@@ -190,7 +190,7 @@ public sealed partial class LandingService
             {
                 run.CancelledByOwner = true;
                 run.Ending.Cancel();
-                return "cancelling: it is running, its check's process group is being killed";
+                return "cancelling: it is running, everything its check started is being killed";
             }
         }
         if (queued is null)
@@ -298,7 +298,7 @@ public sealed partial class LandingService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            result = Fail(sub, LandOutcome.Rejected, "cancelled", "ended by land cancel: the check's whole process group was killed");
+            result = Fail(sub, LandOutcome.Rejected, "cancelled", "ended by land cancel: everything the check started was killed");
         }
         catch (InvalidSubmissionException e)
         {
