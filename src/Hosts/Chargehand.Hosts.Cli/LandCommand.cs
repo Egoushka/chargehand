@@ -40,7 +40,7 @@ internal static class LandCommand
             CheckAhead = 3,     // a starting value: `ws land flow` shows how long a queue still waits
         };
         var service = new LandingService(options, new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
-        runner.SilenceLimit = service.SlowestLanding;
+        runner.SilenceLimit = service.NormalLimit;
         var back = service.Recover();
         if (back > 0)
             Console.WriteLine($"land: put back {back} landing(s) that had no verdict when the last server ended");

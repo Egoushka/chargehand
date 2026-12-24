@@ -798,14 +798,26 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_repositorys_silence_limit_is_its_slowest_landed_landing_and_none_before_the_first()
+    public async Task A_repositorys_silence_limit_comes_from_its_own_landings_and_there_is_none_before_the_first()
     {
-        Assert.Null(_svc.SlowestLanding(Repo));
+        Assert.Null(_svc.NormalLimit(Repo));
         await _svc.SubmitAsync(Change("first", ("a.txt", "ONE\ntwo\nthree\n")));
-        var slowest = _svc.SlowestLanding(Repo);
-        Assert.NotNull(slowest);
-        Assert.True(slowest > TimeSpan.Zero);
-        Assert.Null(_svc.SlowestLanding("other/repo"));
+        var limit = _svc.NormalLimit(Repo);
+        Assert.NotNull(limit);
+        Assert.True(limit > TimeSpan.Zero);
+        Assert.Null(_svc.NormalLimit("other/repo"));
+    }
+
+    [Fact]
+    public void One_very_slow_landing_does_not_give_every_later_hang_the_same_time()
+    {
+        // 2026-12-24: one landing took 67 minutes, and the limit was the slowest landing ever, so a hung check could hold the queue for as long.
+        double[] usual = [40, 50, 55, 60, 65, 70, 80, 90];
+        var limit = LandingService.UpperFence([.. usual, 4000])!.Value;
+        Assert.InRange(limit, 90, 300);
+        Assert.Equal(133.75, LandingService.UpperFence([.. usual, 4000])!.Value, 3);   // statistics.quantiles in Python gives the same quartiles
+        Assert.Null(LandingService.UpperFence([]));
+        Assert.Equal(30, LandingService.UpperFence([10, 30, 20]));   // too few for quartiles: the longest
     }
 
     [Fact]
