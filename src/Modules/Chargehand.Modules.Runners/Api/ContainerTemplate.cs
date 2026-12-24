@@ -75,7 +75,9 @@ public static partial class ContainerTemplate
             "--pids-limit", spec.Pids.ToString(CultureInfo.InvariantCulture),
             "--memory", $"{spec.MemoryMb.ToString(CultureInfo.InvariantCulture)}m",
             "--memory-swap", $"{(2 * spec.MemoryMb).ToString(CultureInfo.InvariantCulture)}m",
-            "--cpus", spec.Cpus.ToString("0.##", CultureInfo.InvariantCulture),
+            // I5: driven sessions are interactive work; join the interactive slice and share by CPU weight, with no CPU quota
+            // (CFS throttle from a hard cap counted as production PSI while cores sat idle).
+            "--cgroup-parent", "interactive.slice",
             "--network", spec.Network,
             "-v", $"{spec.WorkVolume}:/work",
             "-v", $"{spec.OutVolume}:/out",
