@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v0.25.0 (2026-12-24)
+
+### Features
+- **landing:** Build and release machinery waits behind incidents and reverts, ahead of the rest (#1424)
+
+### Fixes
+- **landing:** A hung check is stopped at the repo's normal landing time, not its slowest ever (#1425)
+- **batches:** Run the chain a stalled task is split into
+
+### Other
+- **audits:** Chargehand audit of 2026-12-24
+- Run the fake agent and sandbox tests on a machine without ICU (#1423)
+- Skip the review-script tests where curl is not installed
+
+
+
 ## v0.24.0 (2026-12-24)
 
 ### Features
