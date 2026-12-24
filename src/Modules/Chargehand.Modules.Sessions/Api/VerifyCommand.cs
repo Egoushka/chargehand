@@ -60,8 +60,11 @@ public static class VerifyCommand
     /// <summary>`scripts/check.sh`, with a Node install step first when the repository has a `package.json` (issue #911): without
     /// one, the first run has no `node_modules`, and a tool the script calls through `npx` (as chargehand's own `check.sh` calls
     /// Biome) finds no local binary and fetches an unrelated same-named package from the registry instead of running the real one.</summary>
-    private static string[] CheckScript(string dir) =>
-        RepositoryDetector.NodeInstall(dir) is { } install ? ["sh", "-c", $"{install} && sh scripts/check.sh"] : ["sh", "scripts/check.sh"];
+    private static string[] CheckScript(string dir)
+    {
+        var shell = RepositoryDetector.ScriptShell(dir, "scripts/check.sh");
+        return RepositoryDetector.NodeInstall(dir) is { } install ? ["sh", "-c", $"{install} && {shell} scripts/check.sh"] : [shell, "scripts/check.sh"];
+    }
 
     /// <summary>check, not test: ktlint and detekt (the lint tools of a JVM/Android build, the session-jdk image has the JDK and
     /// Gradle for, ADR 0048) bind their verification tasks to Gradle's check task by default.</summary>
@@ -95,10 +98,15 @@ public static class VerifyCommand
                 continue;
             foreach (var run in RunSteps(File.ReadAllLines(file)))
                 if (RepositoryReadiness.RunsTests([run]) && !PublishingWords.Any(w => run.Contains(w, StringComparison.OrdinalIgnoreCase)))
-                    return ["sh", "-c", run];
+                    return ["sh", "-c", BuildsItself(run)];
         }
         return null;
     }
+
+    /// <summary>The step without <c>--no-build</c> and <c>--no-restore</c>: in the workflow an earlier step restored and built, here the step runs alone in a fresh container, where
+    /// <c>dotnet test --no-build</c> finds no test projects and fails a good branch.</summary>
+    private static string BuildsItself(string run) =>
+        run.Replace(" --no-build", "", StringComparison.Ordinal).Replace(" --no-restore", "", StringComparison.Ordinal);
 
     /// <summary>The body of every <c>run:</c> step of a workflow file (<c>- run:</c> or under <c>- name:</c>): a single line as is; a <c>|</c> block as the script it is, its lines kept (a loop, a conditional,
     /// a comment or a continuation is not a command list, issue #750) under <c>set -e</c>, as the forge's own shell stops at the first failing line; a <c>&gt;</c> block folded

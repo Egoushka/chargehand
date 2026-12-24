@@ -52,13 +52,21 @@ public static partial class RepositoryDetector
         return new RepositoryScan(ecosystems, verify);
     }
 
+    /// <summary>The shell a repository's script names in its first line: <c>bash</c> for a bash script, else <c>sh</c>. Debian's <c>sh</c> is dash, which stops at
+    /// <c>set -o pipefail</c> before a single check runs.</summary>
+    public static string ScriptShell(string directory, string script)
+    {
+        var first = File.ReadLines(Path.Combine(directory, script)).FirstOrDefault() ?? "";
+        return first.StartsWith("#!", StringComparison.Ordinal) && first.Contains("bash", StringComparison.Ordinal) ? "bash" : "sh";
+    }
+
     private static void AddScripts(string directory, HashSet<string> files, List<VerifyCandidate> verify)
     {
         var scripts = Names(Path.Combine(directory, "scripts"));
         if (scripts.Contains("check.sh"))
-            verify.Add(new(["sh", "scripts/check.sh"], "scripts/check.sh"));
+            verify.Add(new([ScriptShell(directory, "scripts/check.sh"), "scripts/check.sh"], "scripts/check.sh"));
         foreach (var script in scripts.Where(s => s.StartsWith("test", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
-            verify.Add(new(script.EndsWith(".sh", StringComparison.Ordinal) ? ["sh", $"scripts/{script}"] : [$"./scripts/{script}"], $"scripts/{script}"));
+            verify.Add(new(script.EndsWith(".sh", StringComparison.Ordinal) ? [ScriptShell(directory, $"scripts/{script}"), $"scripts/{script}"] : [$"./scripts/{script}"], $"scripts/{script}"));
         if (files.Contains("Makefile") && HasTestTarget(Path.Combine(directory, "Makefile")))
             verify.Add(new(["make", "test"], "Makefile test target"));
     }

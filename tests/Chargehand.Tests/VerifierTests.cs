@@ -83,6 +83,35 @@ public class VerifierTests
         Assert.Equal("detected", plan.Source);
     }
 
+    /// <summary>Debian's sh is dash: `sh scripts/check.sh` on a bash script stopped at `set -o pipefail` before one check ran, and the finished work was dropped.</summary>
+    [Theory]
+    [InlineData("#!/usr/bin/env bash", "bash")]
+    [InlineData("#!/bin/bash", "bash")]
+    [InlineData("#!/bin/sh", "sh")]
+    [InlineData("# no interpreter line", "sh")]
+    public void A_check_script_runs_in_the_shell_its_first_line_names(string first, string shell)
+    {
+        using var dir = new TempDir();
+        dir.Write("scripts/check.sh", first + "\nset -eu\n");
+        Assert.Equal([shell, "scripts/check.sh"], VerifyCommand.Resolve(null, dir.Path)!.Argv);
+        Assert.Equal([shell, "scripts/check.sh"], VerifyCommand.Declared(null, dir.Path)!.Argv);
+    }
+
+    /// <summary>The workflow builds in an earlier step; the verification container runs the test step alone, where --no-build finds no test projects.</summary>
+    [Fact]
+    public void A_test_step_that_relies_on_an_earlier_build_step_builds_itself()
+    {
+        using var dir = new TempDir();
+        dir.Write(".github/workflows/ci.yml", """
+            jobs:
+              test:
+                steps:
+                  - run: dotnet build -c Release --no-restore
+                  - run: dotnet test -c Release --no-build --no-restore
+            """);
+        Assert.Equal(["sh", "-c", "dotnet test -c Release"], VerifyCommand.Resolve(null, dir.Path)!.Argv);
+    }
+
     /// <summary>Issue #911: a bare <c>sh scripts/check.sh</c> runs with no <c>node_modules</c>; a tool it calls through <c>npx</c> then
     /// fetches an unrelated same-named package from the registry instead of running the real one.</summary>
     [Theory]
