@@ -94,12 +94,14 @@ internal sealed class ServiceRepo(string dir, string branch)
         var dir = Path.Combine(root, "work", repoName.Replace('/', '_'), label);
         if (File.Exists(Path.Combine(dir, ".git")))
         {
-            await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
+            var moved = await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
             await GitRunner.RunAsync(dir, ["clean", "-fdq"], ct);
-            return dir;
+            if (moved.ExitCode == 0 && (await GitRunner.RunAsync(dir, ["rev-parse", "HEAD"], ct)).Stdout.Trim() == await GitAsync(ct, "rev-parse", commit + "^{commit}"))
+                return dir;
         }
-        if (Directory.Exists(dir))
-            Directory.Delete(dir, recursive: true);
+        // A git killed in the middle leaves its lock, and then every later checkout here fails with the old files in place: a check would pass on another
+        // change's tree. The directory is only ever used by one run at a time, so it is made again.
+        await WorktreeRemoveAsync(dir, ct);
         Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
         await WorktreeAddAsync(dir, commit, ct);
         return dir;
@@ -109,6 +111,8 @@ internal sealed class ServiceRepo(string dir, string branch)
 
     public async Task WorktreeRemoveAsync(string path, CancellationToken ct)
     {
+        // A git killed inside `worktree add` leaves its entry locked, and a locked entry is neither removed nor pruned: no checkout could be made here again.
+        await TryAsync(null, ct, "worktree", "unlock", path);
         await TryAsync(null, ct, "worktree", "remove", "--force", path);
         if (Directory.Exists(path))
             Directory.Delete(path, recursive: true);

@@ -13,7 +13,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     private int _runs;
     private readonly List<string> _excluded = [];
 
-    public async Task<CheckOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    public async Task<CheckOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, EarlyRun? early = null)
     {
         if (sub.Checks.Count == 0)
             return new CheckOutcome(null, [], 0);
@@ -24,8 +24,12 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
-                dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, "merged", ct);
-                var run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
+                if (run is null)
+                {
+                    dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, "merged", ct);
+                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                }
                 if (run.Infra is not null)
                     return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
                 verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
@@ -35,6 +39,17 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
                 return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
         }
         return Done(null);
+    }
+
+    /// <summary>What the check came to when it ran before this change's turn, on this same main and tree; null when it has to run now.</summary>
+    private async Task<CheckRun?> EarlyAsync(EarlyRun early, LandSubmission sub, LandingCheck check, CancellationToken ct)
+    {
+        var run = await early.ResultAsync(check, ct);
+        if (run is null)
+            return null;
+        _runs++;
+        ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["checked-ahead"], ["detail"] = [check.Id] });
+        return run;
     }
 
     private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs);
@@ -90,7 +105,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
-    private async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
     {
         var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
         string? last = null;
