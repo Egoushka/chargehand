@@ -352,7 +352,7 @@ function sessionsOf(
       end: stop,
       status,
       continuation: i > 0,
-      title: `${task.id}, session ${i + 1}: ${formatClock(start)} to ${last && task.state === 'running' ? 'now' : formatClock(stop)}${last ? '' : ', stopped, continued'}`,
+      title: `${task.id} · S${i + 1}: ${formatClock(start)} to ${last && task.state === 'running' ? 'now' : formatClock(stop)}${last ? '' : ', stopped, continued'}`,
     };
   });
 }

@@ -39,11 +39,12 @@ export function NavItem({
       className="ch-nav"
       href={href}
       aria-current={current ? 'page' : undefined}
-      aria-label={count ? `${label}, ${count} waiting` : label}
+      aria-label={count ? `${label} ${count} waiting` : label}
       onClick={(event) => followLink(event, onNavigate)}
     >
       <Icon name={icon} />
-      <span className="ch-nav__label">{label}</span>
+      {/* The space keeps the count a word of its own in the text the label has to repeat (WCAG 2.5.3). */}
+      <span className="ch-nav__label">{count ? `${label} ` : label}</span>
       {count ? <Count value={count} tone={tone === 'accent' ? 'accent' : undefined} /> : null}
     </a>
   );
@@ -106,7 +107,7 @@ export function TabBarItem({ icon, label, href, current, count, onNavigate }: Ta
   const body = (
     <>
       <Icon name={icon} />
-      {label}
+      {count ? `${label} ` : label}
       {count ? <Count value={count} tone="accent" /> : null}
     </>
   );
@@ -114,7 +115,7 @@ export function TabBarItem({ icon, label, href, current, count, onNavigate }: Ta
     <a
       href={href}
       aria-current={current ? 'page' : undefined}
-      aria-label={count ? `${label}, ${count} waiting` : undefined}
+      aria-label={count ? `${label} ${count} waiting` : undefined}
       onClick={(event) => followLink(event, onNavigate)}
     >
       {body}

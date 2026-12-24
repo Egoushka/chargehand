@@ -30,7 +30,7 @@ for (const [device, viewport] of Object.entries(SIZES)) {
         await expect(
           page.getByRole('button', { name: 'Release example/infra · ci' }),
         ).toBeVisible();
-        await page.getByRole('button', { name: 'Run example/app · docs now' }).click();
+        await page.getByRole('button', { name: 'Run now: example/app · docs' }).click();
         await expect(
           page.getByText('Started worker worker-2 for example/app · docs.'),
         ).toBeVisible();

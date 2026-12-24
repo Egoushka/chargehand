@@ -88,7 +88,7 @@ describe('the Pool screen', () => {
 
   it('says a run now started, and shows the starter’s own refusal', async () => {
     const api = await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Run example/app · docs now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run now: example/app · docs' }));
     expect(await screen.findByText('Started worker worker-2 for example/app · docs.')).toBeTruthy();
     expect(writes(api, '/v1/pool/scopes/run-now')[0]?.body).toEqual({
       repository: 'example/app',
@@ -98,7 +98,7 @@ describe('the Pool screen', () => {
 
   it('shows a refused run now with the reason', async () => {
     await open({ pool: { runNowRefusal: 'the account’s dollar cap is spent' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Run example/app · docs now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run now: example/app · docs' }));
     expect(
       await screen.findByText(
         'example/app · docs was not started: the account’s dollar cap is spent',
@@ -108,7 +108,7 @@ describe('the Pool screen', () => {
 
   it('shows the server’s line when a worker is already live', async () => {
     await open({ pool: { runNowConflict: 'a worker is already running in example/app' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Run example/app · docs now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run now: example/app · docs' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('a worker is already running in example/app');
   });

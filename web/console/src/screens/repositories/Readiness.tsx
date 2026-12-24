@@ -53,7 +53,7 @@ export function Readiness({ readiness, name }: { readiness: ReadinessBody; name:
           icon="wrench"
           label="Propose agent-ready task"
           title={readiness.gaps.join('\n')}
-          aria-label={`Propose a task that makes ${name} agent-ready`}
+          aria-label={`Propose agent-ready task for ${name}`}
           onClick={() => void navigate(cloneAsNewBatch(readiness.proposal))}
         />
       ) : null}
