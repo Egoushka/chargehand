@@ -87,6 +87,8 @@ internal sealed class ConsoleRig : IAsyncDisposable
                     Profile = built,
                     SecretPresent = secretPresent,
                     Pool = pool?.Invoke(dir),
+                    // The tests seed and tick the pool themselves; the server's own tick would race them for the same items.
+                    PoolLoop = false,
                     StateDirectory = stateDirectory ? Path.Combine(dir, "state") : settings.StateDirectory,
                     IntakeStatePath = intake,
                     Accounts = accountsFor?.Invoke(dir) ?? settings.Accounts,
