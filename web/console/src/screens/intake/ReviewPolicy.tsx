@@ -24,7 +24,7 @@ export function ReviewPolicy({ policy }: { policy: Policy }) {
             <Button
               variant="quiet"
               label="Undo"
-              aria-label={`Review ${repository} again`}
+              aria-label={`Undo: review ${repository} again`}
               loading={change.isPending}
               onClick={() => change.mutate({ kind: 'include', repository })}
             />

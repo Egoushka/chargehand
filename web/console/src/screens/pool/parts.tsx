@@ -87,7 +87,7 @@ export function Queue({ groups, busy, onHold, onRunNow, onPriority }: QueueProps
                     label="Run now"
                     size="sm"
                     icon="play"
-                    aria-label={`Run ${scopeName(g)} now`}
+                    aria-label={`Run now: ${scopeName(g)}`}
                     disabled={busy}
                     onClick={() => onRunNow(g)}
                   />

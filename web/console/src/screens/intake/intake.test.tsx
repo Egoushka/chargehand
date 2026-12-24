@@ -577,7 +577,9 @@ describe('Intake sources', () => {
     const policy = await screen.findByLabelText('Review policy');
     expect(within(policy).getByText('example/web-shop')).toBeTruthy();
     expect(within(policy).getByText('$2.00')).toBeTruthy();
-    fireEvent.click(within(policy).getByRole('button', { name: 'Review example/web-shop again' }));
+    fireEvent.click(
+      within(policy).getByRole('button', { name: 'Undo: review example/web-shop again' }),
+    );
     fireEvent.click(
       await within(policy).findByRole('button', { name: "Restore the preset's review budget" }),
     );

@@ -163,9 +163,10 @@ for (const [device, viewport] of Object.entries(SIZES)) {
 
         await page.goto(`/console/runs/${BATCH_A}?tab=timeline`);
         await expect(page.getByText(/New starts are held until/)).toBeVisible();
-        await expect(
-          page.getByRole('button', { name: /t2-retry-policy, session 2/ }),
-        ).toHaveAttribute('data-cont', 'true');
+        await expect(page.getByRole('button', { name: /t2-retry-policy · S2/ })).toHaveAttribute(
+          'data-cont',
+          'true',
+        );
         expect(await seen.finish()).toEqual([]);
       });
 

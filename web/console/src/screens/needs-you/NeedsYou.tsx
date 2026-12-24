@@ -174,7 +174,7 @@ export function NeedsYou() {
             <Button
               variant="quiet"
               label="Dismiss all shown"
-              aria-label={`Dismiss all ${rowItems(items)} shown`}
+              aria-label={`Dismiss all shown (${rowItems(items)})`}
               loading={dismiss.isPending}
               onClick={dismissShown}
             />

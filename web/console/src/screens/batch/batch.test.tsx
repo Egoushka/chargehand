@@ -232,7 +232,7 @@ describe('the Timeline tab', () => {
     renderConsole(open('timeline'));
     const group = await screen.findByRole('group', { name: 'Sessions by slot' });
     expect(within(group).getAllByRole('button')).toHaveLength(6);
-    const second = within(group).getByRole('button', { name: /t2-retry-policy, session 2/ });
+    const second = within(group).getByRole('button', { name: /t2-retry-policy · S2/ });
     expect(second.textContent).toContain('S2');
     expect(second.getAttribute('data-cont')).toBe('true');
     expect(screen.getByText(/New starts are held until/)).toBeTruthy();
@@ -244,7 +244,7 @@ describe('the Timeline tab', () => {
   it('opens the task of a bar', async () => {
     serve();
     const { router } = renderConsole(open('timeline'));
-    fireEvent.click(await screen.findByRole('button', { name: /t7-guards, session 1/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /t7-guards · S1/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ task: 't7-guards' }));
   });
 

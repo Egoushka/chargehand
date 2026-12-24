@@ -277,7 +277,7 @@ describe('dismissing', () => {
     const filter = screen.getByRole('group', { name: 'Filter' });
     fireEvent.click(within(filter).getByRole('button', { name: /PRs/ }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss all 1 shown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss all shown (1)' }));
 
     await waitFor(() =>
       expect(api.last('/v1/inbox/dismiss')?.body).toEqual({
