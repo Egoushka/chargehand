@@ -6,7 +6,7 @@ using Chargehand.Modules.Landing.Engine;
 namespace Chargehand.Modules.Landing.Api;
 
 /// <summary>The landing service (ADR 0102, D-274): the service's own main is the truth and GitHub is where it is saved. An agent submits a change and
-/// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first); the service merges the
+/// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first, then build and release machinery); the service merges the
 /// change onto its main itself, so a main that moved is never the submitter's problem, and only a real overlap comes back, naming the files and the other
 /// change. The verdict event is written once, to the ledger, with the service's own timestamp.</summary>
 public sealed partial class LandingService
@@ -130,10 +130,7 @@ public sealed partial class LandingService
             _known[sub.Id] = pending.Done.Task;
             if (!_queues.TryGetValue(sub.Repo, out var q))
                 _queues[sub.Repo] = q = new RepoQueue();
-            if (sub.Incident || sub.IsRevert)
-                q.Items.AddFirst(pending);
-            else
-                q.Items.AddLast(pending);
+            q.Add(pending);
             if (!q.Running && !_stopping)
             {
                 q.Running = true;
@@ -382,6 +379,18 @@ public sealed partial class LandingService
     private sealed class RepoQueue
     {
         public LinkedList<Pending> Items { get; } = new();
+
+        /// <summary>Puts it behind everything of its own rank or a lower one.</summary>
+        public void Add(Pending p)
+        {
+            var after = Items.Last;
+            while (after is not null && after.Value.Sub.Rank > p.Sub.Rank)
+                after = after.Previous;
+            if (after is null)
+                Items.AddFirst(p);
+            else
+                Items.AddAfter(after, p);
+        }
 
         public bool Running { get; set; }
 

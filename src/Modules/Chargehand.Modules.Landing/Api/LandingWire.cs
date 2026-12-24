@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Chargehand.Modules.Landing.Api;
 
 /// <summary>The line protocol of the landing socket: one JSON object per line in, one per line out. Written and read with <see cref="Utf8JsonWriter"/> and
-/// <see cref="JsonDocument"/> (no reflection). Requests: <c>submit</c> (repo, id, head, checks[{id, command}], incident, revert), <c>init</c> (repo, remote, branch),
+/// <see cref="JsonDocument"/> (no reflection). Requests: <c>submit</c> (repo, id, head, checks[{id, command}], incident, revert, machinery), <c>init</c> (repo, remote, branch),
 /// <c>record</c> (repo, tree, check{id, command}, passed), <c>report</c> (id), <c>ping</c>.</summary>
 public static class LandingWire
 {
@@ -53,6 +53,7 @@ public static class LandingWire
             Commands(w, "statuses", s.Statuses);
         w.WriteBoolean("incident", s.Incident);
         w.WriteBoolean("revert", s.IsRevert);
+        w.WriteBoolean("machinery", s.Machinery);
         if (s.BoardItemId is not null)
             w.WriteString("board_item_id", s.BoardItemId);
     });
@@ -78,6 +79,7 @@ public static class LandingWire
         return new LandSubmission(Str("repo"), Str("id"), Str("head"), checks, Flag("incident"), Flag("revert"), boardItemId, ReadCommands(e, "derive"))
         {
             Statuses = ReadCommands(e, "statuses"),
+            Machinery = Flag("machinery"),
         };
     }
 

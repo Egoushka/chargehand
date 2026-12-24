@@ -677,6 +677,40 @@ public sealed class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Machinery_waits_behind_an_incident_fix_and_ahead_of_ordinary_changes_each_rank_in_the_order_it_came()
+    {
+        var blocker = new BlockingRunner();
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), blocker);
+        var all = new List<Task<LandResult>> { svc.SubmitAsync(Change("running", ("a.txt", "ONE\ntwo\nthree\n"))) };
+        await blocker.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        LandSubmission Next(string id) => Change(id, (id + ".txt", "x\n"));
+        all.Add(svc.SubmitAsync(Next("plain")));
+        all.Add(svc.SubmitAsync(Next("machinery-1") with { Machinery = true, Incident = true }));   // the client sets both, for an older service
+        all.Add(svc.SubmitAsync(Next("machinery-2") with { Machinery = true }));
+        all.Add(svc.SubmitAsync(Next("incident") with { Incident = true }));
+        all.Add(svc.SubmitAsync(Next("undo") with { IsRevert = true }));
+
+        var line = string.Join("\n", svc.Queue());
+        string[] order = ["running", "incident", "undo", "machinery-1", "machinery-2", "plain"];
+        Assert.Equal(order, order.OrderBy(id => line.IndexOf(id, StringComparison.Ordinal)));
+        Assert.All(order, id => Assert.Contains(id, line));
+
+        blocker.Release = true;
+        Assert.All(await Task.WhenAll(all).WaitAsync(TimeSpan.FromSeconds(60)), r => Assert.Equal(LandOutcome.Landed, r.Outcome));
+    }
+
+    [Fact]
+    public void Machinery_survives_the_wire_and_the_ledger_and_is_not_counted_as_an_incident()
+    {
+        var sub = new LandSubmission("o/r", "m1", "abc", [Unit], Incident: true) { Machinery = true };
+        using var doc = JsonDocument.Parse(LandingWire.Submit(sub));
+        Assert.True(LandingWire.ParseSubmit(doc.RootElement, out _)!.Machinery);
+        var row = LandingRows.Fields(sub);
+        Assert.Equal("0", row["incident"][0]);
+        Assert.Equal("1", row["machinery"][0]);
+    }
+
+    [Fact]
     public async Task Cancel_ends_a_running_check_and_a_queued_landing_each_with_a_verdict_and_the_line_moves_on()
     {
         var blocker = new BlockingRunner();

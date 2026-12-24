@@ -10,6 +10,13 @@ namespace Chargehand.Modules.Landing.Api;
 public sealed record LandSubmission(string Repo, string Id, string Head, IReadOnlyList<LandingCheck> Checks, bool Incident = false, bool IsRevert = false, string? BoardItemId = null,
     IReadOnlyList<LandingCheck>? Derive = null)
 {
+    /// <summary>The change is build, release, landing or deploy machinery that other changes wait for: it goes ahead of ordinary changes and behind an
+    /// incident fix or a revert. The client may set <see cref="Incident"/> beside it, for a service that does not know this field yet.</summary>
+    public bool Machinery { get; init; }
+
+    /// <summary>Where it stands in its repository's queue: the lower rank goes first, equal ranks in the order they came.</summary>
+    internal int Rank => IsRevert ? 0 : Machinery ? 1 : Incident ? 0 : 2;
+
     /// <summary>The commit statuses GitHub's rules ask for on main (<c>Id</c> is the context, <c>Command</c> its description). They are posted for the
     /// landed commit only after the checks passed on it, with nothing excluded; empty for a repository whose main has no such rule.</summary>
     public IReadOnlyList<LandingCheck> Statuses { get; init; } = [];
