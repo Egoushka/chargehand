@@ -165,7 +165,7 @@ public sealed class CheckAheadTests : IDisposable
     [Fact]
     public async Task A_checkout_left_locked_by_a_killed_git_is_made_again_not_checked_as_it_is()
     {
-        var service = await ServiceAsync();
+        var service = await ServiceAsync(ahead: 0);    // every check then runs in the one checkout the lock is in
         _runner.End("c1", passes: true);
         Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(Change(service, "c1")).WaitAsync(Soon)).Outcome);
         File.WriteAllText(Path.Combine(service.DirOf(Repo), "worktrees", "merged", "index.lock"), "");
