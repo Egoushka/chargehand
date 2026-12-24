@@ -153,6 +153,8 @@ public sealed partial class BatchLifecycle
         List<ResolvedTask> readyNow = [.. ready];
         List<TaskOutcome> outcomes = [.. ran.Tasks];
         List<ResolvedTask> added = [];
+        // The chain's last link keeps the stalled task's id, but the journal already holds an end under it: the link would count as ended and never start. It runs under an id of its own.
+        Dictionary<string, string> ranAs = new(StringComparer.Ordinal);
         foreach (var stalled in ran.Tasks.Where(o => o.Replan))
         {
             if (readyNow.FirstOrDefault(r => r.Id == stalled.Id) is not { } original || await ChainOfAsync(c, original, planner) is not { } chain)
@@ -160,12 +162,14 @@ public sealed partial class BatchLifecycle
             readyNow.Remove(original);
             readyNow.AddRange(chain);
             outcomes.Remove(stalled);
-            added.AddRange(chain);
+            var last = $"{original.Id}-replan-{chain.Count}";
+            ranAs[last] = original.Id;
+            added.AddRange(chain.Select(link => link.Id == original.Id ? link with { Id = last } : link));
         }
         if (added.Count == 0)
             return (ready, ran);
-        var wave = await ScheduleAsync(c, added, limits, tasks, router, admission, requestMb);
-        outcomes.AddRange(wave.Tasks);
+        var wave = await ScheduleAsync(c, added, DrivenBatch.ForChain(limits, ran.Tasks, added.Count), tasks, router, admission, requestMb);
+        outcomes.AddRange(wave.Tasks.Select(o => ranAs.TryGetValue(o.Id, out var id) ? o with { Id = id } : o));
         return (readyNow, new BatchOutcome(outcomes, wave.Action ?? ran.Action, wave.Error ?? ran.Error));
     }
 

@@ -127,4 +127,19 @@ public class DrivenBatchTests
         Assert.Equal(new TaskLimits(150_000, null), DrivenBatch.Limits(one, On, Preset, 2m, priced: false, null).PerTask);
         Assert.Equal(new TaskLimits(150_000, null), DrivenBatch.Limits(one, On, new DrivenPreset(), 2m, priced: false, null).PerTask);
     }
+
+    [Fact]
+    public void A_chain_shares_what_the_stalled_task_left_and_never_more_than_the_batchs_caps()
+    {
+        TaskOutcome[] ended = [new("t1", TaskState.Failed, Usd: 0.4m, Tokens: 30_000)];
+
+        var chain = DrivenBatch.ForChain(new BatchLimits(1, 150_000, 1m, new TaskLimits(150_000, 1m)), ended, 3);
+        Assert.Equal((120_000L, 0.6m, new TaskLimits(40_000, 0.2m)), (chain.MaxTokensTotal, chain.MaxUsdTotal, chain.PerTask));
+
+        var spent = DrivenBatch.ForChain(new BatchLimits(1, 30_000, null, new TaskLimits(30_000, null)), ended, 3);
+        Assert.Equal((0L, new TaskLimits(30_000, null)), (spent.MaxTokensTotal, spent.PerTask));     // nothing left: no link fits, so none starts
+
+        var open = DrivenBatch.ForChain(new BatchLimits(1, null, null, new TaskLimits(150_000, null)), ended, 3);
+        Assert.Equal(new BatchLimits(1, null, null, new TaskLimits(150_000, null)), open);
+    }
 }

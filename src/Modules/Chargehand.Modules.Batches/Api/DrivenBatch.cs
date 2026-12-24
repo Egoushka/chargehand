@@ -91,4 +91,18 @@ public static class DrivenBatch
         return new BatchLimits(parallel, driven.MaxTokensTotal ?? (priced ? null : perTask * driven.Tasks.Count), priced ? driven.MaxUsdTotal : null,
             new TaskLimits(perTask, priced ? perTaskUsd : null), governor, gate);
     }
+
+    /// <summary>The limits of the chain that replaces a stalled task: what the ended tasks left of the batch's caps. The scheduler reserves a whole per-task cap before each start, so a
+    /// per-task cap as large as the batch's would leave no room once the stalled task has spent anything; each link's cap shrinks to its even share of what is left.</summary>
+    internal static BatchLimits ForChain(BatchLimits limits, IReadOnlyList<TaskOutcome> ended, int links)
+    {
+        var perTask = limits.PerTask;
+        var tokens = limits.MaxTokensTotal - ended.Sum(o => o.Tokens);
+        var usd = limits.MaxUsdTotal - ended.Sum(o => o.Usd);
+        if (tokens / links is { } share and > 0)
+            perTask = perTask with { MaxTokens = Math.Min(perTask.MaxTokens, share) };
+        if (usd / links is { } shareUsd and > 0 && perTask.MaxUsd is { } perTaskUsd)
+            perTask = perTask with { MaxUsd = Math.Min(perTaskUsd, shareUsd) };
+        return limits with { MaxTokensTotal = tokens, MaxUsdTotal = usd, PerTask = perTask };
+    }
 }

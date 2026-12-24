@@ -424,6 +424,25 @@ public class DrivenContinuationTests
         Assert.Equal(["chargehand-out-run-x"], removed);
     }
 
+    /// <summary>With a journal the stalled task's end is on record under the id the chain's last link takes over, and its spend is on the batch's cap. Neither may keep the chain from running.</summary>
+    [Fact]
+    public async Task A_journaled_batch_whose_cap_equals_one_tasks_cap_still_runs_the_whole_chain_of_a_stalled_task()
+    {
+        var planner = new FakePlanner(new PlanProposal(
+            [new ProposedTask("t1", null, [new ProposedPart("first part", "M"), new ProposedPart("second part", "M")], null)], ["read goal of t1"], null));
+        using var rig = new DrivenRunTests.Rig(durable: true,
+            outcomes: (_, goal) => goal.Contains("This is part", StringComparison.Ordinal) ? Done() : Stopped(SessionStatus.Stalled, "turn_limit", commits: 0),
+            planner: planner, stacker: new DrivenDependsOnTests.FakeStacker());
+        var request = One();
+        request = request with { Driven = request.Driven! with { MaxTokensTotal = 150_000 } };
+
+        var result = await rig.Run.RunAsync(request, BatchId, Token, default, null, () => false);
+
+        Assert.Equal(ResultStatus.Completed, result.Status);
+        Assert.Equal(3, rig.Engine.Started.Count);
+        Assert.Equal(["t1-replan-1", "t1"], Rows(result).Select(r => r.GetProperty("id").GetString()));
+    }
+
     [Fact]
     public async Task A_restart_before_a_continuations_container_started_starts_it_again_under_its_run_id_from_the_previous_bundle_on_the_same_branch()
     {
