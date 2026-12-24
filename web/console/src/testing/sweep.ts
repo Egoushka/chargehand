@@ -14,6 +14,7 @@ export const repoRow = (over: Partial<SweepRepositoryBody> = {}): SweepRepositor
   repository: 'example/app',
   ready: 3,
   needs_you: 1,
+  tried: 2,
   blocked: 0,
   epic: 0,
   skipped: 0,

@@ -159,7 +159,7 @@ public sealed partial class IssueSweep(
         var (add, remove) = LabelChanges(issue, result);
         if (add.Count > 0 || remove.Count > 0)
             await host.SetLabelsAsync(repository, issue.Number, add, remove, ct);
-        if (ShouldComment(issue, result.Verdict, await state.LastVerdictAsync(key)))
+        if (ShouldComment(issue, result, await state.LastVerdictAsync(key)))
             await host.CommentAsync(repository, issue.Number, CommentText(result, unreadable), ct);
         await state.PutAsync(key, cacheHash, result);
     }

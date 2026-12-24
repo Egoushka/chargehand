@@ -28,12 +28,13 @@ import { PanelSkeleton, ScrollBox } from '../admin/parts';
 import { isScanning, NEEDS_YOU_SHOWN, needsYouTotal, sweepRows, waitText } from './model';
 import './sweep.css';
 
-const COLS = 'minmax(0,1.3fr) repeat(7,78px) minmax(0,2fr)';
+const COLS = 'minmax(0,1.3fr) repeat(8,66px) minmax(0,2fr)';
 const COUNTS = [
   ['ready', 'Ready'],
   ['enqueued', 'Started'],
   ['running', 'Running'],
   ['needs_you', 'Needs you'],
+  ['tried', 'Tried'],
   ['blocked', 'Blocked'],
   ['epic', 'Epic'],
   ['deferred', 'Deferred'],

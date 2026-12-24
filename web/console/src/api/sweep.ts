@@ -6,6 +6,8 @@ export interface SweepRepositoryBody {
   repository: string;
   ready: number;
   needs_you: number;
+  /** Issues chargehand worked on once, as written, that are still open. */
+  tried: number;
   blocked: number;
   epic: number;
   skipped: number;
