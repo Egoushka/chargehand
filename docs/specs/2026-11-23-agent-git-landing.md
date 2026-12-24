@@ -208,6 +208,13 @@ only when it is a revert. The head of the queue is merged onto the current `main
 `expectedHeadOid`, or a pinned squash merge. Branches are transport only. A `land/<id>` branch is deleted when its pull
 request merges or closes, and no agent creates a branch of its own.
 
+**Checks run ahead (2026-12-24).** Merges stay one at a time; checks do not wait for them. While the landing in front is
+checked, the next waiting changes (`LandingOptions.CheckAhead`, 3 in the server) are merged onto the commit it wants to
+land and checked there, each in its own checkout. A result made early is not a verdict: the landing takes it at its own
+turn, and only when `main` then has the tree it was made on, because a check may pick its tests from the difference to
+`main`. When a change fails early, the ones behind it are planned without it; when the one in front does not land, what
+was built on it is ended. Code: `Engine/CheckAhead.cs`, tests: `CheckAheadTests`.
+
 **Check after merge, revert on red.** After the merge, the service waits (event-driven, not polling) for the required
 checks on the merge commit on `main`. If any of them fails, it lands a `git revert` of that commit at the head of the
 queue, comments on the pull request, and opens the run's continuation with the failing job's log (ADR 0046's CI fixer
