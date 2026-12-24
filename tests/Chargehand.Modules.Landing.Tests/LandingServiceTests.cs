@@ -235,6 +235,55 @@ public sealed class LandingServiceTests : IDisposable
         Assert.Equal(["tests/test_a.py::test_x"], result.FailedTests);
     }
 
+    /// <summary>A build that breaks on the box's own compiler fails on main as well and names no test: nothing was tested, so nothing may land (2026-12-24,
+    /// three landings went through with their only check dropped as "red on main").</summary>
+    [Fact]
+    public async Task A_change_whose_only_check_names_no_test_and_fails_on_main_too_is_held_as_could_not_test()
+    {
+        _runner.FailUnnamed = _ => true;
+        var before = ServiceMain();
+        var change = Change("nt1", ("c.txt", "c\n"));
+
+        var result = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Held, "could-not-test"), (result.Outcome, result.Reason));
+        Assert.Contains("unit", result.Detail);
+        Assert.Contains("linker not found", result.Detail);
+        Assert.Equal(before, ServiceMain());
+
+        // The same change lands once the environment is repaired: the failure is not kept as a verdict for the tree.
+        _runner.FailUnnamed = null;
+        Git(_svc.DirOf(Repo), "update-ref", $"refs/landing/{change.Id}", change.Head);
+        Assert.Equal(LandOutcome.Landed, (await _svc.SubmitAsync(change)).Outcome);
+    }
+
+    /// <summary>brickyard's check is <c>cargo test --quiet</c>, which names a failed test only in the heading over its output.</summary>
+    [Fact]
+    public async Task A_quiet_cargo_run_names_its_failed_tests_and_a_broken_build_names_none()
+    {
+        File.WriteAllText(Path.Combine(_dir.Path, "red.txt"), "running 2 tests\n.F\nfailures:\n\n---- rank::keeps_order stdout ----\nthread panicked\n\nfailures:\n    rank::keeps_order\n\ntest result: FAILED.\n");
+        File.WriteAllText(Path.Combine(_dir.Path, "broken.txt"), "error: failed to run custom build command for `ring v0.17.14`\n");
+        var env = new Dictionary<string, string>();
+
+        var red = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("red", "sh -c \"cat red.txt; exit 101\""), env, CancellationToken.None);
+        var broken = await new ProcessCheckRunner().RunAsync(_dir.Path, new LandingCheck("broken", "sh -c \"cat broken.txt; exit 101\""), env, CancellationToken.None);
+
+        Assert.Equal(["rank::keeps_order"], red.Failed);
+        Assert.Empty(broken.Failed);
+    }
+
+    [Fact]
+    public async Task One_check_that_ran_is_enough_when_another_could_not_build_on_main_either()
+    {
+        _runner.FailUnnamed = c => c.Id == "build";
+        var change = Change("nt2", ("c.txt", "c\n"));
+
+        var result = await _svc.SubmitAsync(change with { Checks = [new LandingCheck("build", "build"), .. change.Checks] });
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(["build"], result.Excluded);
+    }
+
     [Fact]
     public async Task A_planted_secret_is_refused_before_anything_is_saved()
     {
@@ -786,6 +835,9 @@ public sealed class LandingServiceTests : IDisposable
 
         public int InfraTimes { get; set; }
 
+        /// <summary>The checks that exit non-zero without naming a test, as a broken compiler does.</summary>
+        public Func<LandingCheck, bool>? FailUnnamed { get; set; }
+
         public Exception? ThrowOnce { get; set; }
 
         public List<string> Commands { get; } = [];
@@ -815,6 +867,8 @@ public sealed class LandingServiceTests : IDisposable
                 InfraTimes--;
                 return Task.FromResult(new CheckRun(false, [], "killed", "killed (137)", TimeSpan.Zero));
             }
+            if (FailUnnamed?.Invoke(check) == true)
+                return Task.FromResult(new CheckRun(false, [], "error: linker not found", null, TimeSpan.Zero));
             string[] failing = RedFile is not null && File.Exists(Path.Combine(dir, RedFile)) ? File.ReadAllLines(Path.Combine(dir, RedFile)) : FailWith;
             return Task.FromResult(new CheckRun(failing.Length == 0, failing, failing.Length == 0 ? "ok" : "FAILED " + failing[0], null, TimeSpan.Zero));
         }
