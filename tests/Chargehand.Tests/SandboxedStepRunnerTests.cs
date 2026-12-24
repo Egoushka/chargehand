@@ -174,7 +174,7 @@ public sealed class SandboxedStepRunnerTests
     {
         using var root = new TempDir();
         var (checkout, outside) = DecoyRestoreTarget(root);
-        var runner = new SandboxedStepRunner(new NoSandbox(), network: false, [], new Dictionary<string, string>(), []);
+        var runner = new SandboxedStepRunner(new NoSandbox(), network: false, [], new Dictionary<string, string> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, []);
 
         await runner.RunAsync(DecoyRestoreStep(checkout), default);
 
@@ -186,7 +186,7 @@ public sealed class SandboxedStepRunnerTests
     {
         using var root = new TempDir();
         var (checkout, outside) = DecoyRestoreTarget(root);
-        var runner = new SandboxedStepRunner(new BubblewrapSandbox(), network: false, [], new Dictionary<string, string>(), []);
+        var runner = new SandboxedStepRunner(new BubblewrapSandbox(), network: false, [], new Dictionary<string, string> { ["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1" }, []);
 
         var exit = await runner.RunAsync(DecoyRestoreStep(checkout), default);
 
