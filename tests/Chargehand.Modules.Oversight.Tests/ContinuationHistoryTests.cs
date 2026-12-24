@@ -10,13 +10,13 @@ public class ContinuationHistoryTests
     private const int Ceiling = 5;
     private const int Window = 30;
 
-    private static LearningRecord Task(int continuations, string outcome = LearningOutcome.Completed, int daysAgo = 1, bool bench = false) =>
+    private static LearningRecord Task(int continuations, string outcome = LearningOutcome.Completed, int daysAgo = 1, bool bench = false, string stop = "completed") =>
         new("batch", $"task-{Guid.NewGuid():N}", "run", Now.AddDays(-daysAgo), "o/r", "M", "caller", new LearningBudget(null, new BudgetSource("none")),
-            new LearningSpend(1m, false, 10, 5, 0, 0, 3, continuations), outcome, "completed", null, [], false, Bench: bench);
+            new LearningSpend(1m, false, 10, 5, 0, 0, 3, continuations), outcome, stop, null, [], false, Bench: bench);
 
     private static List<LearningRecord> Many(int count, int continuations, string outcome = LearningOutcome.Completed) => [.. Enumerable.Range(0, count).Select(_ => Task(continuations, outcome))];
 
-    private static ContinuationChoice Choose(IReadOnlyList<LearningRecord> records) => ContinuationHistory.Choose(Fallback, Ceiling, "o/r", records, Now, Window);
+    private static ContinuationChoice Choose(IReadOnlyList<LearningRecord> records) => ContinuationHistory.Choose(Fallback, Ceiling, "o/r", records, Now, Window, [Governor.CheckpointContext]);
 
     [Fact]
     public void NoRecords_KeepTheFallback()
@@ -46,6 +46,23 @@ public class ContinuationHistoryTests
 
     [Fact]
     public void ASingleFailure_DoesNotSwitchContinuationsOff() => Assert.Equal(1, Choose([Task(1, LearningOutcome.Failed)]).Limit);
+
+    [Fact]
+    public void TasksTheLimitCutOff_DoNotLowerIt()
+    {
+        // Every task stopped by the context checkpoint at a limit of 1 used to prove the limit of 1 right, so no task ever got a second continuation again.
+        var cutOff = Enumerable.Range(0, 11).Select(_ => Task(1, LearningOutcome.Partial, stop: Governor.CheckpointContext)).ToList();
+        Assert.Equal(Fallback, Choose(cutOff).Limit);
+        Assert.Equal(Fallback, Choose([.. cutOff, .. Many(2, 1)]).Limit);
+    }
+
+    [Fact]
+    public void TasksCutOffAtTheFallback_DoNotRaiseTheLimitEither() =>
+        Assert.Equal(Fallback, Choose([.. Many(2, 1), .. Enumerable.Range(0, 6).Select(_ => Task(2, LearningOutcome.Partial, stop: Governor.CheckpointContext))]).Limit);
+
+    [Fact]
+    public void FailuresBesideCutOffTasks_StillLowerTheLimit() =>
+        Assert.Equal(1, Choose([.. Many(2, 1, LearningOutcome.Failed), Task(1, LearningOutcome.Partial, stop: Governor.CheckpointContext)]).Limit);
 
     [Fact]
     public void ProbingNeverPassesTheCeiling() => Assert.Equal(Ceiling, Choose([.. Many(2, 1), .. Many(2, 2), .. Many(2, 3), .. Many(2, 4), .. Many(2, 5)]).Limit);
