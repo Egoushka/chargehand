@@ -53,45 +53,25 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
             await Index.LoadAsync(calls, LedgerJsonContext.Default.CallRecord, ct));
     }
 
-    public async Task<IReadOnlyList<RunSummary>> ListAsync(RunListQuery query, CancellationToken ct)
-    {
-        var data = await ReadRunsAsync(ct);
-        var finished = data.Runs.GroupBy(r => r.RunId).ToDictionary(g => g.Key, g => g.Last());
-        var rows = new List<RunSummary>();
-        foreach (var start in data.Starts.GroupBy(s => s.RunId).Select(g => g.Last()))
-        {
-            if (!Matches(query, start))
-                continue;
-            finished.TryGetValue(start.RunId, out var run);
-            var summary = SummaryOf(start, run);
-            if (query.Status is { } wanted && wanted != summary.Status)
-                continue;
-            rows.Add(summary);
-        }
-        return [.. rows.OrderByDescending(r => r.StartedAt).Take(Math.Clamp(query.Limit, 1, 500))];
-    }
+    /// <summary>The newest matching rows, from the compact rows the index keeps: a list decodes no record, so a poll costs the same whatever the log holds.</summary>
+    public Task<IReadOnlyList<RunSummary>> ListAsync(RunListQuery query, CancellationToken ct) => Index.ReadAsync<IReadOnlyList<RunSummary>>(i =>
+        [.. i.StartRows.Values
+            .Where(s => Matches(query, s.Row))
+            .Select(s => s.With(i.EndRows.GetValueOrDefault(s.Row.RunId)))
+            .Where(r => query.Status is not { } wanted || wanted == r.Status)
+            .OrderByDescending(r => r.StartedAt)
+            .Take(Math.Clamp(query.Limit, 1, 500))], ct);
 
-    /// <summary>Whether a start record passes the query's filters that do not need the run record.</summary>
-    private static bool Matches(RunListQuery query, StartRecord start)
-    {
-        var kind = start.Request.Driven is null ? "single" : "batch";
-        return (query.Since is not { } since || start.Started >= since)
-            && (query.Actor is not { } actor || start.Actor == actor)
-            && (query.Kind is not { } wantedKind || wantedKind == kind)
-            && (query.Repository is not { } wantedRepository || wantedRepository == start.Request.Context.Repository?.Path)
-            && (query.RunId is not { } wantedId || wantedId == start.RunId);
-    }
+    /// <summary>Whether a run passes the query's filters that do not need the run record.</summary>
+    private static bool Matches(RunListQuery query, RunSummary start) =>
+        (query.Since is not { } since || start.StartedAt >= since)
+        && (query.Actor is not { } actor || start.Actor == actor)
+        && (query.Kind is not { } kind || kind == start.Kind)
+        && (query.Repository is not { } repository || repository == start.Repository)
+        && (query.RunId is not { } id || id == start.RunId);
 
     /// <summary>The run-summary/v1 row of a run: from its start record and, once it finished, its run record.</summary>
-    public static RunSummary SummaryOf(StartRecord start, RunRecord? run) => Paid(
-        new("run-summary/v1", start.RunId, run is not null ? RunStatus.StateOf(run.Result.Status) : start.OwnerAlive() ? RunState.Running : RunState.Lost, run?.Preset ?? start.Request.Context.Preset,
-            start.Started, start.ParentRunId, null, run?.Finished, run?.Result.Usage.Usd, ArtifactField(run?.Result, "branch", "branch"), ArtifactField(run?.Result, "pull-request", "url"),
-            run?.Result.Error?.Code, start.Actor, start.Request.Driven is null ? "single" : "batch", start.Request.Context.Repository?.Path,
-            run is null ? null : run.Result.Usage.Input + run.Result.Usage.Output, start.Request.Context.Repository?.Commit)
-        { Name = RunNames.Of(start.RunId) }, run);
-
-    /// <summary>The row with who paid for the run and how much of the subscription's windows it had used (ADR 0082, 0098): only a finished run's record holds them.</summary>
-    private static RunSummary Paid(RunSummary row, RunRecord? run) => row with { Credential = run?.Credential, SubscriptionUsage = run?.SubscriptionUsage };
+    public static RunSummary SummaryOf(StartRecord start, RunRecord? run) => RunStart.Of(start).With(run is null ? null : RunEnd.Of(run));
 
     public async Task<ActorSpend> SpendAsync(string actor, DateTimeOffset since, CancellationToken ct)
     {
@@ -152,22 +132,6 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
     }
 
     /// <summary>A string member of a result artifact's inline JSON (the branch artifact's <c>branch</c>, the pull request's <c>url</c>); null when there is none.</summary>
-    private static string? ArtifactField(ResultContract? result, string kind, string member)
-    {
-        var content = result?.Artifacts.FirstOrDefault(a => a.Kind == kind)?.Content;
-        if (content is null)
-            return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(content);
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(member, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
     public async Task<RunLogData> ReadAllAsync(CancellationToken ct)
     {
         List<StartRecord> starts = [];
@@ -201,26 +165,43 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
     public async Task<RunLogData> ReadRunsAsync(CancellationToken ct)
     {
         // The log is append-only and the console polls it: while no start or run line was added the records are the same, so they are not read and decoded again (that was 13 GB of allocation a minute).
-        var (version, starts, runs, held) = await Index.ReadAsync<(long, LineRef[], LineRef[], RunLogData?)>(i =>
+        var (version, starts, runs, held, heldStarts, heldRuns) = await Index.ReadAsync<(long, LineRef[], LineRef[], RunLogData?, LineRef[], LineRef[])>(i =>
         {
-            if (i.RunsDecodedVersion == i.RunsVersion && i.RunsDecoded is { } weak && weak.TryGetTarget(out var kept))
-                return (i.RunsVersion, [], [], kept);
-            return (i.RunsVersion, i.Starts.Values.ToArray(), i.Runs.Values.ToArray(), null);
+            var kept = i.RunsDecoded is { } weak && weak.TryGetTarget(out var data) ? data : null;
+            return (i.RunsVersion, [.. i.Starts.Values], [.. i.Runs.Values], kept, i.DecodedStarts, i.DecodedRuns);
         }, ct);
-        if (held is not null)
+        if (held is not null && starts.AsSpan().SequenceEqual(heldStarts) && runs.AsSpan().SequenceEqual(heldRuns))
             return held;
-        var data = new RunLogData(await Index.LoadAsync(starts, LedgerJsonContext.Default.StartRecord, ct), await Index.LoadAsync(runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
+        // Only the lines added since the last read are decoded: decoding every record again for one new run was 341 MB a time (#1318).
+        var data = new RunLogData(await DecodeAsync(starts, heldStarts, held?.Starts, LedgerJsonContext.Default.StartRecord, ct),
+            await DecodeAsync(runs, heldRuns, held?.Runs, LedgerJsonContext.Default.RunRecord, ct), [], []);
         // A read that raced an append stores nothing newer than what it decoded: the next read compares the version and decodes again.
         await Index.ReadAsync(i =>
         {
             if (i.RunsVersion == version)
             {
                 i.RunsDecoded = new(data);
-                i.RunsDecodedVersion = version;
+                i.DecodedStarts = starts;
+                i.DecodedRuns = runs;
             }
             return 0;
         }, ct);
         return data;
+    }
+
+    /// <summary>The records at <paramref name="lines"/>, taking those already decoded from the same place in the file from <paramref name="held"/>.</summary>
+    private async Task<IReadOnlyList<T>> DecodeAsync<T>(LineRef[] lines, LineRef[] heldLines, IReadOnlyList<T>? held, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken ct)
+    {
+        if (held is null)
+            return await Index.LoadAsync(lines, type, ct);
+        var known = new Dictionary<LineRef, T>(heldLines.Length);
+        for (var i = 0; i < heldLines.Length; i++)
+            known[heldLines[i]] = held[i];
+        LineRef[] missing = [.. lines.Where(l => !known.ContainsKey(l))];
+        var loaded = await Index.LoadAsync(missing, type, ct);
+        for (var i = 0; i < missing.Length; i++)
+            known[missing[i]] = loaded[i];
+        return [.. lines.Select(l => known[l])];
     }
 
     private static string? StringOf(JsonElement element, string name) =>
