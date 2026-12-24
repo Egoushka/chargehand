@@ -156,7 +156,9 @@ public class RetainableClaimsTests
     {
         var selection = new RetainSelection([new RetainableClaim("Two places.", ["a.cs:1", "commit 3f9c2ab"], 0.5)], []);
         var before = CultureInfo.CurrentCulture;
-        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        var comma = (CultureInfo)CultureInfo.InvariantCulture.Clone();   // named cultures are missing where the runtime is globalization-invariant
+        comma.NumberFormat.NumberDecimalSeparator = ",";
+        CultureInfo.CurrentCulture = comma;
         try
         {
             var item = RetainItems.Build(selection, "proj", "0123456789abcdef", "run-1", DateTimeOffset.UnixEpoch);

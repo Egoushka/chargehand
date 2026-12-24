@@ -63,7 +63,7 @@ public class ContainerVerifierTests
         var spec = engine.Started!;
         Assert.Equal(("run1", "chargehand-work-run1", "chargehand-out-run1", "chargehand-net-b1"), (spec.RunId, spec.WorkVolume, spec.OutVolume, spec.Network));
         Assert.Equal(["verify-branch", "--bundle", "/out/chargehand.bundle", "--branch", "chargehand/run1", "--timeout-seconds", "600", "--", "npm", "test"], spec.Command);
-        Assert.Equal(["HTTP_PROXY", "HTTPS_PROXY"], spec.Env.Keys.Order());
+        Assert.Equal(["HTTPS_PROXY", "HTTP_PROXY"], spec.Env.Keys.Order(StringComparer.Ordinal));
         Assert.DoesNotContain(spec.Env.Keys, k => k.Contains("ANTHROPIC", StringComparison.Ordinal) || k.Contains("OAUTH", StringComparison.Ordinal) || k.Contains("TOKEN", StringComparison.Ordinal));
         Assert.Equal(0, record.ExitCode);
         Assert.True(record.Network);
