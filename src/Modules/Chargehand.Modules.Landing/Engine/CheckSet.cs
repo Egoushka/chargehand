@@ -7,7 +7,8 @@ namespace Chargehand.Modules.Landing.Engine;
 internal sealed record CheckOutcome(LandResult? Verdict, IReadOnlyList<string> Excluded, int Runs);
 
 /// <summary>Runs a landing's checks on a checkout of the merged commit, once per tree: a check that has a verdict for this tree is not run again, a test
-/// that is red on main and not touched by the change does not count against it (and is filed once), and an infra error is retried here, never returned.</summary>
+/// that is red on main and not touched by the change does not count against it (and is filed once), and an infra error is retried here, never returned.
+/// A landing none of whose checks came to a result (each failed naming no test, on main too: a build the box cannot do) is held as <c>could-not-test</c>: nothing says the change works.</summary>
 internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger)
 {
     private int _runs;
@@ -18,6 +19,8 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         if (sub.Checks.Count == 0)
             return new CheckOutcome(null, [], 0);
         string? dir = null;
+        var ran = false;
+        List<string> untested = [];
         foreach (var check in sub.Checks)
         {
             var known = verdicts.Get(sub.Repo, tree, check);
@@ -35,9 +38,15 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
                 verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
                 (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
             }
+            if (known.Passed || known.Failed.Count > 0)
+                ran = true;
+            else
+                untested.Add($"check {check.Id} failed without naming a test, on main too\n{tail}");
             if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, tree, known, ct) is { Count: > 0 } real)
                 return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
         }
+        if (!ran)
+            return Done(Verdict(sub, LandOutcome.Held, "could-not-test", [], "", string.Join('\n', untested)));
         return Done(null);
     }
 

@@ -261,7 +261,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     internal static IReadOnlyList<string> FailedIds(string text)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), Tap(), NodeSpec() })
+        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), CargoQuiet(), Tap(), NodeSpec() })
             foreach (Match m in rx.Matches(text))
                 ids.Add(m.Groups[1].Value.Trim());
         return [.. ids];
@@ -307,6 +307,10 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     [GeneratedRegex(@"^test (\S+) \.\.\. FAILED", RegexOptions.Multiline)]
     private static partial Regex Cargo();
+
+    /// <summary>The heading over a failed test's output, the only per-test line <c>cargo test --quiet</c> prints.</summary>
+    [GeneratedRegex(@"^---- (\S+) stdout ----", RegexOptions.Multiline)]
+    private static partial Regex CargoQuiet();
 
     [GeneratedRegex(@"^\s*not ok \d+ - (.+)$", RegexOptions.Multiline)]
     private static partial Regex Tap();

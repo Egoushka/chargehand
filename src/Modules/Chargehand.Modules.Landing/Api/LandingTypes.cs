@@ -26,7 +26,7 @@ public enum LandOutcome { Landed, Rejected, Held }
 /// <summary>The one verdict of a landing. <see cref="Reason"/> is <c>landed</c>, <c>already-landed</c> (the change is already in main), <c>conflict</c>
 /// (<see cref="Files"/> and <see cref="OtherChange"/> name the real overlap), <c>red</c> (<see cref="FailedTests"/> and <see cref="Detail"/> hold the output tail),
 /// <c>scan</c> (a secret or private term; <see cref="Files"/> are the paths, never the text), <c>invalid</c>, or, for a held landing, <c>infra</c>,
-/// <c>diverged</c> or <c>error</c>: the change is fine, the service could not decide.</summary>
+/// <c>could-not-test</c> (no declared check came to a result), <c>diverged</c> or <c>error</c>: the change is fine, the service could not decide.</summary>
 /// <param name="Excluded">Failing tests that were already red on main and did not count against this change.</param>
 /// <param name="Mirror"><c>pushed</c> (on GitHub; the only landed state with a mirror), <c>not-pushed</c> (GitHub refused or did not answer, so nothing
 /// landed) or <c>none</c> (the repository has no mirror, or the verdict did not reach a push).</param>

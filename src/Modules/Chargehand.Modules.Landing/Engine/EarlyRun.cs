@@ -23,7 +23,8 @@ internal sealed class EarlyRun(LandSubmission sub, string baseTree, Prediction p
 
     public string Tree => predicted.Tree;
 
-    /// <summary>A check failed, so this change is not expected to land and the ones behind it are predicted without it.</summary>
+    /// <summary>A check failed, so this change is not expected to land and the ones behind it are predicted without it. A failure that names no test counts
+    /// too: the change is then red or held as <c>could-not-test</c>, unless another of its checks gives a result, and that costs the ones behind only a rerun.</summary>
     public bool Red { get; private set; }
 
     public Task Work => _work;

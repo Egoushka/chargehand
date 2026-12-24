@@ -7,7 +7,8 @@ public sealed record StoredVerdict(bool Passed, IReadOnlyList<string> Failed);
 
 /// <summary>Check results keyed by the content they ran on: repository, tree hash, check id and command (ADR 0102, lesson 1 of 2026-12-13). The service
 /// never runs a check on a tree it already has a verdict for; a caller that tested the same tree before (<c>ws test</c>) records it here too. Infra
-/// errors are never stored. Kept in memory and in an append-only file, so a restart keeps it.</summary>
+/// errors are never stored, nor is a failure that named no test: it may be the box's own (a compiler that is missing), and would outlive the
+/// repair. Kept in memory and in an append-only file, so a restart keeps it.</summary>
 public sealed class VerdictStore
 {
     private readonly JsonLines _file;
@@ -27,11 +28,13 @@ public sealed class VerdictStore
     public StoredVerdict? Get(string repo, string tree, LandingCheck check)
     {
         lock (_lock)
-            return _byKey.GetValueOrDefault(Key(repo, tree, check));
+            return _byKey.GetValueOrDefault(Key(repo, tree, check)) is { } seen && (seen.Passed || seen.Failed.Count > 0) ? seen : null;   // older files hold unnamed failures
     }
 
     public void Record(string repo, string tree, LandingCheck check, bool passed, IReadOnlyList<string> failed)
     {
+        if (!passed && failed.Count == 0)
+            return;
         var key = Key(repo, tree, check);
         lock (_lock)
         {
