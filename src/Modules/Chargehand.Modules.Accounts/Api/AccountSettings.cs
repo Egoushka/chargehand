@@ -14,6 +14,7 @@ namespace Chargehand.Modules.Accounts.Api;
 /// <param name="MaxConcurrentRuns">Runs of this account that are unfinished at once (queued or running).</param>
 /// <param name="Driven">Whether the account may start a batch (a request with a <c>driven</c> block): a batch pushes branches and opens pull requests with the server's credential.</param>
 /// <param name="Repositories">Directories the account's runs may name as <c>context.repository.path</c>, itself or below; null: any the server allows.</param>
+/// <param name="AllowedHosts">Hosts the account's runs may reach through <c>context.repository.path</c> (<c>gh:owner/name</c> is github.com; a URL names its own host); a request naming another host is refused with <c>host_not_allowed</c>. A local path names no host and passes. Null or empty: any host the server allows.</param>
 /// <param name="Model">The account's own model credential (ADR 0053); its read-only runs and its batches use it instead of the server's.</param>
 /// <param name="AllowServerCredential">An account with no <paramref name="Model"/> may spend the server's model credential. Default false: it is refused instead.</param>
 /// <param name="PauseOnForecast">Hold the automated starts charged to this account (<c>automation.account</c>) while its month forecast passes <paramref name="MaxUsdPerMonth"/> (ADR 0076). A person's
@@ -23,7 +24,7 @@ namespace Chargehand.Modules.Accounts.Api;
 /// repository outside the roots.</param>
 public sealed record AccountSettings(string Name, decimal? MaxUsdPerDay = null, decimal? MaxUsdPerMonth = null, long? MaxTokensPerDay = null, long? MaxTokensPerMonth = null,
     int? MaxConcurrentRuns = null, bool Driven = false, IReadOnlyList<string>? Repositories = null, AccountModel? Model = null, bool AllowServerCredential = false, bool PauseOnForecast = false,
-    bool PublicClone = false, [property: JsonPropertyName("max_pct_per_day_7d")] decimal? MaxPctPerDay7d = null, [property: JsonPropertyName("max_pct_per_day_5h")] decimal? MaxPctPerDay5h = null)
+    bool PublicClone = false, [property: JsonPropertyName("allowed_hosts")] IReadOnlyList<string>? AllowedHosts = null, [property: JsonPropertyName("max_pct_per_day_7d")] decimal? MaxPctPerDay7d = null, [property: JsonPropertyName("max_pct_per_day_5h")] decimal? MaxPctPerDay5h = null)
     : IValidatableObject
 {
     public const string Owner = "owner";
@@ -62,17 +63,26 @@ public sealed record AccountSettings(string Name, decimal? MaxUsdPerDay = null, 
     public static bool HasWorkSegment(string path) =>
         Path.GetFullPath(path.Replace('\\', '/')).Split('/', '\\').Any(seg => seg.Equals("work", StringComparison.OrdinalIgnoreCase));
 
-    public IEnumerable<string> Problems()
+    private IEnumerable<string> CapProblems()
     {
-        if (!ValidName(Name)) yield return "name must be lowercase letters, digits and hyphens, starting with a letter, at most 32 characters";
-        if (Name == Owner) yield return "owner is the account of api_key_secret; pick another name";
         if (MaxUsdPerDay is <= 0) yield return "max_usd_per_day must be above 0";
         if (MaxUsdPerMonth is <= 0) yield return "max_usd_per_month must be above 0";
         if (MaxTokensPerDay is <= 0) yield return "max_tokens_per_day must be above 0";
         if (MaxTokensPerMonth is <= 0) yield return "max_tokens_per_month must be above 0";
+    }
+
+    public IEnumerable<string> Problems()
+    {
+        if (!ValidName(Name)) yield return "name must be lowercase letters, digits and hyphens, starting with a letter, at most 32 characters";
+        if (Name == Owner) yield return "owner is the account of api_key_secret; pick another name";
+        foreach (var problem in CapProblems())
+            yield return problem;
         foreach (var problem in PctProblems())
             yield return problem;
         if (PauseOnForecast && MaxUsdPerMonth is null) yield return "pause_on_forecast needs max_usd_per_month: the forecast has no cap to pass";
+        foreach (var h in AllowedHosts ?? [])
+            if (!Regex.IsMatch(h, "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"))
+                yield return $"allowed_hosts: '{h}' is not a lowercase host name";
         if (Repositories?.Any(r => !Path.IsPathRooted(r)) == true) yield return "repositories must be absolute paths";
         foreach (var problem in ModelProblems())
             yield return problem;
