@@ -57,6 +57,8 @@ const string Usage = """
       cost report --since <time> [--json]  labels every run with issue, pr, task class and outcome (exit 1 on an UNKNOWN); cost per merged issue, free-first route
       cost [--json]                dollars per merged pull request per repository and preset over 7 and 30 days, and the spend that left
                                    nothing (run log joined to the outcomes the server recorded in learning.jsonl)
+      stats report --since <time> [--json]  billed dollars, price-table dollars and subscription share per day, model and account, read
+                                   straight from the run log's calls
       watch <run-id> [--url <server>]
                                    one line per event of a run on a server until its result; exit 0 completed, 1 failed, 3 needs input
                                    (server: --url or CHARGEHAND_URL, key: CHARGEHAND_API_KEY, else the profile's http block)
@@ -308,7 +310,7 @@ if (argv is ["doctor", .. var doctorArgs])
     return await Chargehand.Onboarding.DoctorCli.RunAsync(doctorArgs, profilePath, new Chargehand.Onboarding.SystemDoctorEnvironment(), DrivenPresetAllow(), Console.Out, Console.Error, stop.Token,
         new Chargehand.Onboarding.SystemReportHost());
 }
-if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "escalations" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "budget"))
+if (argv.Count == 0 || argv[0] is not ("run" or "serve" or "mcp" or "show" or "reconcile" or "cache" or "routes" or "escalations" or "score" or "eval" or "prompts" or "extensions" or "runs" or "accounts" or "learn" or "cost" or "stats" or "budget"))
 {
     Console.Error.WriteLine(Usage);
     return 2;
@@ -365,6 +367,9 @@ switch (argv)
             report => JsonSerializer.Serialize(report, ContractJson.Options), ct);
     case ["cost", .. var costOptions]:
         return await Chargehand.Modules.Economics.Api.CostCli.RunAsync(costOptions, runLog, learning, Console.Out, Console.Error, DateTimeOffset.UtcNow,
+            report => JsonSerializer.Serialize(report, ContractJson.Options), ct);
+    case ["stats", "report", .. var statsReportOptions]:
+        return await Chargehand.Modules.Economics.Api.StatsCli.RunAsync(statsReportOptions, await runLog.ReadAllAsync(ct), Console.Out, Console.Error, DateTimeOffset.UtcNow,
             report => JsonSerializer.Serialize(report, ContractJson.Options), ct);
     case ["budget", .. var budgetArgs]:
         return BudgetCli.Run(budgetArgs, Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, Environment.UserName, TimeProvider.System, Console.Out, Console.Error);
