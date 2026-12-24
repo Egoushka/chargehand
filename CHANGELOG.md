@@ -1,6 +1,26 @@
 # Changelog
 
 
+## v0.24.0 (2026-12-24)
+
+### Features
+- **stats:** Billed dollars, price-table dollars and subscription share per day, model and account (#1416)
+- **runners:** Driven sessions in interactive.slice without a CPU quota (I5) (#1415)
+- **server:** Origin, effects gate, allowed hosts and /v1/next for GUI callers (#1417)
+
+### Fixes
+- **landing:** Hold a landing none of whose checks could run (#1411)
+- **landing:** A cancelled check ends everything it started (#1419)
+- **intake:** Label an issue the pool already tried agent:tried instead of parking it on the owner (#1394)
+- **landing:** End a detached check process whose main thread has ended (#1420)
+
+### Other
+- **stats:** Sort the imports in StatsReportTests (#1418)
+- **deps:** Group the node image, SQLite, Coyote and console bumps (#1412)
+- Git settings of the calling session no longer reach the tests (#1421)
+
+
+
 ## v0.23.1 (2026-12-24)
 
 ### Fixes
