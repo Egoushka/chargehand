@@ -1,20 +1,22 @@
 name: ci
 
 # Every pull request runs the jobs here, and the last one posts `fast-tier` for a same-repository pull request (ADR 0033,
-# amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). Merging a pull request does not run
-# the suite a second time: the pull request already ran it, so `push` to main has no duplicate trigger here; a maintainer
-# can run the full check on main by hand with workflow_dispatch (ADR 0033, amendment 2026-12-17).
+# amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). A change can also reach main through the
+# landing service (ADR 0102), which runs only the affected tests first, so a push to main runs the whole suite here. A push
+# whose exact tree already passed on its pull request is not run a second time.
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes the run in flight.
+# A newer push to a pull request supersedes the run in flight. On main the run in flight finishes, and only the newest waits.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The cheap checks share one runner instead of six minimum-billed jobs (ADR 0033, amendment 2026-12-17): file-name
@@ -26,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      checks: read
       contents: read
       pull-requests: read
     outputs:
@@ -36,8 +39,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
         run: |
           code=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            head=$(gh api "repos/$REPO/commits/$SHA/pulls" -q '[.[] | select(.merged_at != null)][0].head.sha // empty')
+            if [ -n "$head" ]; then
+              tree=$(gh api "repos/$REPO/git/commits/$SHA" -q .tree.sha)
+              tested=$(gh api "repos/$REPO/git/commits/$head" -q .tree.sha)
+              passed=$(gh api "repos/$REPO/commits/$head/check-runs?per_page=100" -q '[.check_runs[] | select(.conclusion == "success") | .name] | unique | map(select(. == "build" or . == "ci-gate")) | length')
+              if [ "$tree" = "$tested" ] && [ "$passed" = 2 ]; then
+                code=false
+                echo "this tree passed on its pull request at $head"
+              fi
+            fi
+          fi
           if [ -n "$PR" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
             # docs/guide counts as code: the build job's claims check reads it. Keep this list and docs-only prose list in step.
