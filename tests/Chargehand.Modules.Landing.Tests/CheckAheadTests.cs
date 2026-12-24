@@ -149,6 +149,33 @@ public sealed class CheckAheadTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancelling_a_waiting_change_ends_the_derive_command_run_ahead_for_it()
+    {
+        var service = await ServiceAsync();
+        var landings = Submit(service, Change(service, "c1"), Change(service, "c2") with { Derive = [new("map", "make map")] });
+        await _runner.StartedAsync("c1 c2");
+
+        service.Cancel("c2");
+
+        await _runner.CancelledAsync("c1 c2");
+        _runner.End("c1", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await landings[0].WaitAsync(Soon)).Outcome);
+    }
+
+    [Fact]
+    public async Task A_checkout_left_locked_by_a_killed_git_is_made_again_not_checked_as_it_is()
+    {
+        var service = await ServiceAsync();
+        _runner.End("c1", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(Change(service, "c1")).WaitAsync(Soon)).Outcome);
+        File.WriteAllText(Path.Combine(service.DirOf(Repo), "worktrees", "merged", "index.lock"), "");
+
+        _runner.End("c1 c2", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(Change(service, "c2")).WaitAsync(Soon)).Outcome);
+        Assert.Equal(["c1", "c1 c2"], _runner.Names);
+    }
+
+    [Fact]
     public async Task A_service_stop_ends_every_early_check()
     {
         var service = await ServiceAsync();

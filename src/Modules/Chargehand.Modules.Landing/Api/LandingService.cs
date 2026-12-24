@@ -198,7 +198,7 @@ public sealed partial class LandingService
         var result = Fail(queued.Sub, LandOutcome.Rejected, "cancelled", "removed from the queue by land cancel before its check ran");
         Ledger.Append("verdict", queued.Sub.Id, where!, LandingRows.Fields(result));
         queued.Done.SetResult(result);
-        _run.Ahead?.Changed(where!);
+        _run.Ahead?.Finished(queued.Sub, landed: false);
         return "cancelled: it was queued and has its verdict";
     }
 

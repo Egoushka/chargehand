@@ -33,24 +33,27 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
                 mine.Cancel();
                 mine = null;
             }
+            if (line.PlanningId == sub.Id)
+                line.PlanningEnd?.Cancel();
             line.Front = new Tip(sub.Id, (main, mainTree), (commit, tree), mine);
         }
         Changed(sub.Repo);
         return mine;
     }
 
-    /// <summary>A landing got its verdict. When the one in front did not land, everything planned on top of it is wrong and ends now.</summary>
+    /// <summary>A landing got its verdict, at its turn or while it waited. Its own early run ends. When the one in front did not land, everything planned on
+    /// top of it is wrong and ends too.</summary>
     public void Finished(LandSubmission sub, bool landed)
     {
-        if (landed)
-            return;
         lock (_lock)
         {
             var line = LineOf(sub.Repo);
-            var wasFront = line.Front?.Id == sub.Id;
-            var builtOn = wasFront && line.Front!.Early is not { Red: true };   // known red: the plan already left it out
-            if (wasFront)
+            var failed = !landed && line.Front?.Id == sub.Id;
+            var builtOn = failed && line.Front!.Early is not { Red: true };   // known red: the plan already left it out
+            if (failed)
                 line.Front = null;
+            if (builtOn || line.PlanningId == sub.Id)
+                line.PlanningEnd?.Cancel();
             foreach (var wrong in line.Runs.Where(r => builtOn || r.Id == sub.Id).ToList())
             {
                 wrong.Cancel();
@@ -109,8 +112,20 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
             {
                 // Planning is only a head start: what it could not plan is checked at its own turn.
                 if (e is not OperationCanceledException)
-                    ledger.Append("stage", front.Id, repo, new Dictionary<string, string[]> { ["what"] = ["check-ahead-failed"], ["detail"] = [e.GetType().Name] });
+                    Failed(repo, front.Id, e);
             }
+        }
+    }
+
+    private void Failed(string repo, string id, Exception why)
+    {
+        try
+        {
+            ledger.Append("stage", id, repo, new Dictionary<string, string[]> { ["what"] = ["check-ahead-failed"], ["detail"] = [why.GetType().Name] });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A full disk must not end the planning for good; the landing's own rows report it.
         }
     }
 
@@ -158,12 +173,16 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
                 slot++;
         }
         var started = false;
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         try
         {
+            lock (_lock)
+                (line.PlanningId, line.PlanningEnd) = (sub.Id, end);
             var label = $"ahead-{slot}";
-            var predicted = await predict(line.Repo!, sub, onto, label, stop.Token);
+            var predicted = await predict(line.Repo!, sub, onto, label, end.Token);
             lock (_lock)
             {
+                end.Token.ThrowIfCancellationRequested();
                 if (predicted is null)
                 {
                     line.Unplannable.Add(tried);
@@ -187,9 +206,12 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
         }
         finally
         {
-            if (!started)
-                lock (_lock)
+            lock (_lock)
+            {
+                (line.PlanningId, line.PlanningEnd) = (null, null);
+                if (!started)
                     line.Slots.Remove(slot);
+            }
         }
     }
 
@@ -233,6 +255,11 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
         public bool Dirty { get; set; }
 
         public bool Planning { get; set; }
+
+        /// <summary>The change being merged ahead right now, and how to end that: its derive commands can take long.</summary>
+        public string? PlanningId { get; set; }
+
+        public CancellationTokenSource? PlanningEnd { get; set; }
 
         public List<EarlyRun> Runs { get; } = [];
 
