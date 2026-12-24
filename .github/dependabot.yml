@@ -5,6 +5,10 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 6 }
     commit-message: { prefix: ci }
+    groups:
+      # init and analyze refuse to run at two versions, so they move in one pull request.
+      codeql:
+        patterns: ["github/codeql-action*"]
   - package-ecosystem: nuget
     directory: /
     schedule: { interval: weekly }

@@ -25,4 +25,17 @@ public sealed class SdkPinTests
 
         Assert.True(stages >= 1, "no build stage found: the pattern no longer matches the Dockerfiles");
     }
+
+    // A session image without the pinned SDK makes `dotnet` refuse this repository, and workers answered by downgrading or deleting global.json (#1343).
+    // The image keeps its older base for the net10.0 runtime, so the pinned SDK comes from the build stage and the image build proves it resolves.
+    [Fact]
+    public void The_session_image_carries_the_pinned_sdk_and_proves_it_against_global_json()
+    {
+        var dockerfile = File.ReadAllText(Repo.Path("images/session/Dockerfile"));
+        var final = dockerfile[dockerfile.LastIndexOf("\nFROM ", StringComparison.Ordinal)..];
+
+        Assert.Contains("COPY --from=build /usr/share/dotnet /usr/share/dotnet", final, StringComparison.Ordinal);
+        Assert.Contains("COPY global.json /tmp/sdk-pin/", final, StringComparison.Ordinal);
+        Assert.Matches(@"RUN cd /tmp/sdk-pin && dotnet --version && dotnet --list-runtimes \| grep -q '\^Microsoft\.NETCore\.App 10", final);
+    }
 }
