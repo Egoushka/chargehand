@@ -27,10 +27,15 @@ public sealed partial class ContinuationLimitWiringTests
     [GeneratedRegex(@"Continuation (\d+) of")]
     private static partial Regex OfContinuation();
 
-    private static LearningRecord Past(int continuations, string outcome) =>
-        LearningTests.Record($"run-{Guid.NewGuid():N}", outcome: outcome, at: DateTimeOffset.UtcNow.AddHours(-1)) with { Spend = new LearningSpend(1m, false, 10, 5, 0, 0, 3, continuations) };
+    private static LearningRecord Past(int continuations, string outcome, string? stop) =>
+        LearningTests.Record($"run-{Guid.NewGuid():N}", outcome: outcome, at: DateTimeOffset.UtcNow.AddHours(-1)) with
+        {
+            Spend = new LearningSpend(1m, false, 10, 5, 0, 0, 3, continuations),
+            StopReason = stop ?? "completed",
+        };
 
-    private static IEnumerable<LearningRecord> Many(int count, int continuations, string outcome = LearningOutcome.Completed) => Enumerable.Range(0, count).Select(_ => Past(continuations, outcome));
+    private static IEnumerable<LearningRecord> Many(int count, int continuations, string outcome = LearningOutcome.Completed, string? stop = null) =>
+        Enumerable.Range(0, count).Select(_ => Past(continuations, outcome, stop));
 
     private static async Task<JsonlLearningStore> StoreWith(TempDir dir, IEnumerable<LearningRecord> records)
     {
@@ -52,12 +57,21 @@ public sealed partial class ContinuationLimitWiringTests
     public async Task Two_record_sets_give_two_limits_and_the_prompt_names_each()
     {
         var paid = await Sessions([.. Many(3, 1), .. Many(3, 2)]);
-        var failed = await Sessions([.. Many(4, 1, LearningOutcome.Failed), .. Many(3, 2, LearningOutcome.Failed), .. Many(1, 1)]);
+        var failed = await Sessions([.. Many(4, 1, LearningOutcome.Failed, "no_progress"), .. Many(3, 2, LearningOutcome.Failed, "no_progress"), .. Many(1, 1)]);
 
         Assert.Equal(4, paid.Sessions);
         Assert.Contains("Continuation 3 of 3.", paid.Last, StringComparison.Ordinal);
         Assert.Equal(2, failed.Sessions);
         Assert.Contains("Continuation 1 of 1.", failed.Last, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tasks_the_limit_cut_off_do_not_lower_it()
+    {
+        var (count, last) = await Sessions(Many(11, 1, LearningOutcome.Partial, Governor.CheckpointContext));
+
+        Assert.Equal(3, count);
+        Assert.Contains("Continuation 2 of 2.", last, StringComparison.Ordinal);
     }
 
     [Fact]

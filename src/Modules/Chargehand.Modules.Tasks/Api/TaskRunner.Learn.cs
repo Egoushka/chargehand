@@ -118,7 +118,7 @@ public sealed partial class TaskRunner
         if (preset.MaxContinuationsPinned || IsBench)
             return preset.MaxContinuations;
         var window = (settings.Governor?.History ?? new DrivenGovernorHistory()).WindowDays;
-        return ContinuationHistory.Choose(preset.MaxContinuations, ContinuationHistory.Ceiling, LearningRepository(), records, DateTimeOffset.UtcNow, window).Limit;
+        return ContinuationHistory.Choose(preset.MaxContinuations, ContinuationHistory.Ceiling, LearningRepository(), records, DateTimeOffset.UtcNow, window, StallDetector.ContinuableReasons).Limit;
     }
 
     /// <summary>The batch was sent as a benchmark run: its records are tagged and kept out of budgets and reports.</summary>

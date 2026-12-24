@@ -1,20 +1,22 @@
 name: ci
 
 # Every pull request runs the jobs here, and the last one posts `fast-tier` for a same-repository pull request (ADR 0033,
-# amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). Merging a pull request does not run
-# the suite a second time: the pull request already ran it, so `push` to main has no duplicate trigger here; a maintainer
-# can run the full check on main by hand with workflow_dispatch (ADR 0033, amendment 2026-12-17).
+# amendment 2026-11-30; `ws ship` posts the same status after the local fast tier). A change can also reach main through the
+# landing service (ADR 0102), which runs only the affected tests first, so a push to main runs the whole suite here. A push
+# whose exact tree already passed on its pull request is not run a second time.
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to a pull request supersedes the run in flight.
+# A newer push to a pull request supersedes the run in flight. On main the run in flight finishes, and only the newest waits.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The cheap checks share one runner instead of six minimum-billed jobs (ADR 0033, amendment 2026-12-17): file-name
@@ -26,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      checks: read
       contents: read
       pull-requests: read
     outputs:
@@ -36,8 +39,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
         run: |
           code=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            head=$(gh api "repos/$REPO/commits/$SHA/pulls" -q '[.[] | select(.merged_at != null)][0].head.sha // empty')
+            if [ -n "$head" ]; then
+              tree=$(gh api "repos/$REPO/git/commits/$SHA" -q .tree.sha)
+              tested=$(gh api "repos/$REPO/git/commits/$head" -q .tree.sha)
+              passed=$(gh api "repos/$REPO/commits/$head/check-runs?per_page=100" -q '[.check_runs[] | select(.conclusion == "success") | .name] | unique | map(select(. == "build" or . == "ci-gate")) | length')
+              if [ "$tree" = "$tested" ] && [ "$passed" = 2 ]; then
+                code=false
+                echo "this tree passed on its pull request at $head"
+              fi
+            fi
+          fi
           if [ -n "$PR" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
             # docs/guide counts as code: the build job's claims check reads it. Keep this list and docs-only prose list in step.
@@ -82,7 +98,7 @@ jobs:
           docker compose config -q
           docker compose --profile driven config -q
 
-  # Format and the dnx package smoke test share the build job's checkout, SDK, cache and restore.
+  # The dnx package smoke test shares the build job's checkout, SDK, cache and restore.
   build:
     needs: checks
     if: needs.checks.outputs.code == 'true'
@@ -112,7 +128,6 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - run: dotnet restore
-      - run: dotnet format --verify-no-changes --no-restore
       - name: DiffScan, the Rust build (ADR 0108)
         run: cargo test --locked --manifest-path native/diffscan/Cargo.toml
       - run: dotnet build --no-restore -c Release -warnaserror
@@ -138,6 +153,27 @@ jobs:
         run: |
           dotnet pack src/Chargehand.Cli -c Release --no-restore -o "$RUNNER_TEMP/package"
           scripts/mcp-smoke.py "$RUNNER_TEMP/package"
+
+  # The full format check loads the whole solution and takes about two minutes, so it runs beside the build, not in front of it.
+  format:
+    needs: checks
+    if: needs.checks.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes --no-restore
 
   # ADR 0056: the operator console (web/console) is checked, tested and built apart from dotnet. The smoke test drives the built
   # app in Chromium with the API mocked in the browser, under the same Content-Security-Policy the server sends: no server, no network.
@@ -201,7 +237,7 @@ jobs:
   # merges without the build jobs, and a job renamed or added here needs no change to the ruleset.
   ci-gate:
     if: always()
-    needs: [checks, build, web, aot]
+    needs: [checks, format, build, web, aot]
     runs-on: ubuntu-latest
     permissions:
       statuses: write

@@ -6,18 +6,21 @@ namespace Chargehand.Server;
 /// <summary>The pool's governor loop (ADR 0099): on start, workers whose batch the run service took up again are adopted and every other claim goes
 /// back to the queue; then one tick every <see cref="Period"/>, each starting at most one worker.</summary>
 /// <param name="adopt">Returns the workers still live after a restart and watches their end; runs after <see cref="BatchResumer"/>, which is registered first.</param>
-internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null, PoolWaiter? waiter = null, JobEventPublisher? jobs = null) : IHostedService, IDisposable
+/// <param name="loop">False: the service only settles on start, and whoever turned the loop off drives the ticks.</param>
+internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IReadOnlySet<string>>> adopt, Action<string> log, TimeSpan? period = null, PoolWaiter? waiter = null, JobEventPublisher? jobs = null, bool loop = true) : IHostedService, IDisposable
 {
     public static readonly TimeSpan Period = TimeSpan.FromSeconds(30);
 
     private readonly CancellationTokenSource _stop = new();
-    private Task _loop = Task.CompletedTask;
+
+    public Task Loop { get; private set; } = Task.CompletedTask;
 
     /// <summary>Settles the workers of a stopped process before it returns, so a worker started after the host is up is never taken for a lost one.</summary>
     public async Task StartAsync(CancellationToken ct)
     {
         await SettleAsync(_stop.Token).ConfigureAwait(false);
-        _loop = Task.Run(() => RunAsync(_stop.Token), CancellationToken.None);
+        if (loop)
+            Loop = Task.Run(() => RunAsync(_stop.Token), CancellationToken.None);
     }
 
     private async Task SettleAsync(CancellationToken ct)
@@ -81,7 +84,7 @@ internal sealed class PoolService(TaskPool pool, Func<CancellationToken, Task<IR
     public async Task StopAsync(CancellationToken ct)
     {
         await _stop.CancelAsync();
-        await _loop.WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Loop.WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public void Dispose() => _stop.Dispose();

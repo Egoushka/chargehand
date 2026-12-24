@@ -57,6 +57,14 @@ public class ConsoleOverviewPoolTests
     }
 
     [Fact]
+    public async Task The_rigs_server_leaves_the_pool_ticks_to_the_test()
+    {
+        await using var rig = await ConsoleRig.StartAsync(pool: dir => PoolOn with { Database = Path.Combine(dir, "pool.db") });
+
+        Assert.True(Assert.Single(rig.Server.HostedServices.OfType<Chargehand.Server.PoolService>()).Loop.IsCompleted);
+    }
+
+    [Fact]
     public async Task An_empty_pool_gives_empty_lists_and_the_ceiling()
     {
         await using var rig = await ConsoleRig.StartAsync(pool: dir => PoolOn with { Database = Path.Combine(dir, "pool.db") });

@@ -18,11 +18,20 @@ public interface ILandingMirror
 
     /// <summary>Fast-forwards the saved copy to <paramref name="commit"/>. Never forces: a moved remote is <see cref="PushState.Raced"/>.</summary>
     Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct);
+
+    /// <summary>Removes a side branch of the saved copy. A branch that stays behind is untidy, not wrong, so a failure is not reported.</summary>
+    Task DeleteAsync(string repoDir, string branch, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>The mirror over plain git and one named remote. The credential is whatever git's own helper or <paramref name="environment"/> gives; this class never reads or prints one.</summary>
 public sealed class GitMirror(string remote = "origin", IReadOnlyDictionary<string, string>? environment = null) : ILandingMirror
 {
+    public async Task DeleteAsync(string repoDir, string branch, CancellationToken ct)
+    {
+        await GitRunner.RunAsync(repoDir, ["push", "-q", remote, "--delete", $"refs/heads/{branch}"], ct, environment: environment);
+        await GitRunner.RunAsync(repoDir, ["update-ref", "-d", $"refs/remotes/{remote}/{branch}"], ct);
+    }
+
     public async Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct)
     {
         var tracking = $"refs/remotes/{remote}/{branch}";

@@ -40,6 +40,33 @@ public class PoolServiceStartTests
     }
 
     [Fact]
+    public void A_server_ticks_its_pool_unless_told_otherwise() => Assert.True(new ServerSettings(0, "key", "presets").PoolLoop);
+
+    [Fact]
+    public async Task A_service_without_its_loop_settles_on_start_and_leaves_the_ticks_to_the_caller()
+    {
+        var dir = Directory.CreateTempSubdirectory("pool-no-loop").FullName;
+        try
+        {
+            using var store = SqlitePoolStore.Open(Path.Combine(dir, "pool.db"));
+            var pool = new TaskPool(store, new TaskPoolSettings(WorkerTokens: 1000, MaxOpenDecisions: 3), [], new AcceptingStarter(), TimeProvider.System);
+            await pool.EnqueueAsync(new EnqueueRequest("o/r", "a", "one", "body", 0, null), CancellationToken.None);
+            var worker = (await pool.TickAsync(CancellationToken.None)).Worker!;
+            using var service = new PoolService(pool, _ => Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()), _ => { }, loop: false);
+
+            await service.StartAsync(CancellationToken.None);
+
+            Assert.True(service.Loop.IsCompleted);
+            Assert.DoesNotContain(await store.WorkersAsync(CancellationToken.None), w => w.Id == worker && w.ReleasedAt is null);
+            await service.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public async Task Starting_the_service_has_released_the_workers_of_a_stopped_process_when_it_returns()
     {
         var dir = Directory.CreateTempSubdirectory("pool-start").FullName;

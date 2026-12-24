@@ -91,3 +91,10 @@ Option 3.
 - `dependabot-automerge` only starts on `workflow_run` for `dependabot/**` branches and lists every pull-request workflow;
   `agent-checks`, `readme` and `dependabot-automerge` get workflow-level concurrency (per pull request or ref). Non-PR
   workflows with schedules or manual triggers get a per-ref group that does not cancel a running scan.
+
+## Amendment 2026-12-24: main runs the suite again, once per tree
+
+A change may now reach main through the landing service (ADR 0102), which runs the affected tests before it moves main. A
+push to main therefore runs the whole of `ci`. When the pushed commit's tree is the one its pull request already passed
+(`build` and `ci-gate` both green on the head), only the `checks` job runs. A red run on main stops further direct
+landings until main is green.
