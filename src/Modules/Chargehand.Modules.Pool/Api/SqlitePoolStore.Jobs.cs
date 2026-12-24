@@ -58,7 +58,7 @@ public sealed partial class SqlitePoolStore
             SELECT id, 'item', item_key, created_at FROM jobs WHERE NOT EXISTS (SELECT 1 FROM job_links l WHERE l.kind = 'item' AND l.value = jobs.item_key);
         INSERT INTO job_events (job, to_state, item_key, at)
             SELECT id, 'queued', item_key, created_at FROM jobs WHERE NOT EXISTS (SELECT 1 FROM job_events e WHERE e.job = jobs.id);
-        """;
+        """ + EvidenceSchema;
 
     private const string JobColumns = "j.id, j.source, j.ask, j.repository, j.goal, j.acceptance, j.state, i.reason, j.created_at, j.updated_at";
 
@@ -146,6 +146,8 @@ public sealed partial class SqlitePoolStore
         AddLink(db, tx, id, JobLink.Item, itemKey, now);
         if (request.PullRequest is { } pr)
             AddLink(db, tx, id, JobLink.PullRequest, $"{request.Repository}#{pr}", now);
+        if (request.AskWords is { } words)
+            AddFact(db, tx, id, JobFact.AskWords, words, now);
         AddEvent(db, tx, id, null, JobState.Queued, itemKey, now);
         return id;
     }
@@ -215,7 +217,10 @@ public sealed partial class SqlitePoolStore
         return cmd.ExecuteScalar() as string;
     }
 
-    private static JobEnvelope? ReadJob(SqliteConnection db, SqliteTransaction tx, string id)
+    private static JobEnvelope? ReadJob(SqliteConnection db, SqliteTransaction tx, string id) =>
+        ReadRecord(db, tx, id) is { } job ? WithEvidence(db, tx, job) : null;
+
+    private static JobEnvelope? ReadRecord(SqliteConnection db, SqliteTransaction tx, string id)
     {
         var links = new List<JobLink>();
         using (var read = Command(db, tx, "SELECT kind, value, at FROM job_links WHERE job = $id ORDER BY id;", ("$id", id)))
