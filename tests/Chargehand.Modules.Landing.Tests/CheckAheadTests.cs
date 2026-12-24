@@ -118,6 +118,56 @@ public sealed class CheckAheadTests : IDisposable
         Assert.Single(_runner.Names, "c1 c3");
     }
 
+    /// <summary>2026-12-24: a change was checked ahead on a box that could not compile it, main did not compile either, and it landed with its only check excluded.</summary>
+    [Fact]
+    public async Task An_early_check_without_a_result_holds_the_change_and_is_not_kept_as_its_verdict()
+    {
+        var service = await ServiceAsync();
+        var second = Change(service, "c2");
+        var landings = Submit(service, Change(service, "c1"), second);
+        await _runner.StartedAsync("c1 c2");
+        _runner.EndWithoutResult("c1 c2");
+
+        _runner.End("c1", passes: true);
+        var first = await landings[0].WaitAsync(Soon);
+        _runner.EndWithoutResult("c1");     // main does not compile either
+        var held = await landings[1].WaitAsync(Soon);
+
+        Assert.Equal((LandOutcome.Held, "could-not-test"), Short(held));
+        Assert.Empty(held.Excluded);
+        Assert.Contains("linker not found", held.Detail);
+        Assert.Equal(first.Commit, Git(_remote, "rev-parse", "refs/heads/main"));
+        Assert.Single(_runner.Names, "c1 c2");      // the early run is what was judged
+        Assert.Contains(service.Ledger.Rows("stage", "c2"), row => row["what"].Contains("checked-ahead"));
+
+        // Once the box is repaired the same change is tested for real.
+        Git(service.DirOf(Repo), "update-ref", "refs/landing/c2", second.Head);
+        _runner.End("c1 c2", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await service.SubmitAsync(second).WaitAsync(Soon)).Outcome);
+        Assert.Equal(2, _runner.Names.Count(n => n == "c1 c2"));
+    }
+
+    /// <summary>A change that could not be tested does not land, so the ones behind it are predicted without it, like behind a red one.</summary>
+    [Fact]
+    public async Task A_change_behind_one_whose_early_check_had_no_result_is_predicted_without_it()
+    {
+        var service = await ServiceAsync();
+        var landings = Submit(service, Change(service, "c1"), Change(service, "c2"), Change(service, "c3"));
+        await _runner.StartedAsync("c1 c2 c3");
+
+        _runner.EndWithoutResult("c1 c2");
+        await _runner.StartedAsync("c1 c3");
+        await _runner.CancelledAsync("c1 c2 c3");
+        _runner.End("c1 c3", passes: true);
+        _runner.End("c1", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await landings[0].WaitAsync(Soon)).Outcome);
+        _runner.EndWithoutResult("c1");
+
+        Assert.Equal((LandOutcome.Held, "could-not-test"), Short(await landings[1].WaitAsync(Soon)));
+        Assert.Equal(LandOutcome.Landed, (await landings[2].WaitAsync(Soon)).Outcome);
+        Assert.Single(_runner.Names, "c1 c3");      // its early result still counts: main is what it was predicted to be
+    }
+
     [Fact]
     public async Task Cancelling_a_waiting_change_ends_its_early_check()
     {
@@ -240,8 +290,8 @@ public sealed class CheckAheadTests : IDisposable
         private readonly object _lock = new();
         private readonly List<(string Name, string Base)> _started = [];
         private readonly List<string> _cancelled = [];
-        private readonly Dictionary<string, Queue<TaskCompletionSource<bool>>> _running = [];
-        private readonly Dictionary<string, Queue<bool>> _ends = [];
+        private readonly Dictionary<string, Queue<TaskCompletionSource<CheckRun>>> _running = [];
+        private readonly Dictionary<string, Queue<CheckRun>> _ends = [];
         private TaskCompletionSource _moved = NewSignal();
 
         public IReadOnlyList<string> Names
@@ -269,21 +319,26 @@ public sealed class CheckAheadTests : IDisposable
 
         public Task CancelledAsync(string name) => UntilAsync(() => _cancelled.Contains(name), $"'{name}' was not cancelled");
 
-        public void End(string name, bool passes)
+        public void End(string name, bool passes) => End(name, new CheckRun(passes, passes ? [] : ["Suite.Case"], passes ? "ok" : "red", null, TimeSpan.Zero));
+
+        /// <summary>The check fails without naming a test, as a build that does not compile.</summary>
+        public void EndWithoutResult(string name) => End(name, new CheckRun(false, [], "error: linker not found", null, TimeSpan.Zero));
+
+        private void End(string name, CheckRun result)
         {
             lock (_lock)
             {
                 if (_running.TryGetValue(name, out var waiting) && waiting.TryDequeue(out var run))
-                    run.TrySetResult(passes);
+                    run.TrySetResult(result);
                 else
-                    Of(_ends, name).Enqueue(passes);
+                    Of(_ends, name).Enqueue(result);
             }
         }
 
         public async Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
             var name = string.Join(' ', Directory.GetFiles(dir, "c*.txt").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
-            var run = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var run = new TaskCompletionSource<CheckRun>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock)
             {
                 if (Of(_ends, name).TryDequeue(out var known))
@@ -295,8 +350,7 @@ public sealed class CheckAheadTests : IDisposable
             }
             try
             {
-                var passes = await run.Task.WaitAsync(ct);
-                return new CheckRun(passes, passes ? [] : ["Suite.Case"], passes ? "ok" : "red", null, TimeSpan.Zero);
+                return await run.Task.WaitAsync(ct);
             }
             catch (OperationCanceledException)
             {
