@@ -34,7 +34,7 @@ internal sealed record RunStart(RunSummary Row, string? BootId, int Pid)
     public static RunStart Of(StartRecord start) => new(
         new("run-summary/v1", start.RunId, RunState.Lost, start.Request.Context.Preset, start.Started, start.ParentRunId, Actor: start.Actor, Kind: start.Request.Driven is null ? "single" : "batch",
             Repository: start.Request.Context.Repository?.Path, Commit: start.Request.Context.Repository?.Commit)
-        { Name = RunNames.Of(start.RunId) }, start.BootId, start.Pid);
+        { Name = RunNames.Of(start.RunId), Origin = start.Request.Origin }, start.BootId, start.Pid);
 
     public RunSummary With(RunEnd? end) => end is null
         ? Row with { Status = ProcessBoot.OwnerAlive(BootId, Pid) ? RunState.Running : RunState.Lost }

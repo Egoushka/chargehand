@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:chargehand:schema:inbox:v1",
+  "title": "chargehand inbox, v1",
+  "description": "What needs a person, as served by GET /v1/inbox and, for the decide lane only, by GET /v1/next. Each item names the next action a caller can take and, when the run came from a proposal, the proposal id.",
+  "type": "object",
+  "required": ["contract_version", "items"],
+  "properties": {
+    "contract_version": { "const": "inbox/v1" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string" },
+          "lane": { "enum": ["decide", "fix", "handled"] },
+          "next_action": { "type": "string", "description": "The id of the first option: the action to take next. Handled items offer undo." },
+          "proposal_id": { "type": "string", "description": "origin.proposal_id of the run that produced the item, when it had one." }
+        }
+      }
+    }
+  }
+}

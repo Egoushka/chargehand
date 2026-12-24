@@ -1,0 +1,1 @@
+{ "contract_version": "request/v1", "text": "Fix the flaky retry test.", "context": { "interactive": false, "preset": "default" }, "origin": { "caller": "kiwi", "proposal_id": "p-42", "effects": ["open_pull_request"], "repos": ["Egoushka/kiwi"] } }

@@ -19,10 +19,11 @@ public static class ContractSchemas
     public const string Landing = "landing/v1";
     public const string Lease = "lease/v1";
     public const string Job = "job/v1";
+    public const string Inbox = "inbox/v1";
 
     // Built once; the global schema registry rejects a second registration of the same $id.
     private static readonly Dictionary<string, Lazy<JsonSchema>> Schemas =
-        new[] { Request, TaskSpec, Result, Preset, RunStatus, RunSummary, Conversation, ConversationEvent, Events, Enqueue, Landing, Lease, Job }.ToDictionary(n => n, n => new Lazy<JsonSchema>(() => JsonSchema.FromText(Text(n))));
+        new[] { Request, TaskSpec, Result, Preset, RunStatus, RunSummary, Conversation, ConversationEvent, Events, Enqueue, Landing, Lease, Job, Inbox }.ToDictionary(n => n, n => new Lazy<JsonSchema>(() => JsonSchema.FromText(Text(n))));
 
     /// <summary>Raw schema text, e.g. for serving it as an MCP tool's outputSchema.</summary>
     public static string Text(string name)
