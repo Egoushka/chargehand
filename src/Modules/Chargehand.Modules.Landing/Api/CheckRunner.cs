@@ -32,16 +32,16 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     /// so a red that needs more than 40 lines can be read after the fact (2026-12-14: a 26-test failure could not be read in full).</summary>
     public string? OutputDir { get; set; }
 
-    private static async Task WatchAsync(int root, TimeSpan limit, Func<long> seen, CancellationTokenSource hung, CancellationToken stop)
+    private static async Task WatchAsync(int root, string mark, TimeSpan limit, Func<long> seen, CancellationTokenSource hung, CancellationToken stop)
     {
-        var last = (Cpu: CheckProcesses.Cpu(root), Seen: seen());
+        var last = (Cpu: CheckProcesses.Cpu(root, mark), Seen: seen());
         var alive = Stopwatch.StartNew();
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 await Task.Delay(limit / 10, stop);
-                var now = (Cpu: CheckProcesses.Cpu(root), Seen: seen());
+                var now = (Cpu: CheckProcesses.Cpu(root, mark), Seen: seen());
                 if (now != last)
                 {
                     last = now;
@@ -61,12 +61,12 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     }
 
     /// <summary>Ends the check and everything it started, at once and for good. A check that already ended leaves nothing to end.</summary>
-    private static void EndGroup(Process p, bool grouped)
+    private static void EndGroup(Process p, string mark, bool grouped)
     {
         try
         {
             if (grouped)
-                CheckProcesses.Kill(p.Id);
+                CheckProcesses.Kill(p.Id, mark);
             p.Kill(entireProcessTree: true);
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -91,6 +91,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             psi.ArgumentList.Add(a);
         foreach (var (k, v) in env)
             psi.Environment[k] = v;
+        var mark = CheckProcesses.Mark(psi.Environment);
         try
         {
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("no process");
@@ -103,14 +104,14 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             var limit = SilenceLimit?.Invoke(env.GetValueOrDefault("LAND_REPO", ""));
             using var hung = new CancellationTokenSource();
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, hung.Token);
-            var watch = grouped && limit is { } w && w > TimeSpan.Zero ? WatchAsync(p.Id, w, () => Interlocked.Read(ref seen), hung, linked.Token) : Task.CompletedTask;
+            var watch = grouped && limit is { } w && w > TimeSpan.Zero ? WatchAsync(p.Id, mark, w, () => Interlocked.Read(ref seen), hung, linked.Token) : Task.CompletedTask;
             try
             {
                 await p.WaitForExitAsync(linked.Token);
             }
             catch (OperationCanceledException) when (hung.IsCancellationRequested && !ct.IsCancellationRequested)
             {
-                EndGroup(p, grouped);
+                EndGroup(p, mark, grouped);
                 await reading.CancelAsync();
                 string said;
                 lock (stdout)
@@ -120,7 +121,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             }
             catch (OperationCanceledException)
             {
-                EndGroup(p, grouped);
+                EndGroup(p, mark, grouped);
                 await reading.CancelAsync();
                 throw;
             }

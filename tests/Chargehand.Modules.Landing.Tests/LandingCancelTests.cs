@@ -93,6 +93,30 @@ public sealed class LandingCancelTests
         Assert.False(Alive(child), "the wrapped command is gone when the cancel returns, so it holds no cores");
     }
 
+    [Theory]
+    [InlineData("setsid bash fork.sh &\nwait\n")]
+    [InlineData("set -m\nsetsid bash fork.sh &\nwait\nsleep 100000\n")]   // setsid forks and its parent ends: nothing links the loop to the check but the mark
+    public async Task Cancelling_a_check_ends_a_detached_command_that_keeps_starting_others(string wrap)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var dir = new TempDir();
+        var pids = Path.Combine(dir.Path, "pids");
+        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"while :; do sleep 100000 & echo $! >> '{pids}'; sleep 0.005; done\n");
+        File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), wrap);
+        using var cancel = new CancellationTokenSource();
+        var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("detached", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
+        for (var i = 0; i < 200 && (!File.Exists(pids) || new FileInfo(pids).Length < 60); i++)
+            await Task.Delay(50);
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        var started = File.ReadAllLines(pids);
+        Assert.NotEmpty(started);
+        Assert.DoesNotContain(started, p => int.TryParse(p, out var pid) && Alive(pid));
+    }
+
     [Fact]
     public async Task A_silent_check_that_computes_in_another_process_group_is_alive()
     {
