@@ -41,6 +41,12 @@ public sealed class LandingCancelTests
 
     private static async Task<string> Said(string fifo) => (await Task.Run(() => File.ReadAllText(fifo)).WaitAsync(TimeSpan.FromSeconds(60))).Trim();
 
+    private static void End(int pid)
+    {
+        using var kill = System.Diagnostics.Process.Start("kill", ["-KILL", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        kill.WaitForExit();
+    }
+
     private static bool Alive(int pid)
     {
         try
@@ -112,7 +118,7 @@ public sealed class LandingCancelTests
         using var dir = new TempDir();
         var ready = Fifo(dir);
         var pids = Path.Combine(dir.Path, "pids");
-        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"n=0\nwhile :; do sleep 100000 & echo $! >> '{pids}'; n=$((n+1)); [ $n = 10 ] && echo go > '{ready}'; sleep 0.005; done\n");
+        File.WriteAllText(Path.Combine(dir.Path, "fork.sh"), $"n=0\nwhile [ $n -lt 2000 ]; do sleep 100000 & echo $! >> '{pids}'; n=$((n+1)); [ $n = 10 ] && echo go > '{ready}'; sleep 0.005; done\n");
         File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), wrap);
         using var cancel = new CancellationTokenSource();
         var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("detached", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
@@ -121,9 +127,33 @@ public sealed class LandingCancelTests
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
 
-        var started = File.ReadAllLines(pids);
+        var started = File.ReadAllLines(pids).Select(p => int.TryParse(p, out var pid) ? pid : 0).Where(p => p > 0).ToList();
+        var left = started.Where(Alive).ToList();
+        left.ForEach(End);   // a red run leaves nothing behind either
         Assert.NotEmpty(started);
-        Assert.DoesNotContain(started, p => int.TryParse(p, out var pid) && Alive(pid));
+        Assert.Empty(left);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_check_ends_a_detached_process_whose_main_thread_has_ended()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var dir = new TempDir();
+        var ready = Fifo(dir);
+        File.WriteAllText(Path.Combine(dir.Path, "t.py"), $"import ctypes, os, threading\nmain = threading.get_native_id()\ndef work():\n    while open(f'/proc/self/task/{{main}}/stat').read().rsplit(')')[-1].split()[0] != 'Z':\n        pass\n    open('{ready}', 'w').write(f'{{os.getpid()}}\\n')\n    threading.Event().wait()\nthreading.Thread(target=work).start()\nctypes.CDLL(None).pthread_exit(None)\n");
+        File.WriteAllText(Path.Combine(dir.Path, "wrap.sh"), "set -m\nsetsid python3 t.py &\nwait\nsleep 100000\n");
+        using var cancel = new CancellationTokenSource();
+        var run = new ProcessCheckRunner().RunAsync(dir.Path, new LandingCheck("headless", "bash wrap.sh"), new Dictionary<string, string>(), cancel.Token);
+        var pid = int.Parse(await Said(ready), System.Globalization.CultureInfo.InvariantCulture);
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        var left = Directory.Exists($"/proc/{pid}/task") && Directory.GetDirectories($"/proc/{pid}/task").Length > 1;
+        if (left)
+            End(pid);
+        Assert.False(left, "the thread that went on is gone too");
     }
 
     [Fact]
