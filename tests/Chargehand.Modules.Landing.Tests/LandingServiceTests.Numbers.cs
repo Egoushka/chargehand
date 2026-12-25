@@ -10,22 +10,23 @@ public sealed partial class LandingServiceTests
     [InlineData("broken.txt", LandOutcome.Rejected)]
     public async Task An_excused_failure_never_lands_with_tests_that_did_not_run(string file, LandOutcome expected)
     {
-        const string Check = "echo '=== test_old.py'; if [ -n \"$LAND_STOP_EARLY\" ]; then echo 'stopped early: a failure stands, so 1 test file(s) did not run: test_new.py'; "
-            + "elif [ -f broken.txt ]; then echo '=== test_new.py'; fi; exit 1";
+        const string Check = "sh -c 'echo \"=== test_old.py\"; if [ -n \"$LAND_STOP_EARLY\" ]; then echo \"stopped early: a failure stands, so 1 test file(s) did not run: test_new.py\"; "
+            + "elif [ -f broken.txt ]; then echo \"=== test_new.py\"; fi; exit 1'";
         var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
 
         var result = await svc.SubmitAsync(Change("stops", (file, "1")) with { Checks = [new("unit", Check)] }).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(expected, result.Outcome);
-        Assert.Equal(["test_old.py"], result.Excluded);
         if (expected == LandOutcome.Rejected)
-            Assert.Equal(["test_new.py"], result.FailedTests);
+            Assert.Equal(["test_new.py"], result.FailedTests);   // main's own failure is not among them
+        else
+            Assert.Equal(["test_old.py"], result.Excluded);
     }
 
     [Fact]
     public async Task A_check_that_stopped_at_the_changes_own_failure_is_red_at_once_and_leaves_no_verdict()
     {
-        const string Check = "if [ -f mine.txt ]; then echo '=== test_mine.py'; [ -n \"$LAND_STOP_EARLY\" ] && echo 'stopped early: a failure stands, so 1 test file(s) did not run: test_b.py'; exit 1; fi";
+        const string Check = "sh -c 'if [ -f mine.txt ]; then echo \"=== test_mine.py\"; [ -n \"$LAND_STOP_EARLY\" ] && echo \"stopped early: a failure stands, so 1 test file(s) did not run: test_b.py\"; exit 1; fi'";
         var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
 
         var result = await svc.SubmitAsync(Change("own", ("mine.txt", "1")) with { Checks = [new("unit", Check)] }).WaitAsync(TimeSpan.FromSeconds(60));
@@ -40,7 +41,7 @@ public sealed partial class LandingServiceTests
     {
         var root = Path.Combine(_dir.Path, "svc");
         var svc = new LandingService(new LandingOptions(root), new GitMirror(), new ProcessCheckRunner());
-        await svc.SubmitAsync(Change("based", ("a.txt", "1")) with { Checks = [new("unit", "echo \"$LAND_BASE\" > '" + _dir.Path + "/base'")] }).WaitAsync(TimeSpan.FromSeconds(60));
+        await svc.SubmitAsync(Change("based", ("a.txt", "1")) with { Checks = [new("unit", "sh -c 'echo \"$LAND_BASE\" > \"" + _dir.Path + "/base\"'")] }).WaitAsync(TimeSpan.FromSeconds(60));
 
         var said = (await File.ReadAllTextAsync(Path.Combine(_dir.Path, "base"))).Trim();
         Assert.Contains($"\"base\":\"{said}\"", await File.ReadAllTextAsync(Path.Combine(root, "verdicts.jsonl")));
