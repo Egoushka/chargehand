@@ -14,37 +14,26 @@ internal sealed record SyncResult(bool Diverged, IReadOnlyList<string> Files, st
 internal sealed record Integration(string? Commit, string? Tree, IReadOnlyList<string> Conflict, bool AlreadyIn);
 
 /// <summary>One landing, start to verdict (ADR 0102): sync with the saved copy, merge onto the service's own main, scan, check once per tree, push the
-/// saved copy, advance main. Nothing here asks the submitter to rebase.</summary>
+/// saved copy, advance main. Nothing here asks the submitter to rebase. A forced landing runs beside a checked one; <see cref="MainTurn"/> keeps them apart.</summary>
 internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger,
     IProofRecords? proofRecords)
 {
     private readonly ProofLookup _proofLookup = new(proofRecords ?? new HttpProofRecords(options.ProofStore, options.ProofProver, options.ProofPinFile));
+    private readonly MainTurn _turn = new();
 
     /// <summary>Checks the changes that wait behind the one this run lands; null when the service checks one at a time.</summary>
     public CheckAhead? Ahead { get; set; }
 
-    public async Task<LandResult> RunAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
+    /// <param name="forced">The landing runs in the forced lane, beside whatever is being checked: it has its own checkouts.</param>
+    public async Task<LandResult> RunAsync(ServiceRepo repo, LandSubmission sub, bool forced, CancellationToken ct)
     {
         string? lastRemote = null;
         for (; ; )
         {
-            var sync = await SyncAsync(repo, sub, ct);
-            if (sync.Verdict is not null)
-                return sync.Verdict;
-            if (sync.Diverged)
-                return Held(sub, "diverged", $"the saved copy and the service main diverged and replay conflicts in {string.Join(", ", sync.Files)}", sync.Files);
-            var main = await repo.MainAsync(ct);
-            var merged = await IntegrateAsync(repo, main, sub, ct);
-            if (merged.Conflict.Count > 0 && !sub.IsRevert)
-                return await ConflictAsync(repo, main, sub, merged.Conflict, ct);
-            if (merged.AlreadyIn)
-            {
-                // "already in main" is also a claim about GitHub: push main (nothing to do when it is there) before saying so
-                if (mirror is null)
-                    return Result(sub, LandOutcome.Landed, "already-landed", main, "none");
-                return await NotOnGitHubAsync(repo, sub, main, ct) ?? Result(sub, LandOutcome.Landed, "already-landed", main, "pushed");
-            }
-            var step = await LandOneAsync(repo, sub, main, merged, sync.Remote, lastRemote, ct);
+            var start = await StartAsync(repo, sub, ct);
+            if (start.Result is not null)
+                return start.Result;
+            var step = await LandOneAsync(repo, sub, forced, start, lastRemote, ct);
             if (step.Result is not null)
                 return step.Result;
             lastRemote = step.Remote;
@@ -53,19 +42,38 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
 
     private sealed record Step(LandResult? Result, string? Remote);
 
-    private async Task<Step> LandOneAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, string? remote, string? lastRemote, CancellationToken ct)
+    /// <summary>Where a landing starts from: main and the submission merged onto it, or the verdict there is already.</summary>
+    private sealed record Start(LandResult? Result, string Main = "", Integration? Merged = null, string? Remote = null);
+
+    private async Task<Start> StartAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)
     {
-        var derived = await new DeriveStep(options, runner, ledger).RunAsync(repo, sub, main, merged, ct);
-        if (derived.Verdict is not null)
-            return new Step(derived.Verdict, null);
-        merged = derived.Merged;
-        var scan = await ScanAsync(repo, main, merged.Commit!, ct);
-        if (scan is not null)
-            return new Step(Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), null);
-        var early = Ahead?.Front(repo, sub, main, await repo.TreeAsync(main, ct), merged.Commit!, merged.Tree!);
+        using var turn = await _turn.TakeAsync(repo, ct);
+        var sync = await SyncAsync(repo, sub, ct);
+        if (sync.Verdict is not null)
+            return new Start(sync.Verdict);
+        if (sync.Diverged)
+            return new Start(Held(sub, "diverged", $"the saved copy and the service main diverged and replay conflicts in {string.Join(", ", sync.Files)}", sync.Files));
+        var main = await repo.MainAsync(ct);
+        var merged = await IntegrateAsync(repo, main, sub, ct);
+        if (merged.Conflict.Count > 0 && !sub.IsRevert)
+            return new Start(await ConflictAsync(repo, main, sub, merged.Conflict, ct));
+        if (!merged.AlreadyIn)
+            return new Start(null, main, merged, sync.Remote);
+        // "already in main" is also a claim about GitHub: push main (nothing to do when it is there) before saying so
+        if (mirror is null)
+            return new Start(Result(sub, LandOutcome.Landed, "already-landed", main, "none"));
+        return new Start(await NotOnGitHubAsync(repo, sub, main, ct) ?? Result(sub, LandOutcome.Landed, "already-landed", main, "pushed"));
+    }
+
+    private async Task<Step> LandOneAsync(ServiceRepo repo, LandSubmission sub, bool forced, Start start, string? lastRemote, CancellationToken ct)
+    {
+        var (verdict, merged) = await PrepareAsync(repo, sub, forced, start.Main, start.Merged!, ct);
+        if (verdict is not null)
+            return new Step(verdict, null);
+        var early = forced ? null : Ahead?.Front(repo, sub, start.Main, await repo.TreeAsync(start.Main, ct), merged.Commit!, merged.Tree!);
         try
         {
-            return await CheckAndPushAsync(repo, sub, main, merged, remote, lastRemote, early, ct);
+            return await CheckAndPushAsync(repo, sub, forced, start with { Merged = merged }, lastRemote, early, ct);
         }
         finally
         {
@@ -73,6 +81,23 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
                 await early.EndAsync();     // a cancelled landing gets its verdict when its check's processes are gone, early or not
         }
     }
+
+    /// <summary>The derive commands and the content scan of the merged commit: what lands, or the verdict.</summary>
+    private async Task<(LandResult? Verdict, Integration Merged)> PrepareAsync(ServiceRepo repo, LandSubmission sub, bool forced, string main, Integration merged,
+        CancellationToken ct)
+    {
+        var derived = await new DeriveStep(options, runner, ledger).RunAsync(repo, sub, main, merged, ct, Lane(forced) + "merged");
+        if (derived.Verdict is not null)
+            return (derived.Verdict, merged);
+        merged = derived.Merged;
+        var scan = await ScanAsync(repo, main, merged.Commit!, ct);
+        return scan is null
+            ? (null, merged)
+            : (Result(sub, LandOutcome.Rejected, "scan", null, "none", files: scan.Value.Paths, detail: "found: " + string.Join(", ", scan.Value.Kinds)), merged);
+    }
+
+    /// <summary>The prefix of a lane's checkouts: the two lanes of a repository run at the same time and must not share a directory.</summary>
+    private static string Lane(bool forced) => forced ? "forced-" : "";
 
     /// <summary>What a waiting change would land on top of <paramref name="onto"/>; null when it does not merge there or its derive commands fail.</summary>
     public async Task<Prediction?> PredictAsync(ServiceRepo repo, LandSubmission sub, string onto, string label, CancellationToken ct)
@@ -95,9 +120,9 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         }
     }
 
-    private async Task<Step> CheckAndPushAsync(ServiceRepo repo, LandSubmission sub, string main, Integration merged, string? remote, string? lastRemote,
-        EarlyRun? early, CancellationToken ct)
+    private async Task<Step> CheckAndPushAsync(ServiceRepo repo, LandSubmission sub, bool forced, Start start, string? lastRemote, EarlyRun? early, CancellationToken ct)
     {
+        var (main, merged, remote) = (start.Main, start.Merged!, start.Remote);
         var runs = 0;
         IReadOnlyList<string> excluded = [];
         var changed = await repo.ChangedAsync(main, merged.Commit!, ct);
@@ -110,12 +135,46 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         {
             if (proof.Stage)
                 Stage(sub, "proof-lookup", proof.Detail);
-            var checks = await new CheckSet(options, runner, reporter, verdicts, ledger).RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct, early);
+            var checks = await new CheckSet(options, runner, reporter, verdicts, ledger) { Lane = Lane(forced) }
+                .RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct, early);
             if (checks.Verdict is not null)
                 return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
             runs = checks.Runs;
             excluded = checks.Excluded;
         }
+        for (; ; )
+        {
+            string now;
+            using (await _turn.TakeAsync(repo, ct))
+            {
+                now = await repo.MainAsync(ct);
+                if (now == main)
+                    return await PushAsync(repo, sub, forced, new Checked(main, merged.Commit!, runs, excluded), remote, lastRemote, ct);
+            }
+            // A forced landing went under this one while it was checked: the checks stand. Statuses may only be posted for a commit whose checks ran, and
+            // any other move of main is one the checks have not seen on purpose: then everything runs again on the new main.
+            if (forced || sub.Statuses.Count > 0 || !_turn.OnlyForced(main, now))
+                return new Step(null, lastRemote);
+            var onto = await IntegrateAsync(repo, now, sub, ct);
+            if (onto.Conflict.Count > 0)
+                return new Step(await ConflictAsync(repo, now, sub, onto.Conflict, ct) with { TestRuns = runs }, null);
+            if (onto.AlreadyIn)
+                return new Step(null, lastRemote);
+            (var verdict, merged) = await PrepareAsync(repo, sub, forced, now, onto, ct);
+            if (verdict is not null)
+                return new Step(verdict with { TestRuns = runs }, null);
+            Stage(sub, "checks-carried", $"a forced landing moved main from {main} to {now}: merged, derived and scanned again on it, the finished checks are kept");
+            main = now;
+            Ahead?.Front(repo, sub, main, await repo.TreeAsync(main, ct), merged.Commit!, merged.Tree!);   // the ones behind are planned on what lands now
+        }
+    }
+
+    /// <summary>A commit ready to go out: the main it goes onto and what its checks came to.</summary>
+    private sealed record Checked(string Main, string Commit, int Runs, IReadOnlyList<string> Excluded);
+
+    /// <summary>Saves the commit and advances main. The caller holds the turn and has seen that main is still the one the commit goes onto.</summary>
+    private async Task<Step> PushAsync(ServiceRepo repo, LandSubmission sub, bool forced, Checked ready, string? remote, string? lastRemote, CancellationToken ct)
+    {
         // From here the change goes out: a stop or a cancel comes before the push or not at all, so a pushed change always gets its landed verdict.
         // They still end the waits between retries of a push that never got through.
         var stop = ct;
@@ -126,18 +185,20 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         {
             // GitHub first, main second: main never runs ahead of the saved copy. A refused or unreachable push holds the landing
             // with its reason and leaves main where it was, so the next landing starts from the same base.
-            var push = sub.Statuses.Count > 0 && excluded.Count == 0
-                ? await PushWithStatusesAsync(repo, sub, merged.Commit!, ct, stop)
-                : await PushMirrorAsync(repo, merged.Commit!, ct, stop);
+            var push = sub.Statuses.Count > 0 && ready.Excluded.Count == 0
+                ? await PushWithStatusesAsync(repo, sub, ready.Commit, ct, stop)
+                : await PushMirrorAsync(repo, ready.Commit, ct, stop);
             if (push.State == PushState.Raced && remote is not null && (lastRemote is null || remote != lastRemote))
                 return new Step(null, remote);
             if (push.State != PushState.Pushed)
-                return new Step(Unpushed(sub, push, runs), null);
+                return new Step(Unpushed(sub, push, ready.Runs), null);
             mirrorState = "pushed";
         }
-        if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
+        if (!await repo.AdvanceAsync(ready.Commit, ready.Main, ct))
             return new Step(null, remote);
-        return new Step(Result(sub, LandOutcome.Landed, "landed", merged.Commit, mirrorState, excluded: excluded, runs: runs, baseRef: main), null);
+        if (forced)
+            _turn.Forced(ready.Commit, ready.Main);
+        return new Step(Result(sub, LandOutcome.Landed, "landed", ready.Commit, mirrorState, excluded: ready.Excluded, runs: ready.Runs, baseRef: ready.Main), null);
     }
 
     private async Task<SyncResult> SyncAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)

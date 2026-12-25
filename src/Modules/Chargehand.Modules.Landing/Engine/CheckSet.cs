@@ -11,6 +11,9 @@ internal sealed record CheckOutcome(LandResult? Verdict, IReadOnlyList<string> E
 /// A landing none of whose checks came to a result (each failed naming no test, on main too: a build the box cannot do) is held as <c>could-not-test</c>: nothing says the change works.</summary>
 internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBaselineReporter? reporter, VerdictStore verdicts, LandingLedger ledger)
 {
+    /// <summary>The prefix of the checkouts these checks run in; lanes that run at the same time have different ones.</summary>
+    public string Lane { get; init; } = "";
+
     private int _runs;
     private readonly List<string> _excluded = [];
 
@@ -30,7 +33,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
                 var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
                 if (run is null)
                 {
-                    dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, "merged", ct);
+                    dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
                     run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
                 }
                 if (run.Infra is not null)
@@ -86,7 +89,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         var known = verdicts.Get(sub.Repo, scoped, check);
         if (known is null)
         {
-            var dir = await repo.CheckoutAsync(options.Root, sub.Repo, main, "main", ct);
+            var dir = await repo.CheckoutAsync(options.Root, sub.Repo, main, Lane + "main", ct);
             var run = await RunStableAsync(dir, check, sub, main, commit, mainTree, ct);
             if (run.Infra is not null)
                 return [];

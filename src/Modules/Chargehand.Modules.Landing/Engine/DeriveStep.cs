@@ -41,7 +41,7 @@ internal sealed class DeriveStep(LandingOptions options, ICheckRunner runner, La
         var head = (await GitRunner.RunAsync(dir, ["rev-parse", "HEAD"], ct)).Stdout.Trim();
         if (head == merged.Commit)
             return new DeriveOutcome(merged, null);
-        if (label == "merged")    // an early run of the same commands is not this landing's derive stage
+        if (!label.StartsWith("ahead-", StringComparison.Ordinal))    // an early run of the same commands is not this landing's derive stage
             ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["derived"], ["detail"] = [string.Join(", ", sub.Derive.Select(d => d.Id))] });
         return new DeriveOutcome(new Integration(head, await repo.TreeAsync(head, ct), [], false), null);
     }
