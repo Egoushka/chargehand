@@ -18,7 +18,8 @@ internal sealed class PoolQuiet(string root, Func<string, IReadOnlyList<RunStatu
     public const int MinSamples = 100;
 
     /// <summary>The newest batches read; a session's rhythm follows the models and tools in use now, not those of months ago.</summary>
-    public const int MaxBatches = 100;
+    // derive: enough batches to reach MinSamples when each gives only one silence.
+    public const int MaxBatches = MinSamples;
 
     // derive: a batch takes minutes, so an hour adds a few to the hundred read; reading them costs one pass over their event files.
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromHours(1);
