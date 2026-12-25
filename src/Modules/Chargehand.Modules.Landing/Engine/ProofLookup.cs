@@ -34,7 +34,7 @@ internal sealed record ProofLookupDecision(ProofGateState State, string Detail)
     public static ProofLookupDecision Fallback(string reason) => new(ProofGateState.Fallback, "fallback: " + reason);
 }
 
-/// <summary>S3 merge by lookup: after derive and scan, select the units the merged tree needs for the changed paths, using the rules in
+/// <summary>S3 merge by lookup: after derive and scan, select the units main and the merged tree need for the changed paths, using the rules in
 /// main's committed <c>tests/units.toml</c> (never the submitted tree's rules), and decide whether every affected pure unit has a valid
 /// signed passing record. Anything the lookup cannot establish returns a fallback, never a skip.</summary>
 internal sealed class ProofLookup(IProofRecords records)
@@ -79,10 +79,10 @@ internal sealed class ProofLookup(IProofRecords records)
         var units = ProofUnits.LoadUnits(files, path => blobs.Text(BlobOf(files, path).Sha), doc);
         if (!units.Any(u => u.Pure))
             return ProofLookupDecision.Fallback("the merged tree has no pure units to prove");
-        var affected = ProofUnits.AffectedUnits(units, changedSet);
-        var impure = affected.Where(u => !u.Pure).Select(u => u.Id).ToList();
-        if (impure.Count > 0)
-            return ProofLookupDecision.Fallback("affected unit(s) not pure: " + string.Join(", ", impure));
+        var before = ProofUnits.LoadUnits(baseFiles, path => blobs.Text(BlobOf(baseFiles, path).Sha), doc);
+        var (affected, unresolved) = ProofUnits.SelectUnits(before, units, baseFiles, files, changedSet);
+        if (unresolved is not null)
+            return ProofLookupDecision.Fallback(unresolved);
         if (affected.Count == 0)
             return ProofLookupDecision.Skip($"0 affected units in {commit}");
         var image = await records.ImageAsync(ct);
