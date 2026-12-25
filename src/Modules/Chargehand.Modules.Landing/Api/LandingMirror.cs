@@ -24,18 +24,22 @@ public interface ILandingMirror
 }
 
 /// <summary>The mirror over plain git and one named remote. The credential is whatever git's own helper or <paramref name="environment"/> gives; this class never reads or prints one.</summary>
-public sealed class GitMirror(string remote = "origin", IReadOnlyDictionary<string, string>? environment = null) : ILandingMirror
+public sealed class GitMirror(string remote = "origin", IReadOnlyDictionary<string, string>? environment = null, TimeSpan? limit = null) : ILandingMirror
 {
+    /// <summary>How long one call to the remote may take. A push holds the repository's turn and no cancel reaches it, so a connection that
+    /// GitHub accepts and then leaves silent would stop every landing in that repository, forced ones too. A push of one commit takes seconds.</summary>
+    private readonly TimeSpan _limit = limit ?? TimeSpan.FromMinutes(5);
+
     public async Task DeleteAsync(string repoDir, string branch, CancellationToken ct)
     {
-        await GitRunner.RunAsync(repoDir, ["push", "-q", remote, "--delete", $"refs/heads/{branch}"], ct, environment: environment);
+        await GitRunner.RunAsync(repoDir, ["push", "-q", remote, "--delete", $"refs/heads/{branch}"], ct, _limit, environment: environment);
         await GitRunner.RunAsync(repoDir, ["update-ref", "-d", $"refs/remotes/{remote}/{branch}"], ct);
     }
 
     public async Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct)
     {
         var tracking = $"refs/remotes/{remote}/{branch}";
-        var f = await GitRunner.RunAsync(repoDir, ["fetch", "-q", remote, $"+refs/heads/{branch}:{tracking}"], ct, environment: environment);
+        var f = await GitRunner.RunAsync(repoDir, ["fetch", "-q", remote, $"+refs/heads/{branch}:{tracking}"], ct, _limit, environment: environment);
         if (f.ExitCode != 0)
             return null;
         var r = await GitRunner.RunAsync(repoDir, ["rev-parse", "--verify", tracking], ct);
@@ -44,13 +48,13 @@ public sealed class GitMirror(string remote = "origin", IReadOnlyDictionary<stri
 
     public async Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct)
     {
-        var r = await GitRunner.RunAsync(repoDir, ["push", "-q", remote, $"{commit}:refs/heads/{branch}"], ct, environment: environment);
+        var r = await GitRunner.RunAsync(repoDir, ["push", "-q", remote, $"{commit}:refs/heads/{branch}"], ct, _limit, environment: environment);
         if (r.ExitCode == 0)
         {
             await GitRunner.RunAsync(repoDir, ["update-ref", $"refs/remotes/{remote}/{branch}", commit], ct);
             return new PushResult(PushState.Pushed, "");
         }
-        return new PushResult(Classify(r.Stderr), r.Stderr.Trim());
+        return new PushResult(r.TimedOut ? PushState.Unreachable : Classify(r.Stderr), r.Stderr.Trim());
     }
 
     /// <summary>Git's refusal words -> the state. A rule is never retried and never worked around; a network word is retried by the run.</summary>
