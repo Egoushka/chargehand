@@ -1,11 +1,10 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Chargehand.Modules.Landing.Engine;
 
 internal static partial class ProofUnits
 {
-    private sealed class Ctx
+    private sealed partial class Ctx
     {
         private readonly Dictionary<string, ProofFile> _files;
         private readonly Func<string, string> _cat;
@@ -13,10 +12,16 @@ internal static partial class ProofUnits
         private readonly Dictionary<string, (HashSet<string> Direct, HashSet<string> Bulk)> _named = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _pkgs = new(StringComparer.Ordinal);
         private bool _pkgsLoaded;
+        private readonly HashSet<string> _paths;
+        private readonly Dictionary<string, bool> _scripts = new(StringComparer.Ordinal);
+        private readonly ScanCache? _scans;
+        private readonly Dictionary<string, HashSet<string>> _globs = new(StringComparer.Ordinal);
 
-        public Ctx(Dictionary<string, ProofFile> files, Func<string, string> cat, IReadOnlySet<string> dispatchers)
+        public Ctx(Dictionary<string, ProofFile> files, Func<string, string> cat, IReadOnlySet<string> dispatchers, ScanCache? scans)
         {
             Dispatchers = dispatchers;
+            _scans = scans;
+            _paths = files.Keys.ToHashSet(StringComparer.Ordinal);
             _files = files;
             _cat = cat;
             Dirs = [];
@@ -30,6 +35,19 @@ internal static partial class ProofUnits
 
         public HashSet<string> Dirs { get; }
 
+        /// <summary><see cref="ProofUnits.Expand"/> over this tree; units share their globs, so each is matched against it once.</summary>
+        public HashSet<string> Expand(IReadOnlyList<string> globs)
+        {
+            var got = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in globs)
+            {
+                if (!_globs.TryGetValue(g, out var one))
+                    _globs[g] = one = ProofUnits.Expand([g], _files);
+                got.UnionWith(one);
+            }
+            return got;
+        }
+
         public IReadOnlySet<string> Dispatchers { get; }
 
         public List<string> Under(string dir)
@@ -40,6 +58,28 @@ internal static partial class ProofUnits
                 _idx[dir] = list = [.. _files.Keys.Where(p => p.StartsWith(pre, StringComparison.Ordinal))];
             }
             return list;
+        }
+
+        /// <summary>True when what <paramref name="path"/> names is read. A symlink without an extension is: its text names the target.</summary>
+        public bool IsScript(string path)
+        {
+            if (ScriptExt.Any(e => path.EndsWith(e, StringComparison.Ordinal)))
+                return true;
+            if (BaseName(path).Contains('.', StringComparison.Ordinal) || !_files.TryGetValue(path, out var file))
+                return false;
+            if (!_scripts.TryGetValue(path, out var script))
+                _scripts[path] = script = file.Mode == SymlinkMode || _cat(path).StartsWith("#!", StringComparison.Ordinal);
+            return script;
+        }
+
+        /// <summary>A script's parse, taken by blob id from the cache when there is one.</summary>
+        private ScriptScan ScanOf(string path)
+        {
+            var dotted = BaseName(path).Contains('.', StringComparison.Ordinal);
+            var kind = KindOf(dotted ? path : path + ShebangExtension(path, _cat(path))); // `bin/tool` in Python is read as `bin/tool.py`
+            return _scans is not null && _files.TryGetValue(path, out var file)
+                ? _scans.Get(file.Sha, kind, () => Scan(kind, _cat(path)))
+                : Scan(kind, _cat(path));
         }
 
         public (HashSet<string> Direct, HashSet<string> Bulk) Names(string path)
@@ -65,101 +105,61 @@ internal static partial class ProofUnits
                     }
                 }
             }
-            var result = NamedPaths(path, _cat(path), _files.Keys.ToHashSet(StringComparer.Ordinal), Dirs, Under, _pkgs);
+            var result = NamedPaths(DirName(path), ScanOf(path), _paths, Dirs, Under, _pkgs);
             _named[path] = result;
             return result;
         }
     }
 
-    private static (HashSet<string> Direct, HashSet<string> Bulk) NamedPaths(string path, string text, HashSet<string> files, HashSet<string> dirs,
-        Func<string, List<string>> under, Dictionary<string, string> pkgs)
+    private static (HashSet<string> Direct, HashSet<string> Bulk) NamedPaths(string baseDir, ScriptScan scan, HashSet<string> files,
+        HashSet<string> dirs, Func<string, List<string>> under, Dictionary<string, string> pkgs)
     {
-        var baseDir = DirName(path);
         var found = new HashSet<string>(StringComparer.Ordinal);
         var dirHit = new HashSet<string>(StringComparer.Ordinal);
-        var lang = path + ShebangExtension(path, text); // the name the language is read from: `bin/tool` in Python is `bin/tool.py`
-        var code = StripComments(lang, text);
-        var codeToks = TokenRe.Matches(VariableRe.Replace(code, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
-        var tokens = TokenRe.Matches(VariableRe.Replace(text, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
-        foreach (var tok in tokens)
-            AddTokenPaths(baseDir, tok, codeToks, files, dirs, under, found, dirHit);
-        if (lang.EndsWith(".py", StringComparison.Ordinal))
-            CollectPythonImports(baseDir, text, files, found);
-        if (JsExt.Any(e => lang.EndsWith(e, StringComparison.Ordinal)))
-            CollectJsImports(baseDir, code, files, under, pkgs, found, dirHit);
+        foreach (var token in scan.Tokens)
+            foreach (var spelling in token.Spellings)
+                if (MatchCandidate(baseDir, token, spelling, files, dirs, under, found, dirHit))
+                    break;
+        CollectPythonImports(baseDir, scan.PythonModules, files, found);
+        CollectJsImports(baseDir, scan.JsSpecs, files, under, pkgs, found, dirHit);
         dirHit.ExceptWith(found);
         return (found, dirHit);
     }
 
-    private static void AddTokenPaths(string baseDir, string tok, HashSet<string> codeToks, HashSet<string> files, HashSet<string> dirs,
+    private static bool MatchCandidate(string baseDir, ScanToken token, string spelling, HashSet<string> files, HashSet<string> dirs,
+        Func<string, List<string>> under, HashSet<string> found, HashSet<string> dirHit) =>
+        TryCandidate(token, spelling, files, dirs, under, found, dirHit)
+        || (baseDir.Length > 0 && TryCandidate(token, NormPath(Join(baseDir, spelling)), files, dirs, under, found, dirHit));
+
+    private static bool TryCandidate(ScanToken token, string cand, HashSet<string> files, HashSet<string> dirs,
         Func<string, List<string>> under, HashSet<string> found, HashSet<string> dirHit)
     {
-        var t = tok.TrimEnd('.', ',', ':', ';');
-        if (t.Length == 0 || !t.Any(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-            return;
-        if (t.StartsWith("./", StringComparison.Ordinal))
-            t = t[2..];
-        foreach (var candidateToken in TokenAlternatives(t))
+        if (files.Contains(cand))
         {
-            if (MatchCandidate(baseDir, tok, candidateToken, codeToks, files, dirs, under, found, dirHit))
-                break;
+            (token.InCode ? found : dirHit).Add(cand);
+            return true;
         }
+        var d = cand.TrimEnd('/');
+        if (!token.InCode || !dirs.Contains(d) || !(token.EndsSlash || d.Contains('/')))
+            return false;
+        foreach (var p in under(d))
+            dirHit.Add(p);
+        return true;
     }
 
-    private static List<string> TokenAlternatives(string t)
+    private static void CollectPythonImports(string baseDir, string[] modules, HashSet<string> files, HashSet<string> found)
     {
-        var alts = new List<string> { t };
-        var slash = t.TrimStart('/');
-        var punct = t.TrimStart('.', ',', ':', ';', '/');
-        if (slash.Length > 0 && slash != t)
-            alts.Add(slash);
-        if (punct.Length > 0 && punct != t && !alts.Contains(punct, StringComparer.Ordinal))
-            alts.Add(punct);
-        return [.. alts.Distinct(StringComparer.Ordinal)];
-    }
-
-    private static bool MatchCandidate(string baseDir, string tok, string candidateToken, HashSet<string> codeToks, HashSet<string> files,
-        HashSet<string> dirs, Func<string, List<string>> under, HashSet<string> found, HashSet<string> dirHit)
-    {
-        var cands = baseDir.Length > 0 ? new[] { candidateToken, NormPath(Join(baseDir, candidateToken)) } : [candidateToken];
-        foreach (var cand in cands)
-        {
-            if (files.Contains(cand))
-            {
-                if (codeToks.Contains(tok))
-                    found.Add(cand);
-                else
-                    dirHit.Add(cand);
-                return true;
-            }
-            var d = cand.TrimEnd('/');
-            if (dirs.Contains(d) && codeToks.Contains(tok) && (tok.EndsWith('/') || d.Contains('/')))
-            {
-                foreach (var p in under(d))
-                    dirHit.Add(p);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void CollectPythonImports(string baseDir, string text, HashSet<string> files, HashSet<string> found)
-    {
-        foreach (Match m in ImportRe.Matches(text))
-        {
-            var mod = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+        foreach (var mod in modules)
             foreach (var cand in new[] { Join(baseDir, mod + ".py"), mod + ".py" })
                 if (files.Contains(cand))
                     found.Add(cand);
-        }
     }
 
-    private static void CollectJsImports(string baseDir, string code, HashSet<string> files, Func<string, List<string>> under,
+    private static void CollectJsImports(string baseDir, string[] specs, HashSet<string> files, Func<string, List<string>> under,
         Dictionary<string, string> pkgs, HashSet<string> found, HashSet<string> dirHit)
     {
-        foreach (Match m in JsImportRe.Matches(code))
+        foreach (var spec in specs)
         {
-            var spec = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
             if (!spec.StartsWith('.'))
             {
                 AddPackageImport(spec, under, pkgs, dirHit);
@@ -197,15 +197,4 @@ internal static partial class ProofUnits
                     found.Add(cand);
         }
     }
-
-    private static string StripComments(string path, string text)
-    {
-        var js = JsExt.Any(e => path.EndsWith(e, StringComparison.Ordinal));
-        var py = path.EndsWith(".py", StringComparison.Ordinal);
-        var sh = path.EndsWith(".sh", StringComparison.Ordinal) || path.EndsWith(".bash", StringComparison.Ordinal);
-        if (!(js || py || sh) || (sh && (HeredocRe.IsMatch(text) || text.Contains("$'", StringComparison.Ordinal))))
-            return text;
-        return new CommentStripper(js, py, text).Run();
-    }
-
 }

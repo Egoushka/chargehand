@@ -7,7 +7,7 @@ namespace Chargehand.Modules.Landing.Engine;
 
 internal static partial class ProofUnits
 {
-    private static HashSet<string> AutoCovers(string unitFile, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx)
+    private static HashSet<string> AutoCovers(string unitFile, Ctx ctx)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal) { unitFile };
         var followed = new HashSet<string>(StringComparer.Ordinal) { unitFile };
@@ -16,72 +16,18 @@ internal static partial class ProofUnits
         while (todo.Count > 0)
         {
             var p = todo.Pop();
-            if (!IsScript(p, files, cat))
+            if (!ctx.IsScript(p))
                 continue;
             var (direct, bulk) = ctx.Names(p);
             seen.UnionWith(direct);
             if (ctx.Dispatchers.Contains(p)) // its table names every tool: what it names outright is covered, none of it followed
                 continue;
             seen.UnionWith(bulk);
-            foreach (var q in direct.OrderBy(q => q, StringComparer.Ordinal))
+            foreach (var q in direct)
                 if (followed.Add(q))
                     todo.Push(q);
         }
         return seen;
-    }
-
-    private static bool FetchesDependencies(string unitText, HashSet<string> paths, Func<string, string> cat, Dictionary<string, ProofFile> files)
-    {
-        if (DockerDaemonRe.IsMatch(unitText) || CliFetchRe.IsMatch(unitText))
-            return true;
-        if (FetchCmd["go.mod"].IsMatch(unitText) && NeedsNewerGo(paths, cat, files))
-            return true;
-        var named = TokenRe.Matches(unitText).Select(m => m.Value).Where(t => t.Trim('/').Contains('/'))
-            .Select(t => t.TrimEnd('/')).ToHashSet(StringComparer.Ordinal);
-        foreach (var (name, cmd) in FetchCmd)
-        {
-            if (!cmd.IsMatch(unitText))
-                continue;
-            foreach (var p in paths)
-            {
-                var d = DirName(p);
-                var near = d.Length == 0 || named.Any(n => d == n || d.StartsWith(n + "/", StringComparison.Ordinal) || n.StartsWith(d + "/", StringComparison.Ordinal) || n == p);
-                if (BaseName(p) == name && near && ManifestDeps[name].IsMatch(cat(p)))
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool NeedsNewerGo(HashSet<string> paths, Func<string, string> cat, Dictionary<string, ProofFile> files)
-    {
-        (int Major, int Minor)? max = null;
-        foreach (var p in files.Keys)
-        {
-            if (!p.EndsWith("/runner/Dockerfile", StringComparison.Ordinal))
-                continue;
-            foreach (Match m in RunnerGoRe.Matches(cat(p)))
-            {
-                var val = (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
-                if (max is null || val.CompareTo(max.Value) > 0)
-                    max = val;
-            }
-        }
-        if (max is null)
-            return false;
-        foreach (var p in paths)
-        {
-            if (BaseName(p) != "go.mod")
-                continue;
-            var m = GoDirectiveRe.Match(cat(p));
-            if (m.Success)
-            {
-                var val = (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
-                if (val.CompareTo(max.Value) > 0)
-                    return true;
-            }
-        }
-        return false;
     }
 
     private static string[] SplitExtension(string name)
@@ -113,6 +59,9 @@ internal static partial class ProofUnits
 
     private static string NormPath(string path)
     {
+        // Nothing to fold: no doubled or trailing slash, and no segment that starts with a dot.
+        if (path.Length > 0 && path[0] != '.' && path[^1] != '/' && !path.Contains("//", StringComparison.Ordinal) && !path.Contains("/.", StringComparison.Ordinal))
+            return path;
         var absolute = path.StartsWith('/');
         var parts = new List<string>();
         foreach (var seg in path.Split('/'))
@@ -145,8 +94,12 @@ internal static partial class ProofUnits
                 return -1;
             if (y is null)
                 return 1;
-            return Encoding.UTF8.GetBytes(x).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(y));
+            var same = x.AsSpan().CommonPrefixLength(y);
+            return same == x.Length || same == y.Length ? x.Length.CompareTo(y.Length) : Utf8Rank(x[same]) - Utf8Rank(y[same]);
         }
+
+        // UTF-8 byte order is code point order; UTF-16 differs only in that surrogates sit below U+E000 to U+FFFF.
+        private static int Utf8Rank(char c) => c < 0xD800 ? c : c < 0xE000 ? c + 0x2000 : c - 0x800;
     }
 
     /// <summary>Reads committed blobs through one long-lived <c>git cat-file --batch</c>.</summary>

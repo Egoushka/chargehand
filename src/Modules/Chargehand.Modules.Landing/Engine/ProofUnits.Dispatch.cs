@@ -18,8 +18,16 @@ internal static partial class ProofUnits
 
     private static readonly Regex EnvSplitRe = new(@"\A(?:-[iv0]*S|--split-string=)(.+)", RegexOptions.CultureInvariant);
 
+    /// <summary>The list is a table of its own; as a key under <c>[proof]</c> it would be read by nobody.</summary>
+    private static void RejectDispatchersKey(ProofToml doc)
+    {
+        if (doc.Proof.ContainsKey("dispatchers"))
+            throw new FormatException("tests/units.toml: dispatchers is its own table, [proof.dispatchers], not a key under [proof]");
+    }
+
     private static HashSet<string> Dispatchers(ProofToml doc)
     {
+        RejectDispatchersKey(doc);
         var bare = doc.Dispatchers.Where(e => e.Value is not string why || string.IsNullOrWhiteSpace(why))
             .Select(e => e.Key).Order(StringComparer.Ordinal).ToList();
         if (bare.Count > 0)
@@ -27,22 +35,12 @@ internal static partial class ProofUnits
         return doc.Dispatchers.Keys.ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>True when what <paramref name="path"/> names is read. A symlink without an extension is: its text names the target.</summary>
-    private static bool IsScript(string path, Dictionary<string, ProofFile> files, Func<string, string> cat)
-    {
-        if (ScriptExt.Any(e => path.EndsWith(e, StringComparison.Ordinal)))
-            return true;
-        if (BaseName(path).Contains('.', StringComparison.Ordinal) || !files.TryGetValue(path, out var file))
-            return false;
-        return file.Mode == SymlinkMode || cat(path).StartsWith("#!", StringComparison.Ordinal);
-    }
-
     /// <summary>The extension whose language a script without one is read as; empty when its shebang names none of them.</summary>
     private static string ShebangExtension(string path, string text)
     {
         if (BaseName(path).Contains('.', StringComparison.Ordinal) || !text.StartsWith("#!", StringComparison.Ordinal))
             return "";
-        var words = FirstLine(text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
+        var words = Words(FirstLine(text));
         var name = TakeCommand(words);
         if (name == "env")
         {
@@ -61,6 +59,22 @@ internal static partial class ProofUnits
         for (var read = 0; read < ShebangRead && end < text.Length && text[end] != '\n'; read++)
             end += char.IsSurrogatePair(text, end) ? 2 : 1;
         return text[2..end];
+    }
+
+    /// <summary>Splits as Python's <c>str.split()</c> does, which also counts U+001C to U+001F as white space.</summary>
+    private static List<string> Words(string line)
+    {
+        var words = new List<string>();
+        var start = 0;
+        for (var i = 0; i <= line.Length; i++)
+        {
+            if (i < line.Length && !char.IsWhiteSpace(line[i]) && line[i] is not (>= '\u001c' and <= '\u001f'))
+                continue;
+            if (i > start)
+                words.Add(line[start..i]);
+            start = i + 1;
+        }
+        return words;
     }
 
     private static string TakeCommand(List<string> words)

@@ -33,14 +33,20 @@ public sealed class ProofParityTests(ITestOutputHelper log)
     {
         var tcache = Environment.GetEnvironmentVariable(ParityFactAttribute.Tcache)!;
         var repos = Environment.GetEnvironmentVariable(ParityFactAttribute.Repos)!;
+        var scans = new ProofUnits.ScanCache(100L << 20);
         foreach (var entry in repos.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var at = entry.LastIndexOf('@');
             var (dir, rev) = at < 0 ? (entry, Rev) : (entry[..at], entry[(at + 1)..]);
             var expected = await ReferenceAsync(Path.GetDirectoryName(Path.GetFullPath(tcache))!, dir, rev);
-            var actual = await PortAsync(dir, rev);
             Assert.NotEmpty(expected);
-            Assert.Equal(expected.Select(u => u.Line), actual.Select(u => u.Line));
+            var actual = expected;
+            // Parsed afresh, then filling the cache, then answered from it: the lookup loads two trees through one cache.
+            foreach (var cache in new[] { null, scans, scans })
+            {
+                actual = await PortAsync(dir, rev, cache);
+                Assert.Equal(expected.Select(u => u.Line), actual.Select(u => u.Line));
+            }
             log.WriteLine($"{Path.GetFileName(dir)} at {rev}: {actual.Count} units, {actual.Sum(u => u.Covered)} covered paths, identical");
         }
     }
@@ -48,13 +54,13 @@ public sealed class ProofParityTests(ITestOutputHelper log)
     private static (string Line, int Covered) Row(string id, bool pure, string key, IReadOnlyList<string> paths) =>
         ($"{id} pure={pure} {key} {string.Join('|', paths)}", paths.Count);
 
-    private static async Task<List<(string Line, int Covered)>> PortAsync(string dir, string rev)
+    private static async Task<List<(string Line, int Covered)>> PortAsync(string dir, string rev, ProofUnits.ScanCache? scans)
     {
         var repo = new ServiceRepo(dir, "main");
         var files = await ProofUnits.ReadTreeAsync(repo, rev, CancellationToken.None);
         using var blobs = new ProofUnits.BlobReader(repo);
         var doc = ProofToml.Parse(blobs.TextStrict(files[ProofUnits.UnitsPath].Sha));
-        return [.. ProofUnits.LoadUnits(files, p => blobs.Text(files[p].Sha), doc)
+        return [.. ProofUnits.LoadUnits(files, p => blobs.Text(files[p].Sha), doc, scans)
             .Select(u => Row(u.Id, u.Pure, ProofUnits.UnitKey(u, files, Image, Env), u.Paths))
             .OrderBy(u => u.Line, StringComparer.Ordinal)];
     }

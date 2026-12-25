@@ -40,6 +40,9 @@ internal sealed record ProofLookupDecision(ProofGateState State, string Detail)
 /// Anything the lookup cannot establish returns a fallback, never a skip.</summary>
 internal sealed class ProofLookup(IProofRecords records)
 {
+    // Kept between landings: a parse depends on the blob and its language alone. Two generations of this, so some 200 MB at most.
+    private static readonly ProofUnits.ScanCache Scans = new(100L << 20);
+
     private sealed class LookupState
     {
         public bool HasRules { get; set; }
@@ -77,10 +80,10 @@ internal sealed class ProofLookup(IProofRecords records)
         if (changedSet.Contains(ProofUnits.UnitsPath))
             return ProofLookupDecision.Fallback("the change edits tests/units.toml");
         var files = await ProofUnits.ReadTreeAsync(repo, commit, ct);
-        var units = ProofUnits.LoadUnits(files, path => blobs.Text(BlobOf(files, path).Sha), doc);
+        var units = ProofUnits.LoadUnits(files, path => blobs.Text(BlobOf(files, path).Sha), doc, Scans);
         if (!units.Any(u => u.Pure))
             return ProofLookupDecision.Fallback("the merged tree has no pure units to prove");
-        var before = ProofUnits.LoadUnits(baseFiles, path => blobs.Text(BlobOf(baseFiles, path).Sha), doc);
+        var before = ProofUnits.LoadUnits(baseFiles, path => blobs.Text(BlobOf(baseFiles, path).Sha), doc, Scans);
         var (affected, unresolved) = ProofUnits.SelectUnits(before, units, baseFiles, files, changedSet,
             ProofUnits.Unchecked(doc, baseFiles, files));
         if (unresolved is not null)

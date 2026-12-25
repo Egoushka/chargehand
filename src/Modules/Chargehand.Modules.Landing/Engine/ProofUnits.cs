@@ -20,31 +20,12 @@ internal static partial class ProofUnits
     private static readonly string[] JsExt = [".mjs", ".cjs", ".js", ".ts", ".tsx", ".jsx", ".mts", ".cts"];
     private static readonly string[] ScriptExt = [".py", ".sh", ".bash", .. JsExt];
 
-    private static readonly Regex TokenRe = new(@"[A-Za-z0-9_@.+~/-]{2,}", RegexOptions.CultureInvariant);
-    private static readonly Regex VariableRe = new(@"\$(?:\{[^}\n]*\}|[A-Za-z_]\w*)", RegexOptions.CultureInvariant);
-    private static readonly Regex ImportRe = new(@"^\s*(?:from\s+([A-Za-z_]\w*)\s+import|import\s+([A-Za-z_]\w*))", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Regex JsImportRe = new(@"(?:\bfrom\s*|\bimport\s*\(?\s*|\(\s*)(?:""([^""\n]+)""|'([^'\n]+)'|`([^`\n$]+)`)", RegexOptions.CultureInvariant);
+    private static readonly Regex TokenRe = new(@"[A-Za-z0-9_@.+~/-]{2,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex VariableRe = new(@"\$(?:\{[^}\n]*\}|[A-Za-z_]\w*)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ImportRe = new(@"^\s*(?:from\s+([A-Za-z_]\w*)\s+import|import\s+([A-Za-z_]\w*))", RegexOptions.Multiline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex JsImportRe = new(@"(?:\bfrom\s*|\bimport\s*\(?\s*|\(\s*)(?:""([^""\n]+)""|'([^'\n]+)'|`([^`\n$]+)`)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex HeredocRe = new(@"<<(?!<)", RegexOptions.CultureInvariant);
     private static readonly Regex NonNewlineRe = new(@"[^\n]", RegexOptions.CultureInvariant);
-    private static readonly Regex RunnerGoRe = new(@"^ARG GO\d+=(\d+)\.(\d+)\.\d+\s*$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Regex GoDirectiveRe = new(@"^go\s+(\d+)\.(\d+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-
-    private const string CmdPos = @"(?m)^(?:[^#\n]*?(?:[;&|(]|\$\())?\s*(?:\w+=\S*\s+)*";
-    private static readonly Regex DockerDaemonRe = new(CmdPos + @"docker\s+(?:run|exec|build|buildx|pull|create)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Regex CliFetchRe = new(CmdPos + @"(?:uv\s+run\b[^\n;&|]*?--with\b|uvx\s|uv\s+tool\s+run\b|pip3?\s+install\s)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly Dictionary<string, Regex> FetchCmd = new()
-    {
-        ["go.mod"] = new(CmdPos + @"go\s+(?:test|build|vet|run|install|mod|get|generate)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant),
-        ["package.json"] = new(CmdPos + @"(?:npm|npx|pnpm|yarn)\s+\S", RegexOptions.Multiline | RegexOptions.CultureInvariant),
-        ["requirements.txt"] = new(CmdPos + @"(?:pip3?|uv)\s+(?:install|pip|run|sync|add)\b", RegexOptions.Multiline | RegexOptions.CultureInvariant),
-    };
-    private static readonly Dictionary<string, Regex> ManifestDeps = new()
-    {
-        ["go.mod"] = new(@"^\s*(?:require\s+\S+\s+v\d|[\w.~/-]+\.[\w.~/-]+/\S+\s+v\d)", RegexOptions.Multiline | RegexOptions.CultureInvariant),
-        ["package.json"] = new(@"""(?:dependencies|devDependencies)""\s*:\s*\{\s*""", RegexOptions.CultureInvariant),
-        ["requirements.txt"] = new(@"^[A-Za-z]", RegexOptions.Multiline | RegexOptions.CultureInvariant),
-    };
-
     public static async Task<Dictionary<string, ProofFile>> ReadTreeAsync(ServiceRepo repo, string rev, CancellationToken ct)
     {
         var r = await GitRunner.RunAsync(repo.Dir, ["ls-tree", "-r", "-z", "--full-tree", rev], ct, utf8Stdout: true);
@@ -66,15 +47,18 @@ internal static partial class ProofUnits
 
     public static bool GateEnabled(ProofToml doc)
     {
+        RejectDispatchersKey(doc);
         foreach (var key in doc.Proof.Keys)
             if (key is not ("gate" or "unchecked"))
                 throw new FormatException($"tests/units.toml: unknown [proof] key {key}");
         return ProofToml.Bool(doc.Proof, "gate", false);
     }
 
-    public static IReadOnlyList<ProofUnit> LoadUnits(Dictionary<string, ProofFile> files, Func<string, string> cat, ProofToml doc)
+    /// <param name="scans">Parsed scripts kept by blob id, so a blob already seen is not parsed again; only for real git blob ids.</param>
+    public static IReadOnlyList<ProofUnit> LoadUnits(Dictionary<string, ProofFile> files, Func<string, string> cat, ProofToml doc,
+        ScanCache? scans = null)
     {
-        var ctx = new Ctx(files, cat, Dispatchers(doc));
+        var ctx = new Ctx(files, cat, Dispatchers(doc), scans);
         var units = new List<ProofUnit>();
         var keep = new List<HashSet<string>>();
         AddUnits(doc, files, cat, ctx, units, keep);
@@ -104,19 +88,19 @@ internal static partial class ProofUnits
         var file = row.ContainsKey("file") ? ProofToml.String(row, "file") : null;
         var covers = CoversSpec(row, "covers", defaultAuto: false);
         var paths = covers.Auto
-            ? AutoCovers(file ?? throw new FormatException("a unit with covers = auto needs a file"), files, cat, ctx)
-            : Expand(covers.Globs, files);
+            ? AutoCovers(file ?? throw new FormatException("a unit with covers = auto needs a file"), ctx)
+            : ctx.Expand(covers.Globs);
         var protectedPaths = new HashSet<string>(StringComparer.Ordinal);
         if (!string.IsNullOrEmpty(file))
         {
             paths.Add(file);
             protectedPaths.Add(file);
         }
-        var common = AddCommon(paths, protectedPaths, row, files);
+        var common = AddCommon(paths, protectedPaths, row, ctx, files);
         keep.Add(protectedPaths);
         var pure = ProofToml.HasBool(row, "pure")
             ? ProofToml.Bool(row, "pure", true)
-            : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, cat, files);
+            : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, ctx);
         return new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(row, "git", false), pure) { Common = common };
     }
 
@@ -173,13 +157,13 @@ internal static partial class ProofUnits
         Func<string, string> cat, Ctx ctx, List<HashSet<string>> keep)
     {
         var stem = SplitExtension(BaseName(f))[0];
-        var paths = covers.Auto ? AutoCovers(f, files, cat, ctx) : Expand(covers.Globs, files);
+        var paths = covers.Auto ? AutoCovers(f, ctx) : ctx.Expand(covers.Globs);
         paths.Add(f);
         var protectedPaths = new HashSet<string>(StringComparer.Ordinal) { f };
-        var common = AddCommon(paths, protectedPaths, row, files);
+        var common = AddCommon(paths, protectedPaths, row, ctx, files);
         keep.Add(protectedPaths);
         var run = runTemplate.Replace("{file}", f, StringComparison.Ordinal).Replace("{stem}", stem, StringComparison.Ordinal);
-        var pure = hasPure ? pureValue : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, cat, files);
+        var pure = hasPure ? pureValue : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, ctx);
         return new ProofUnit(prefix + stem, run, Sorted(paths), git, pure) { Common = common };
     }
 
@@ -317,9 +301,10 @@ internal static partial class ProofUnits
         };
     }
 
-    private static HashSet<string> AddCommon(HashSet<string> paths, HashSet<string> protectedPaths, Dictionary<string, object> row, Dictionary<string, ProofFile> files)
+    private static HashSet<string> AddCommon(HashSet<string> paths, HashSet<string> protectedPaths, Dictionary<string, object> row, Ctx ctx,
+        Dictionary<string, ProofFile> files)
     {
-        var common = Expand(ProofToml.Strings(row, "harness"), files);
+        var common = ctx.Expand(ProofToml.Strings(row, "harness"));
         if (files.ContainsKey(UnitsPath))
             common.Add(UnitsPath);
         paths.UnionWith(common);

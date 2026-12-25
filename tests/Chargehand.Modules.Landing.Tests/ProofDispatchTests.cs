@@ -64,7 +64,19 @@ public sealed class ProofDispatchTests
     [InlineData("/opt/homebrew/bin/python3.12 -I", ".py")]
     [InlineData("/usr/bin/nodejs", ".js")]
     [InlineData("/usr/bin/env FOO=1 bash", ".sh")]
+    [InlineData("/usr/bin/env\u001cpython3\u001f-I", ".py")] // white space to Python's str.split, so to tcache.py
     public void The_interpreter_is_read_by_its_file_name(string line, string extension) => AssertReadAs(line, extension);
+
+    [Theory]
+    [InlineData("[proof]\ndispatchers = [\"tools/ops\"]\n\n")]
+    [InlineData("[proof]\ngate = true\ndispatchers = \"tools/ops\"\n\n")]
+    public void A_dispatchers_key_under_proof_is_refused_by_name(string toml)
+    {
+        var doc = ProofToml.Parse(toml);
+
+        foreach (var read in new Action[] { () => ProofUnits.GateEnabled(doc), () => Covers(toml, Dispatched, "tests/t.sh") })
+            Assert.Contains("its own table, [proof.dispatchers]", Assert.Throws<FormatException>(read).Message, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void No_more_of_a_first_line_is_read_than_Linux_reads() => AssertReadAs("/usr/bin/env " + new string(' ', 300) + "python3", "");
