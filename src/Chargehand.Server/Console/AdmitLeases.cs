@@ -8,7 +8,8 @@ namespace Chargehand.Server;
 /// <param name="RssMb">Measured resident memory the caller reported; null until it reports one.</param>
 /// <param name="ParentId">The lease this one runs inside: its cores are part of the parent's, so it is not counted against the box a second time.</param>
 /// <param name="InCgroup">The caller sent a cgroup reading with it, so its memory is held against that cgroup and the next asker with one sees it.</param>
-internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null, bool InCgroup = false)
+/// <param name="Landing">It checks a change on its way to main: admitted on measured free cores, a few at once.</param>
+internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null, bool InCgroup = false, bool Landing = false)
 {
     public DateTimeOffset ExpiresAt => Seen + Ttl;
 
@@ -105,10 +106,10 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         }
     }
 
-    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false)
+    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false, bool landing = false)
     {
         var now = Now;
-        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId, inCgroup);
+        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId, inCgroup, landing);
         lock (_lock)
             _held[lease.Id] = lease;
         return lease;
@@ -136,6 +137,20 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
             if (!_held.Remove(id, out var lease))
                 return false;
             Heard(lease.Class, Now - lease.Seen);
+            return true;
+        }
+    }
+
+    private readonly Dictionary<string, DateTimeOffset> _said = new(StringComparer.Ordinal);
+
+    /// <summary>True when this line was not said in the last window, so a waiter that asks every few seconds does not fill the log.</summary>
+    public bool FirstInAWhile(string line)
+    {
+        lock (_lock)
+        {
+            if (_said.TryGetValue(line, out var at) && Now - at < LoadWindow)
+                return false;
+            _said[line] = Now;
             return true;
         }
     }

@@ -34,6 +34,14 @@ public class HostAdmissionTests
         Assert.Equal(0, HostProbe.Parse(null, null, null, "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n").MemoryPressureAvg10);
     }
 
+    [Fact]
+    public void The_probe_reads_the_one_minute_average_of_the_some_line_as_cpu_pressure()
+    {
+        const string Psi = "some avg10=12.34 avg60=26.67 avg300=39.25 total=987654\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+        Assert.Equal(26.67, HostProbe.Parse(null, null, 24, cpuPressure: Psi).CpuPressureAvg60);
+        Assert.Null(HostProbe.Parse(null, null, 24).CpuPressureAvg60);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

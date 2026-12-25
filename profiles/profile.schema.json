@@ -402,12 +402,14 @@
         "admission": {
           "type": "object",
           "additionalProperties": false,
-          "description": "ADR 0045's admission: a task starts only when the host's available memory minus reserve_mb covers the task's memory request (the 90th percentile of the peak memory that sessions of its repository used, else default_request_mb; never above the container's memory limit, never below 512 MiB), memory pressure is under max_memory_pressure and, when set, the load is under max_load_per_cpu. Running tasks are never stopped for it; with nothing of this server running, one task starts anyway.",
+          "description": "ADR 0045's admission: a task starts only when the host's available memory minus reserve_mb covers the task's memory request (the 90th percentile of the peak memory that sessions of its repository used, else default_request_mb; never above the container's memory limit, never below 512 MiB), memory pressure is under max_memory_pressure and, when set, the load is under max_load_per_cpu. Running tasks are never stopped for it; with nothing of this server running, one task starts anyway. A heavy lease of the landing lane (see landing_key_file) is not held by max_load_per_cpu: max_landing_cpu_pressure and the idle cores bound it.",
           "properties": {
             "reserve_mb": { "type": "integer", "minimum": 0, "description": "Memory left for everything else on the host. Default 1024." },
             "max_load_per_cpu": { "type": "number", "exclusiveMinimum": 0, "description": "A one-minute load average per processor above this holds new starts. Default: no load rule." },
             "default_request_mb": { "type": "integer", "minimum": 512, "description": "The memory request of a task while fewer than 10 session peaks are recorded for its repository and for all repositories. Clamped to the container's memory limit. Default 1536." },
-            "max_memory_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "New starts wait while the host's memory pressure (Linux PSI, some avg10 of /proc/pressure/memory, in percent) is above this. A host without PSI skips the rule; 100 turns it off. Default 10." }
+            "max_memory_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "New starts wait while the host's memory pressure (Linux PSI, some avg10 of /proc/pressure/memory, in percent) is above this. A host without PSI skips the rule; 100 turns it off. Default 10." },
+            "max_landing_cpu_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "A landing's check (a heavy lease with lane landing) waits while the host's CPU pressure (Linux PSI, some avg60 of /proc/pressure/cpu, in percent) is at or above this. A host without that reading holds the check by the rules of every other ask. Default 50." },
+            "landing_key_file": { "type": "string", "minLength": 1, "description": "A file holding the key a lease must carry (lane_key) to be of the landing lane. Mount it only where the landing service runs. Default: unset, no lease is of that lane." }
           }
         },
         "agent": {

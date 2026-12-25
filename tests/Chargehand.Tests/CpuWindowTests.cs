@@ -12,7 +12,7 @@ public class CpuWindowTests
     {
         var ticks = CpuTicks.Parse(Stat);
 
-        Assert.Equal(new CpuTicks(10 + 800 + 20, 100 + 10 + 50 + 800 + 20 + 5 + 5 + 10, 2), ticks);
+        Assert.Equal(new CpuTicks(10 + 800 + 20, 100 + 10 + 50 + 800 + 20 + 5 + 5 + 10, 2, 10), ticks);
     }
 
     [Theory]
@@ -32,6 +32,18 @@ public class CpuWindowTests
 
         Assert.Equal(1.0, read!.FreeCores, 3);
         Assert.Equal(10.0, read.WindowSeconds, 3);
+    }
+
+    [Fact]
+    public void Niced_time_is_free_for_a_run_but_not_idle_and_both_stop_at_the_cap()
+    {
+        var window = new CpuWindow();
+        window.Observe(new CpuTicks(0, 0, 4));
+
+        var read = window.Observe(new CpuTicks(3000, 4000, 4, Nice: 2000), cap: 2);
+
+        Assert.Equal(2.0, read!.FreeCores, 3);
+        Assert.Equal(1.0, read.IdleCores, 3);
     }
 
     [Fact]

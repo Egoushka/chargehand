@@ -1,3 +1,4 @@
+using System.Globalization;
 using Chargehand.Kernel;
 using Chargehand.Modules.Runners.Api;
 
@@ -17,10 +18,10 @@ namespace Chargehand.Server;
 /// <param name="Bound">On a refusal: which bound refused, on a memory refusal, <c>host</c> (the box's own reading) or <c>cgroup</c> (the reading the caller sent for its own container).</param>
 /// <param name="CgroupRoomMb">When the caller sent a cgroup reading: MiB left in it before this request, its maximum less the reserve, what it uses and what the leases taken against it still have to grow into.</param>
 public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Running, string? Class, int RequestMb, HostBody? Host, int Leases = 0, int LeasedCores = 0, int LeasedMb = 0, int? RoomCores = null,
-    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null, int? RetryAfterSeconds = null);
+    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null, int? RetryAfterSeconds = null, string? LaneIgnored = null);
 
 /// <summary>The room on the box and how it was worked out.</summary>
-internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null)
+internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null, double? Idle = null)
 {
     public string Detail(int? cpus, int leasedCores, int running) => From == "measured"
         ? $"{Cores} cores free of {cpus}: {Free:0.#} idle over {Window:0.#}s, {Unseen:0.#} held by leases the CPU time does not show yet"
@@ -28,7 +29,8 @@ internal sealed record RoomReading(int? Cores, string From, double? Free = null,
 }
 
 /// <summary>What a caller wants from a lease: a width in cores (at least <paramref name="MinCores"/> or it is refused) and, when it knows, its memory request in MiB.</summary>
-internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null);
+/// <param name="Landing">It checks a change on its way to main (a <c>heavy</c> ask with <c>lane: "landing"</c>).</param>
+internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null, bool Landing = false);
 
 /// <summary>One answer to "may one more agent start on this box now?" from the live probes chargehand already uses to admit its own runs (ADR 0099, 0103), so a second implementation of admission is not needed. It peeks: nothing is counted as started.</summary>
 internal static class ConsoleAdmit
@@ -46,30 +48,46 @@ internal static class ConsoleAdmit
         // A lease taken inside another is part of that one's claim: only the outer ones count against the box.
         var leases = live.Where(l => l.ParentId is null).ToList();
         var (leasedCores, leasedMb) = (leases.Sum(l => l.Cores), leases.Sum(l => l.PendingMb));
+        // A landing's check goes by what the CPU does now, not by the load average: that counts every thread that waits, stays above one per processor long after cores are free, and held the whole landing
+        // queue shut while the work it would merge waited. A host that cannot say its CPU pressure holds it by the rules of every other ask.
+        var byCores = ask is { Landing: true } && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
         var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
+        if (byCores)
+            measure = IdleRoom(c, snapshot!.Cpus!.Value, leases, measure);
         var room = measure.Cores;
         long? cgroupRoom = ask?.Cgroup is { } reading ? reading.RoomMb(settings.ReserveMb, leases.Where(l => l.InCgroup).Sum(l => l.PendingMb)) : null;
         AdmitBody Refuse(string limit, string? detail, string? bound = null) => Shown(new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, Bound: bound, CgroupRoomMb: cgroupRoom), measure);
         if (c.Runs.Halted)
             return Refuse("halt", RunService.HaltedMessage);
-        var load = await c.Runs.PeekAsync(ct);
-        if (!load.Admit)
-            return Refuse(load.Detail?.StartsWith("load", StringComparison.Ordinal) == true ? "cpu" : "capacity", load.Detail);
-        using var admission = new HostAdmission(new HostProbe(), settings);
+        if (!byCores)
+        {
+            var load = await c.Runs.PeekAsync(ct);
+            if (!load.Admit)
+                return Refuse(load.Detail?.StartsWith("load", StringComparison.Ordinal) == true ? "cpu" : "capacity", load.Detail);
+        }
+        using var admission = new HostAdmission(new HostProbe(), byCores ? settings with { MaxLoadPerCpu = null } : settings);
         var fit = admission.Assess(snapshot, requestMb);
         if (!fit.Fits)
         {
             var memory = fit.Detail?.Contains("memory", StringComparison.Ordinal) == true;
             return Refuse(memory ? "memory" : "cpu", fit.Detail, memory ? "host" : null);
         }
-        var wantCores = Math.Max(1, ask?.MinCores ?? 1);
+        var slotWidth = Math.Max(1, (snapshot?.Cpus ?? 0) / (2 * LandingSlots));
+        // A landing that names a wider minimum than its slot starts narrower: refused, it would ask for the same width for ever.
+        var wantCores = byCores ? Math.Min(Math.Max(1, ask!.MinCores), slotWidth) : Math.Max(1, ask?.MinCores ?? 1);
+        if (byCores && snapshot!.CpuPressureAvg60 >= settings.MaxLandingCpuPressure)
+            return Refuse("cpu", string.Create(CultureInfo.InvariantCulture, $"CPU pressure {snapshot.CpuPressureAvg60:0.#} % of the last minute, a landing's check waits at {settings.MaxLandingCpuPressure:0.#} %"));
+        // "capacity", not "cpu": a landing that waits for a slot holds nothing back from the other asks.
+        if (byCores && leases.Count(l => l.Landing) is var checks && checks >= LandingSlots)
+            return Refuse("capacity", $"{checks} landing checks run, {LandingSlots} at once");
         if (room is null && leases.Count > 0)
             return Refuse("cpu", "no host reading: one lease at a time");
         if (room < wantCores)
             return Refuse("cpu", measure.Detail(snapshot?.Cpus, leasedCores, running));
         // The measured room sees only CPU already burning: a lease whose processes have not started work shows as idle once the window has passed it, so a queue of heavy asks would each be told the whole box.
         // Heavy leases are therefore also bounded by the grants themselves: the host's cores less the cores granted to the heavy leases still live.
-        var heavyRoom = HeavyRoom(kind, ask, snapshot?.Cpus, leases);
+        // A landing is bounded by its slots and their width instead, so other work's grants, most of them unused, do not shut it out.
+        var heavyRoom = byCores ? slotWidth : HeavyRoom(kind, ask, snapshot?.Cpus, leases);
         if (heavyRoom < wantCores)
             return Refuse("cpu", $"{leases.Where(l => l.Class == HeavyClass).Sum(l => l.Cores)} of {snapshot?.Cpus} cores are granted to heavy leases, {wantCores} asked at least");
         if (host?.FreeAfterReserveMb is { } free && free - leasedMb < requestMb)
@@ -81,6 +99,9 @@ internal static class ConsoleAdmit
     }
 
     internal const string HeavyClass = "heavy";
+
+    // derive: together the landing checks may pin at most half the box (each cpus / (2 * slots) cores, 4 of 24), so they cannot saturate it alone; three, so that one long check does not hold every repository.
+    internal const int LandingSlots = 3;
 
     /// <summary>Cores a heavy lease may still be granted: the host's cores less those granted to the live heavy leases (leases inside another are part of it). Null when the ask is not a heavy lease or the host does not say its cores.</summary>
     private static int? HeavyRoom(string? kind, LeaseAsk? ask, int? cpus, IReadOnlyList<AdmitLease> leases) =>
@@ -108,7 +129,17 @@ internal static class ConsoleAdmit
         if (read is null)
             return new(Math.Max(0, cpus - running - leasedCores), "leases");
         var unseen = c.Runs.Leases.UnseenCores(leases, read.WindowSeconds);
-        return new((int)Math.Clamp(Math.Floor(read.FreeCores - unseen), 0, cpus), "measured", read.FreeCores, unseen, read.WindowSeconds);
+        return new((int)Math.Clamp(Math.Floor(read.FreeCores - unseen), 0, cpus), "measured", read.FreeCores, unseen, read.WindowSeconds, read.IdleCores);
+    }
+
+    /// <summary>The room for a landing's check: idle cores only, since the pool's runs and other checks run niced and hold their core, less the whole width of every lease just granted. Its processes may not
+    /// run yet and the pressure average has not moved, so asks made back to back would otherwise all be told the same cores.</summary>
+    private static RoomReading IdleRoom(ConsoleContext c, int cpus, IReadOnlyList<AdmitLease> leases, RoomReading measure)
+    {
+        var now = c.Runs.Leases.Now;
+        var granted = leases.Where(l => now - l.Acquired < AdmitLeases.LoadWindow).Sum(l => l.Cores);
+        var room = measure.Idle is { } idle ? (int)Math.Clamp(Math.Floor(idle - granted), 0, cpus) : 0;
+        return measure with { Cores = room, Free = measure.Idle, Unseen = granted };
     }
 
     // derive: the shortest window CpuWindow reads is a fifth of a second of CPU time; the first look waits that out plus slack.
