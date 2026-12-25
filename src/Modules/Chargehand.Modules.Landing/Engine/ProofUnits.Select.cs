@@ -15,13 +15,15 @@ internal static partial class ProofUnits
     }
 
     /// <summary>The units a change needs, selected on both sides. The merged tree alone cannot see a path that is gone, so main's units
-    /// select too, and each one is returned as the merged tree defines it, which is what a record has to prove. A path no unit covers
-    /// has no record to speak for it, unless it is in <paramref name="declared"/>. A non-null <c>Unresolved</c> says why the change
-    /// cannot be narrowed to units; the caller then runs the full check.</summary>
+    /// select too, and each one is returned as the merged tree defines it, which is what a record has to prove and what has to be pure.
+    /// A path no unit covers has no record to speak for it, unless it is in <paramref name="declared"/>. Main's units speak for a path only
+    /// when the merged tree no longer has it: a file that stays and lost its cover is covered by no unit. A non-null <c>Unresolved</c> says
+    /// why the change cannot be narrowed to units; the caller then runs the full check.</summary>
     public static (IReadOnlyList<ProofUnit> Units, string? Unresolved) SelectUnits(IReadOnlyList<ProofUnit> before, IReadOnlyList<ProofUnit> after,
         Dictionary<string, ProofFile> baseFiles, Dictionary<string, ProofFile> files, IReadOnlySet<string> changed, IReadOnlySet<string> declared)
     {
-        var known = before.Concat(after).SelectMany(u => u.Paths).Concat(declared).ToHashSet(StringComparer.Ordinal);
+        var removed = before.SelectMany(u => u.Paths).Where(path => !files.ContainsKey(path));
+        var known = after.SelectMany(u => u.Paths).Concat(removed).Concat(declared).ToHashSet(StringComparer.Ordinal);
         var unseen = changed.Order(StringComparer.Ordinal).Select(path => Unselectable(path, known, baseFiles, files)).FirstOrDefault(why => why is not null);
         if (unseen is not null)
             return ([], unseen);
@@ -31,11 +33,10 @@ internal static partial class ProofUnits
         var gone = was.Where(u => !merged.ContainsKey(u.Id)).Select(u => u.Id).ToList();
         if (gone.Count > 0)
             return ([], "affected unit(s) not in the merged tree: " + string.Join(", ", gone));
-        var impure = was.Concat(now).Where(u => !u.Pure).Select(u => u.Id).Distinct(StringComparer.Ordinal).ToList();
-        if (impure.Count > 0)
-            return ([], "affected unit(s) not pure: " + string.Join(", ", impure));
         var ids = was.Concat(now).Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
-        return ([.. after.Where(u => ids.Contains(u.Id))], null);
+        var selected = after.Where(u => ids.Contains(u.Id)).ToList();
+        var impure = was.Concat(selected).Where(u => !u.Pure).Select(u => u.Id).Distinct(StringComparer.Ordinal).ToList();
+        return impure.Count > 0 ? ([], "affected unit(s) not pure: " + string.Join(", ", impure)) : (selected, null);
     }
 
     /// <summary>Why one changed path cannot be answered by unit records, or null when it can. A unit key holds a file's content and its
