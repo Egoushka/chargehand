@@ -101,20 +101,6 @@ public sealed partial class LandingService
     /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
     public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default) => SubmitAsync(sub, recovered: false, ct);
 
-    /// <summary>The queue lives in memory, so a restart used to lose every waiting landing and its client had to send it again (chargehand#1274: ghosts for
-    /// hours). Each submission is written to the ledger; a start puts back every one that has no verdict, in the order they came. A client that asks again
-    /// with the same id gets the same landing. Returns how many were put back.</summary>
-    public int Recover()
-    {
-        var done = Ledger.Rows("verdict").Select(r => r["id"][0]).ToHashSet(StringComparer.Ordinal);
-        var back = Ledger.Rows("submission").Where(r => !done.Contains(r["id"][0])).GroupBy(r => r["id"][0]).Select(g => g.Last()).ToList();
-        foreach (var r in back)
-        {
-            _ = SubmitAsync(LandingRows.Submission(r), recovered: true, CancellationToken.None);
-        }
-        return back.Count;
-    }
-
     private Task<LandResult> SubmitAsync(LandSubmission sub, bool recovered, CancellationToken ct)
     {
         // "pending" is a verdict from before a landing had to reach GitHub to count: it runs again, which pushes it
@@ -128,6 +114,10 @@ public sealed partial class LandingService
             if (_known.TryGetValue(sub.Id, out var existing))
                 return existing.WaitAsync(ct);
             _known[sub.Id] = pending.Done.Task;
+            // Written before the queue can reach it: its "started" and verdict rows must come after these.
+            if (!recovered)
+                Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
+            Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
             if (!_queues.TryGetValue(sub.Repo, out var q))
                 _queues[sub.Repo] = q = new RepoQueue();
             q.Add(pending);
@@ -137,9 +127,6 @@ public sealed partial class LandingService
                 _ = Task.Run(() => DrainAsync(sub.Repo, q), CancellationToken.None);
             }
         }
-        if (!recovered)
-            Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
-        Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
         _run.Ahead?.Changed(sub.Repo);
         return pending.Done.Task.WaitAsync(ct);
     }
@@ -271,6 +258,7 @@ public sealed partial class LandingService
         LandResult result;
         try
         {
+            Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["started"], ["detail"] = [sub.Head] });
             sub = sub with { Checks = RequiredChecks.Merge(_options.Root, Named(repo), sub.Checks) };
             result = await _run.RunAsync(OpenRepo(repo), sub, ct);
         }
@@ -371,6 +359,13 @@ public sealed partial class LandingService
                 Items.AddFirst(p);
             else
                 Items.AddAfter(after, p);
+        }
+
+        /// <summary>Puts it first, whatever its rank: it had its turn when the service stopped.</summary>
+        public void ToFront(string id)
+        {
+            if (Items.FirstOrDefault(p => p.Sub.Id == id) is { } p && Items.Remove(p))
+                Items.AddFirst(p);
         }
 
         public bool Running { get; set; }
