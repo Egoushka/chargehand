@@ -135,4 +135,30 @@ public sealed class PoolWindowCheckTests
     {
         Assert.Equal("window", Check([], Workers(0)).Name);
     }
+
+    /// <summary>A retried batch is no pool worker, yet it uses the window. Charging its use to the pool's workers read four times the real burn and stopped the pool.</summary>
+    [Fact]
+    public async Task Every_batch_in_the_span_counts_toward_the_burn_not_only_the_pool_s_workers()
+    {
+        // Ten hours moved the window 10 points. One pool worker and three retried batches ran all ten: 0.25 % an hour each, not 1 %.
+        var readings = Measured(0.20, 0.30, Now.AddHours(20));
+        IReadOnlyList<WorkSpan> batches = [.. Enumerable.Repeat(new WorkSpan(Now.AddHours(-10), Now), 3), new WorkSpan(Now.AddHours(-10), null)];
+        var check = new PoolWindowCheck(_ => Task.FromResult(readings), _ => Task.FromResult(Workers(0)), (_, _) => Task.FromResult(false), _ => Task.FromResult(false),
+            new FixedClock(Now), (_, _) => Task.FromResult(batches));
+
+        var reading = await check.ReadAsync(CancellationToken.None);
+
+        Assert.Equal(0.0025, reading!.BurnPerWorkerHour!.Value, 6);
+        Assert.InRange(reading.Allowed, 13, 14);
+    }
+
+    [Fact]
+    public void A_lost_batch_counts_no_hours_and_a_running_one_has_no_end()
+    {
+        RunSummary Batch(RunState state, DateTimeOffset? end) => new("run-summary/v1", "r", state, "driven", Now.AddHours(-1), FinishedAt: end, Kind: "batch");
+
+        var spans = PoolRegistration.Spans([Batch(RunState.Lost, null), Batch(RunState.Running, null), Batch(RunState.Failed, Now)]);
+
+        Assert.Equal([new WorkSpan(Now.AddHours(-1), null), new WorkSpan(Now.AddHours(-1), Now)], spans);
+    }
 }

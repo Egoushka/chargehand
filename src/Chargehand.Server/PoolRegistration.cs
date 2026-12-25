@@ -1,4 +1,5 @@
 using Chargehand.Automation;
+using Chargehand.Contracts;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Pool.Api;
@@ -62,6 +63,11 @@ internal static class PoolRegistration
                         return true;
                 return false;
             },
-            clock);
+            clock,
+            async (since, ct) => Spans(await log.ListAsync(new RunListQuery(Since: since, Limit: 500, Kind: "batch"), ct).ConfigureAwait(false)));
     }
+
+    /// <summary>The time each batch ran. A lost batch has no end on record, so it counts no hours: the burn then reads high, never low.</summary>
+    internal static IReadOnlyList<WorkSpan> Spans(IReadOnlyList<RunSummary> batches) =>
+        [.. batches.Where(b => b.FinishedAt is not null || b.Status == RunState.Running).Select(b => new WorkSpan(b.StartedAt, b.FinishedAt))];
 }
