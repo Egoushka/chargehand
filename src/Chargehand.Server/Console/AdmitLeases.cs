@@ -75,6 +75,36 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         }
     }
 
+    // derive: runlease.py asks again every 3 to 4.5 s, so three missed asks mean the landing is gone or was admitted elsewhere.
+    internal static readonly TimeSpan LandingSilence = TimeSpan.FromSeconds(15);
+
+    private readonly Dictionary<string, DateTimeOffset> _landings = new(StringComparer.Ordinal);
+
+    /// <summary>A landing was refused for want of cores: until it is admitted or stops asking, no other heavy ask is granted the cores it waits for.</summary>
+    public void LandingWaits(string holder)
+    {
+        lock (_lock)
+            _landings[holder] = Now;
+    }
+
+    public void LandingDone(string holder)
+    {
+        lock (_lock)
+            _landings.Remove(holder);
+    }
+
+    /// <summary>Landings refused for cores that still ask.</summary>
+    public int WaitingLandings()
+    {
+        lock (_lock)
+        {
+            var gone = Now - LandingSilence;
+            foreach (var holder in _landings.Where(l => l.Value < gone).Select(l => l.Key).ToList())
+                _landings.Remove(holder);
+            return _landings.Count;
+        }
+    }
+
     public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false)
     {
         var now = Now;
