@@ -6,7 +6,8 @@ namespace Chargehand.Modules.Landing.Engine;
 
 /// <summary>The ledger's <c>check</c> row, one per check of a checked landing, passed or not: how long it waited before the check began and behind what, how long
 /// the check ran, what it ran, and whether it was answered ahead of its turn. A speed change is measured from these rows. A time or a count that nothing
-/// states reads <c>unknown</c>.</summary>
+/// states reads <c>unknown</c>. The service itself skips every check of a landing or runs every one of them; the reused count in a row is what the check
+/// command reports about the units it did not run again.</summary>
 internal static class CheckRecord
 {
     private const int TailLimit = 2000;

@@ -9,6 +9,7 @@ public sealed partial class LandingServiceTests
     [InlineData("ws test counts: selected=6 reused=6 run=0\nwarm: this exact tree passed before\n", "counted 6 6 0")]
     [InlineData("cached 4 of 9 test files from the store\n9 of 9 test files pass, 2 known red\n", "counted 9 4 5")]
     [InlineData("7 of 7 test files pass\n", "counted 7 0 7")]
+    [InlineData("ws test counts: selected=0 reused=0 run=0\nloadscope: no systemd-run here\ncached 1019 of 1027 test files from the store\nws test counts: selected=1027 reused=1019 run=8\n", "counted 1027 1019 8")]
     [InlineData("warm: this exact tree passed before\n", "warm-tree unknown unknown unknown")]
     [InlineData("all good\n", "unknown unknown unknown unknown")]
     public async Task A_passing_check_is_recorded_with_the_files_it_selected_reused_and_ran(string output, string expected)
@@ -26,6 +27,22 @@ public sealed partial class LandingServiceTests
         Assert.EndsWith("the end", row["tail"][0], StringComparison.Ordinal);
         Assert.InRange(row["tail"][0].Length, 1, 2000);
         Assert.True(double.Parse(row["run_s"][0], System.Globalization.CultureInfo.InvariantCulture) >= 0);
+    }
+
+    [Fact]
+    public async Task The_kept_tail_of_a_passing_check_holds_no_key_and_no_listed_value()
+    {
+        const string Listed = "made-up-listed-value";
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc"), Literals: [Listed]), new GitMirror(), new ProcessCheckRunner());
+        // Put together by the shell, so neither value is in the change itself, which the scan would refuse.
+        var change = Change("tail", ("t.txt", "t\n")) with { Checks = [new("unit", "printf 'key AKIA%s\\n' IOSFODNN7EXAMPLE; printf '%s-listed-value\\n' made-up")] };
+
+        Assert.Equal(LandOutcome.Landed, (await svc.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
+
+        var tail = Assert.Single(CheckRows(svc, "tail"))["tail"][0];
+        Assert.Contains("key ", tail, StringComparison.Ordinal);
+        Assert.DoesNotContain("IOSFODNN7EXAMPLE", tail, StringComparison.Ordinal);
+        Assert.DoesNotContain(Listed, tail, StringComparison.Ordinal);
     }
 
     [Fact]

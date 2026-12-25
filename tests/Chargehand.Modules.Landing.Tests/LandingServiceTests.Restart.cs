@@ -57,6 +57,21 @@ public sealed partial class LandingServiceTests
         Assert.Equal(LandOutcome.Landed, result.Outcome);
     }
 
+    [Fact]
+    public async Task A_start_survives_a_submission_row_for_a_landing_that_already_has_its_verdict()
+    {
+        var change = Named("done", "done.txt");
+        Assert.Equal(LandOutcome.Landed, (await _svc.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
+        var ledger = new LandingLedger(Path.Combine(_dir.Path, "svc", "ledger.jsonl"));
+        ledger.Append("submission", change.Id, change.Repo, LandingRows.Fields(change));
+        ledger.Append("stage", change.Id, change.Repo, new Dictionary<string, string[]> { ["what"] = ["started"], ["detail"] = [change.Head] });
+
+        var restarted = NewService(new GitMirror());
+
+        Assert.Equal(1, restarted.Recover());
+        Assert.Equal(LandOutcome.Landed, (await restarted.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
+    }
+
     private LandSubmission Named(string id, string file) => Change(id, (file, id + "\n")) with { Checks = [new(id, "run-tests")] };
 
     /// <summary>A check per change, named after it: the ones in <paramref name="held"/> run until released or stopped. The first <see cref="InfraTimes"/> runs end in an infra error.</summary>

@@ -7,7 +7,7 @@ namespace Chargehand.Modules.Landing.Tests;
 /// <summary>The C# selector against bin/tcache.py on real repositories' committed <c>tests/units.toml</c>: the same units, the same
 /// purity and the same keys. The files belong to other repositories and are not copied here, so the check needs
 /// <c>LANDING_PARITY_TCACHE</c> (path to tcache.py) and <c>LANDING_PARITY_REPOS</c> (checkouts, separated by the path separator)
-/// and does nothing without them.</summary>
+/// and is reported as skipped without them.</summary>
 public sealed class ProofParityTests
 {
     private const string Rev = "origin/main";
@@ -26,13 +26,11 @@ public sealed class ProofParityTests
             print(json.dumps([u.id, u.pure, tcache.unit_key(u, files, image, env)]))
         """;
 
-    [Fact]
+    [ParityFact]
     public async Task Units_purity_and_keys_match_tcache_on_the_real_files()
     {
-        var tcache = Environment.GetEnvironmentVariable("LANDING_PARITY_TCACHE");
-        var repos = Environment.GetEnvironmentVariable("LANDING_PARITY_REPOS");
-        if (string.IsNullOrEmpty(tcache) || string.IsNullOrEmpty(repos))
-            return;
+        var tcache = Environment.GetEnvironmentVariable(ParityFactAttribute.Tcache)!;
+        var repos = Environment.GetEnvironmentVariable(ParityFactAttribute.Repos)!;
         foreach (var dir in repos.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var expected = await ReferenceAsync(Path.GetDirectoryName(Path.GetFullPath(tcache))!, dir);
@@ -70,5 +68,18 @@ public sealed class ProofParityTests
         }
         rows.Sort(StringComparer.Ordinal);
         return rows;
+    }
+}
+
+/// <summary>A fact that shows as skipped, not passed, on a machine without the other repositories.</summary>
+internal sealed class ParityFactAttribute : FactAttribute
+{
+    public const string Tcache = "LANDING_PARITY_TCACHE";
+    public const string Repos = "LANDING_PARITY_REPOS";
+
+    public ParityFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(Tcache)) || string.IsNullOrEmpty(Environment.GetEnvironmentVariable(Repos)))
+            Skip = $"set {Tcache} and {Repos} to compare with tcache.py";
     }
 }
