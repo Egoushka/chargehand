@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Chargehand.Modules.Landing.Engine;
+using Xunit.Abstractions;
 
 namespace Chargehand.Modules.Landing.Tests;
 
 /// <summary>The C# selector against bin/tcache.py on real repositories' committed <c>tests/units.toml</c>: the same units, the same
-/// purity and the same keys. The files belong to other repositories and are not copied here, so the check needs
-/// <c>LANDING_PARITY_TCACHE</c> (path to tcache.py) and <c>LANDING_PARITY_REPOS</c> (checkouts, separated by the path separator)
-/// and is reported as skipped without them.</summary>
-public sealed class ProofParityTests
+/// purity, the same covered paths and the same keys. The files belong to other repositories and are not copied here, so the check needs
+/// <c>LANDING_PARITY_TCACHE</c> (path to tcache.py) and <c>LANDING_PARITY_REPOS</c> (checkouts, separated by the path separator,
+/// each at <c>origin/main</c> unless it ends in <c>@rev</c>) and is reported as skipped without them.</summary>
+public sealed class ProofParityTests(ITestOutputHelper log)
 {
     private const string Rev = "origin/main";
     private const string Image = "image";
@@ -22,52 +23,59 @@ public sealed class ProofParityTests
         files = tcache.tree_files(repo, rev)
         blobs = tcache.BlobReader(repo)
         cat = lambda p: blobs.get(files[p][1]).decode("utf-8", "surrogateescape")
-        for u in tcache.load_units(files, cat):
-            print(json.dumps([u.id, u.pure, tcache.unit_key(u, files, image, env)]))
+        # the units text stands for main's, as in ws prove: [proof.dispatchers] is read only from it
+        for u in tcache.load_units(files, cat, cat("tests/units.toml")):
+            print(json.dumps([u.id, u.pure, tcache.unit_key(u, files, image, env), sorted(u.paths)]))
         """;
 
     [ParityFact]
-    public async Task Units_purity_and_keys_match_tcache_on_the_real_files()
+    public async Task Units_purity_covers_and_keys_match_tcache_on_the_real_files()
     {
         var tcache = Environment.GetEnvironmentVariable(ParityFactAttribute.Tcache)!;
         var repos = Environment.GetEnvironmentVariable(ParityFactAttribute.Repos)!;
-        foreach (var dir in repos.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var entry in repos.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            var expected = await ReferenceAsync(Path.GetDirectoryName(Path.GetFullPath(tcache))!, dir);
-            var actual = await PortAsync(dir);
+            var at = entry.LastIndexOf('@');
+            var (dir, rev) = at < 0 ? (entry, Rev) : (entry[..at], entry[(at + 1)..]);
+            var expected = await ReferenceAsync(Path.GetDirectoryName(Path.GetFullPath(tcache))!, dir, rev);
+            var actual = await PortAsync(dir, rev);
             Assert.NotEmpty(expected);
-            Assert.Equal(expected, actual);
+            Assert.Equal(expected.Select(u => u.Line), actual.Select(u => u.Line));
+            log.WriteLine($"{Path.GetFileName(dir)} at {rev}: {actual.Count} units, {actual.Sum(u => u.Covered)} covered paths, identical");
         }
     }
 
-    private static async Task<List<string>> PortAsync(string dir)
+    private static (string Line, int Covered) Row(string id, bool pure, string key, IReadOnlyList<string> paths) =>
+        ($"{id} pure={pure} {key} {string.Join('|', paths)}", paths.Count);
+
+    private static async Task<List<(string Line, int Covered)>> PortAsync(string dir, string rev)
     {
         var repo = new ServiceRepo(dir, "main");
-        var files = await ProofUnits.ReadTreeAsync(repo, Rev, CancellationToken.None);
+        var files = await ProofUnits.ReadTreeAsync(repo, rev, CancellationToken.None);
         using var blobs = new ProofUnits.BlobReader(repo);
         var doc = ProofToml.Parse(blobs.TextStrict(files[ProofUnits.UnitsPath].Sha));
         return [.. ProofUnits.LoadUnits(files, p => blobs.Text(files[p].Sha), doc)
-            .Select(u => $"{u.Id} pure={u.Pure} {ProofUnits.UnitKey(u, files, Image, Env)}")
-            .Order(StringComparer.Ordinal)];
+            .Select(u => Row(u.Id, u.Pure, ProofUnits.UnitKey(u, files, Image, Env), u.Paths))
+            .OrderBy(u => u.Line, StringComparer.Ordinal)];
     }
 
-    private static async Task<List<string>> ReferenceAsync(string bin, string dir)
+    private static async Task<List<(string Line, int Covered)>> ReferenceAsync(string bin, string dir, string rev)
     {
         var psi = new ProcessStartInfo("python3") { RedirectStandardOutput = true };
-        foreach (var arg in new[] { "-I", "-c", Reference, bin, dir, Rev, Image, Env })
+        foreach (var arg in new[] { "-I", "-c", Reference, bin, dir, rev, Image, Env })
             psi.ArgumentList.Add(arg);
         using var process = Process.Start(psi)!;
         var output = await process.StandardOutput.ReadToEndAsync();
         await process.WaitForExitAsync();
         Assert.Equal(0, process.ExitCode);
-        var rows = new List<string>();
+        var rows = new List<(string Line, int Covered)>();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             using var row = JsonDocument.Parse(line);
-            rows.Add($"{row.RootElement[0].GetString()} pure={row.RootElement[1].GetBoolean()} {row.RootElement[2].GetString()}");
+            var paths = row.RootElement[3].EnumerateArray().Select(p => p.GetString()!).ToList();
+            rows.Add(Row(row.RootElement[0].GetString()!, row.RootElement[1].GetBoolean(), row.RootElement[2].GetString()!, paths));
         }
-        rows.Sort(StringComparer.Ordinal);
-        return rows;
+        return [.. rows.OrderBy(u => u.Line, StringComparer.Ordinal)];
     }
 }
 

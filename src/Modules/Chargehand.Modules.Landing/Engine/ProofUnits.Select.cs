@@ -35,9 +35,17 @@ internal static partial class ProofUnits
             return ([], "affected unit(s) not in the merged tree: " + string.Join(", ", gone));
         var ids = was.Concat(now).Select(u => u.Id).ToHashSet(StringComparer.Ordinal);
         var selected = after.Where(u => ids.Contains(u.Id)).ToList();
+        var hollow = selected.Where(u => LostItsScript(u, was, files)).Select(u => u.Id).ToList();
+        if (hollow.Count > 0)
+            return ([], "affected unit(s) left with only their harness, their script being gone: " + string.Join(", ", hollow));
         var impure = was.Concat(selected).Where(u => !u.Pure).Select(u => u.Id).Distinct(StringComparer.Ordinal).ToList();
         return impure.Count > 0 ? ([], "affected unit(s) not pure: " + string.Join(", ", impure)) : (selected, null);
     }
+
+    /// <summary>A unit whose merged definition covers only its harness and tests/units.toml, where main's covered a path that is gone:
+    /// what is left can have the key of a record that never ran the script.</summary>
+    private static bool LostItsScript(ProofUnit merged, IReadOnlyList<ProofUnit> was, Dictionary<string, ProofFile> files) =>
+        merged.Paths.All(merged.Common.Contains) && was.Any(u => u.Id == merged.Id && u.Paths.Any(p => !files.ContainsKey(p)));
 
     /// <summary>Why one changed path cannot be answered by unit records, or null when it can. A unit key holds a file's content and its
     /// executable bit but not its kind, so a change of kind would be answered by the record of the old one.</summary>

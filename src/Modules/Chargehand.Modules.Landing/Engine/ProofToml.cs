@@ -6,7 +6,7 @@ namespace Chargehand.Modules.Landing.Engine;
 /// <summary>The parsed shape of <c>tests/units.toml</c> that the selector understands. Only the keys tcache reads are accepted, so a
 /// file using a newer rule cannot silently be given the old meaning: any unknown shape is a parse error and the landing falls back
 /// to its checks.</summary>
-internal sealed class ProofToml
+internal sealed partial class ProofToml
 {
     private ProofToml()
     {
@@ -14,6 +14,7 @@ internal sealed class ProofToml
 
     public Dictionary<string, object> Root { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, object> Proof { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, object> Dispatchers { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, object> Extra { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, object> Narrow { get; } = new(StringComparer.Ordinal);
 
@@ -66,58 +67,6 @@ internal sealed class ProofToml
             throw parser.Error($"duplicate key {key} in [{state.Target}]");
         if (state.Target.StartsWith("workflow.", StringComparison.Ordinal) && value is not string)
             throw parser.Error($"{key} in [{state.Target}] is not a string");
-    }
-
-    private sealed class ParseState(ProofToml doc)
-    {
-        private bool _seenProof;
-        private bool _seenExtra;
-        private bool _seenNarrow;
-        private readonly HashSet<string> _seenWorkflow = [];
-
-        public ProofToml Doc { get; } = doc;
-
-        public Dictionary<string, object>? Current { get; private set; }
-
-        public string Target { get; private set; } = "";
-
-        public void Open(bool array, string name, Parser parser)
-        {
-            switch (array, name)
-            {
-                case (true, "unit"):
-                    Current = [];
-                    Doc.Units.Add(Current);
-                    Target = "unit";
-                    break;
-                case (true, "unit-set"):
-                    Current = [];
-                    Doc.UnitSets.Add(Current);
-                    Target = "unit-set";
-                    break;
-                case (false, "proof") when !_seenProof:
-                    _seenProof = true;
-                    Current = Doc.Proof;
-                    Target = "proof";
-                    break;
-                case (false, "extra") when !_seenExtra:
-                    _seenExtra = true;
-                    Current = Doc.Extra;
-                    Target = "extra";
-                    break;
-                case (false, "narrow") when !_seenNarrow:
-                    _seenNarrow = true;
-                    Current = Doc.Narrow;
-                    Target = "narrow";
-                    break;
-                case (false, var table) when (table is "workflow.dropped" or "workflow.retire_blocked") && _seenWorkflow.Add(table):
-                    Current = Doc.Workflow[table] = new Dictionary<string, object>(StringComparer.Ordinal);
-                    Target = table;
-                    break;
-                default:
-                    throw parser.Error($"unknown or repeated table [{name}]");
-            }
-        }
     }
 
     public static string String(Dictionary<string, object> row, string key, string? fallback = null)

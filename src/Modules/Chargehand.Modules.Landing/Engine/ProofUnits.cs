@@ -11,9 +11,6 @@ namespace Chargehand.Modules.Landing.Engine;
 /// <summary>One blob of a committed tree: its git mode and blob id.</summary>
 internal sealed record ProofFile(string Mode, string Sha);
 
-/// <summary>One selected check unit: its id, command, covered paths, and whether it is pure enough for the proof gate.</summary>
-internal sealed record ProofUnit(string Id, string Run, IReadOnlyList<string> Paths, bool Git, bool Pure);
-
 /// <summary>The unit selector and key contract of tcache/2, ported from <c>bin/tcache.py</c> so the landing service does not depend
 /// on a workspace checkout. Auto covers, purity and keys must match the prover byte for byte: a divergence is a miss, never a false hit.</summary>
 internal static partial class ProofUnits
@@ -77,7 +74,7 @@ internal static partial class ProofUnits
 
     public static IReadOnlyList<ProofUnit> LoadUnits(Dictionary<string, ProofFile> files, Func<string, string> cat, ProofToml doc)
     {
-        var ctx = new Ctx(files, cat);
+        var ctx = new Ctx(files, cat, Dispatchers(doc));
         var units = new List<ProofUnit>();
         var keep = new List<HashSet<string>>();
         AddUnits(doc, files, cat, ctx, units, keep);
@@ -115,12 +112,12 @@ internal static partial class ProofUnits
             paths.Add(file);
             protectedPaths.Add(file);
         }
-        AddCommon(paths, protectedPaths, row, files);
+        var common = AddCommon(paths, protectedPaths, row, files);
         keep.Add(protectedPaths);
         var pure = ProofToml.HasBool(row, "pure")
             ? ProofToml.Bool(row, "pure", true)
             : !FetchesDependencies(run + "\n" + (file is not null && files.ContainsKey(file) ? cat(file) : ""), paths, cat, files);
-        return new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(row, "git", false), pure);
+        return new ProofUnit(id, run, Sorted(paths), ProofToml.Bool(row, "git", false), pure) { Common = common };
     }
 
     private static void AddUnitSets(ProofToml doc, Dictionary<string, ProofFile> files, Func<string, string> cat, Ctx ctx,
@@ -179,11 +176,11 @@ internal static partial class ProofUnits
         var paths = covers.Auto ? AutoCovers(f, files, cat, ctx) : Expand(covers.Globs, files);
         paths.Add(f);
         var protectedPaths = new HashSet<string>(StringComparer.Ordinal) { f };
-        AddCommon(paths, protectedPaths, row, files);
+        var common = AddCommon(paths, protectedPaths, row, files);
         keep.Add(protectedPaths);
         var run = runTemplate.Replace("{file}", f, StringComparison.Ordinal).Replace("{stem}", stem, StringComparison.Ordinal);
         var pure = hasPure ? pureValue : !FetchesDependencies(run + "\n" + (body ?? cat(f)), paths, cat, files);
-        return new ProofUnit(prefix + stem, run, Sorted(paths), git, pure);
+        return new ProofUnit(prefix + stem, run, Sorted(paths), git, pure) { Common = common };
     }
 
     private static void ApplyNarrowPaths(ProofToml doc, Dictionary<string, ProofFile> files, List<ProofUnit> units, List<HashSet<string>> keep)
@@ -320,16 +317,14 @@ internal static partial class ProofUnits
         };
     }
 
-    private static void AddCommon(HashSet<string> paths, HashSet<string> protectedPaths, Dictionary<string, object> row, Dictionary<string, ProofFile> files)
+    private static HashSet<string> AddCommon(HashSet<string> paths, HashSet<string> protectedPaths, Dictionary<string, object> row, Dictionary<string, ProofFile> files)
     {
-        var harness = Expand(ProofToml.Strings(row, "harness"), files);
-        paths.UnionWith(harness);
-        protectedPaths.UnionWith(harness);
+        var common = Expand(ProofToml.Strings(row, "harness"), files);
         if (files.ContainsKey(UnitsPath))
-        {
-            paths.Add(UnitsPath);
-            protectedPaths.Add(UnitsPath);
-        }
+            common.Add(UnitsPath);
+        paths.UnionWith(common);
+        protectedPaths.UnionWith(common);
+        return common;
     }
 
     private static IReadOnlyList<string> Sorted(IEnumerable<string> paths) => [.. paths.Distinct(StringComparer.Ordinal).OrderBy(p => p, Utf8Comparer.Instance)];

@@ -14,8 +14,9 @@ internal static partial class ProofUnits
         private readonly Dictionary<string, string> _pkgs = new(StringComparer.Ordinal);
         private bool _pkgsLoaded;
 
-        public Ctx(Dictionary<string, ProofFile> files, Func<string, string> cat)
+        public Ctx(Dictionary<string, ProofFile> files, Func<string, string> cat, IReadOnlySet<string> dispatchers)
         {
+            Dispatchers = dispatchers;
             _files = files;
             _cat = cat;
             Dirs = [];
@@ -28,6 +29,8 @@ internal static partial class ProofUnits
         }
 
         public HashSet<string> Dirs { get; }
+
+        public IReadOnlySet<string> Dispatchers { get; }
 
         public List<string> Under(string dir)
         {
@@ -74,14 +77,15 @@ internal static partial class ProofUnits
         var baseDir = DirName(path);
         var found = new HashSet<string>(StringComparer.Ordinal);
         var dirHit = new HashSet<string>(StringComparer.Ordinal);
-        var code = StripComments(path, text);
+        var lang = path + ShebangExtension(path, text); // the name the language is read from: `bin/tool` in Python is `bin/tool.py`
+        var code = StripComments(lang, text);
         var codeToks = TokenRe.Matches(VariableRe.Replace(code, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
         var tokens = TokenRe.Matches(VariableRe.Replace(text, "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
         foreach (var tok in tokens)
             AddTokenPaths(baseDir, tok, codeToks, files, dirs, under, found, dirHit);
-        if (path.EndsWith(".py", StringComparison.Ordinal))
+        if (lang.EndsWith(".py", StringComparison.Ordinal))
             CollectPythonImports(baseDir, text, files, found);
-        if (JsExt.Any(e => path.EndsWith(e, StringComparison.Ordinal)))
+        if (JsExt.Any(e => lang.EndsWith(e, StringComparison.Ordinal)))
             CollectJsImports(baseDir, code, files, under, pkgs, found, dirHit);
         dirHit.ExceptWith(found);
         return (found, dirHit);

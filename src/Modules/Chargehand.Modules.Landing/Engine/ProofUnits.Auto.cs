@@ -16,10 +16,12 @@ internal static partial class ProofUnits
         while (todo.Count > 0)
         {
             var p = todo.Pop();
-            if (!ScriptExt.Any(e => p.EndsWith(e, StringComparison.Ordinal)))
+            if (!IsScript(p, files, cat))
                 continue;
             var (direct, bulk) = ctx.Names(p);
             seen.UnionWith(direct);
+            if (ctx.Dispatchers.Contains(p)) // its table names every tool: what it names outright is covered, none of it followed
+                continue;
             seen.UnionWith(bulk);
             foreach (var q in direct.OrderBy(q => q, StringComparer.Ordinal))
                 if (followed.Add(q))
