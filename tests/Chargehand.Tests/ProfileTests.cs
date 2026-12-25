@@ -144,6 +144,7 @@ public class ProfileTests
         using var dir = new TempDir();
         var defaults = Profile.Load(dir.Write("local.json", """{"schema":"profile/v1","driven":{"admission":{}}}""")).Driven!.Admission!;
         Assert.Equal((1536, 10.0, 1024, null), (defaults.DefaultRequestMb, defaults.MaxMemoryPressure, defaults.ReserveMb, defaults.MaxLoadPerCpu));
+        Assert.Equal((50.0, null), (defaults.MaxLandingCpuPressure, defaults.LandingKeyFile));
         var set = Profile.Load(dir.Write("set.json", """{"schema":"profile/v1","driven":{"admission":{"default_request_mb":2048,"max_memory_pressure":25.5}}}""")).Driven!.Admission!;
         Assert.Equal((2048, 25.5), (set.DefaultRequestMb, set.MaxMemoryPressure));
     }
@@ -154,6 +155,8 @@ public class ProfileTests
     [InlineData("""{"default_request_mb":511}""")]
     [InlineData("""{"max_memory_pressure":0}""")]
     [InlineData("""{"max_memory_pressure":100.5}""")]
+    [InlineData("""{"max_landing_cpu_pressure":0}""")]
+    [InlineData("""{"max_landing_cpu_pressure":101}""")]
     public void A_driven_admission_setting_that_cannot_work_is_refused(string admission)
     {
         using var dir = new TempDir();

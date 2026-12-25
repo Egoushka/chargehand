@@ -54,7 +54,9 @@
       "reserve_mb": 1024,
       "max_load_per_cpu": null,
       "default_request_mb": 1536,
-      "max_memory_pressure": 10
+      "max_memory_pressure": 10,
+      "max_landing_cpu_pressure": 50,
+      "landing_key_file": null
     },
     "integrator": null,
     "services": null,

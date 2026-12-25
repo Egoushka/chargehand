@@ -6,7 +6,8 @@ namespace Chargehand.Modules.Runners.Api;
 /// <param name="Free">Ticks a new process could have used: idle, waiting on io, and niced work, which gives way to a normal one.</param>
 /// <param name="Total">Every tick of every core (guest time is already inside user and nice).</param>
 /// <param name="Cores">The <c>cpuN</c> lines the file has: how many cores the ticks are summed over.</param>
-public sealed record CpuTicks(long Free, long Total, int Cores)
+/// <param name="Nice">The niced part of <paramref name="Free"/>: a core a niced process holds, which is not idle.</param>
+public sealed record CpuTicks(long Free, long Total, int Cores, long Nice = 0)
 {
     /// <summary>Null when the text has no aggregate line (macOS), or one that does not read.</summary>
     public static CpuTicks? Parse(string? stat)
@@ -31,14 +32,15 @@ public sealed record CpuTicks(long Free, long Total, int Cores)
             return null;
         // user, nice, system, idle, iowait, irq, softirq, steal
         long At(int i) => i < fields.Length ? fields[i] : 0;
-        return new CpuTicks(At(1) + At(3) + At(4), fields.Sum(), cores);
+        return new CpuTicks(At(1) + At(3) + At(4), fields.Sum(), cores, At(1));
     }
 }
 
 /// <summary>What the box had free over the window two samples apart.</summary>
 /// <param name="FreeCores">The share of the window's CPU time that was free, in cores.</param>
 /// <param name="WindowSeconds">How long the window was.</param>
-public sealed record CpuRead(double FreeCores, double WindowSeconds);
+/// <param name="IdleCores">The free cores with niced work counted as busy.</param>
+public sealed record CpuRead(double FreeCores, double WindowSeconds, double IdleCores);
 
 /// <summary>Free cores from measured CPU time rather than from who says they hold them: the rule of the workspace's box room (a one-second window at least, so a single poll is not read as the load of an instant). Work that holds no
 /// lease shows here as busy cores. Keeps the samples it needs and nothing else; the counters going back (a reboot) start it over.</summary>
@@ -97,7 +99,9 @@ public sealed class CpuWindow
         if (total <= 0)
             return null;
         var share = Math.Clamp((double)(to.Free - from.Free) / total, 0, 1);
-        var free = share * to.Cores;
-        return new CpuRead(cap is { } c ? Math.Min(free, c) : free, (double)total / to.Cores / TicksPerSecond);
+        var niced = Math.Clamp((double)(to.Nice - from.Nice) / total, 0, share);
+        var (free, idle) = (share * to.Cores, (share - niced) * to.Cores);
+        var most = cap ?? to.Cores;
+        return new CpuRead(Math.Min(free, most), (double)total / to.Cores / TicksPerSecond, Math.Min(idle, most));
     }
 }
