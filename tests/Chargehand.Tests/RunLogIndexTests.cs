@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Chargehand.Contracts;
 using Chargehand.Modules.Ledger.Api;
@@ -140,6 +141,41 @@ public class RunLogIndexTests : IDisposable
         Assert.Single((await log.ReadRunsAsync(ct)).Starts);
         Assert.Equal("r1", Assert.Single(await log.ListAsync(new RunListQuery(), ct)).RunId);
         Assert.Null((await log.ReadAsync("r2", ct)).Start);
+    }
+
+    [Fact]
+    public async Task Decoded_records_outlive_a_full_collection_while_the_log_is_open()
+    {
+        var (log, _) = await Seeded();
+        await Read(log);
+        var loads = log.Loads;
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        await Read(log);
+
+        Assert.Equal(loads, log.Loads);
+
+        // In its own frame so no local of the test keeps the records alive: a weak hold lost them here, and a poller then decoded the whole log again after every full collection.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static async Task Read(JsonlRunLog log) => await log.ReadRunsAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Requests_share_one_run_index_until_a_run_is_added()
+    {
+        var (log, _) = await Seeded();
+        // A context is made for each request; the index needs only its log.
+        Task<Server.RunIndex> Index() => new Server.ConsoleContext(null!, null!, log, null, null!).IndexAsync(CancellationToken.None);
+
+        var first = await Index();
+        Assert.Same(first, await Index());
+
+        await log.AppendAsync(new StartRecord("r-new", Now, new string('0', 32), Runs.DraftRequest(), 1), CancellationToken.None);
+        var next = await Index();
+        Assert.NotSame(first, next);
+        Assert.Contains("r-new", next.Starts.Keys);
     }
 
     private async Task<(JsonlRunLog Log, string Path)> Seeded()

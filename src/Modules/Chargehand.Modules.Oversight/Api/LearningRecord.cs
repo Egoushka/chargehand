@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Chargehand.Kernel;
 using Chargehand.Modules.Forge.Api;
 
 namespace Chargehand.Modules.Oversight.Api;
@@ -107,13 +108,19 @@ public sealed class JsonlLearningStore(string path) : ILearningStore
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    private volatile Parsed? _parsed;
+    private long _parses;
+
+    /// <summary>How many times the file was parsed: a read of an unchanged file adds none.</summary>
+    public long Parses => Interlocked.Read(ref _parses);
+
     public async Task AppendAsync(LearningRecord record, CancellationToken ct)
     {
         var node = JsonSerializer.SerializeToNode(record, LearningJsonContext.Default.LearningRecord)!;
         await Gate.WaitAsync(ct);
         try
         {
-            if (Parse(await Text(ct)).Tasks.TryGetValue(KeyOf(record), out var held) && Same(held, record))
+            if ((await Current(ct)).Tasks.TryGetValue(KeyOf(record), out var held) && Same(held, record))
                 return;
             await WriteLine("task", node, ct);
         }
@@ -151,7 +158,7 @@ public sealed class JsonlLearningStore(string path) : ILearningStore
 
     public async Task<IReadOnlyList<LearningEntry>> ReadAsync(CancellationToken ct, bool includeBench = false)
     {
-        var (tasks, outcomes, autopsies) = Parse(await Text(ct));
+        var (_, _, tasks, outcomes, autopsies) = await Current(ct);
         return [.. tasks.Values.Where(t => includeBench || !t.Bench).OrderBy(t => t.At)
             .Select(t => new LearningEntry(t, outcomes.GetValueOrDefault(t.RunId), autopsies.GetValueOrDefault(t.RunId)))];
     }
@@ -161,6 +168,22 @@ public sealed class JsonlLearningStore(string path) : ILearningStore
     /// <summary>Whether two records of one attempt say the same: all but when they were written.</summary>
     private static bool Same(LearningRecord a, LearningRecord b) =>
         JsonSerializer.Serialize(a with { At = default }, LearningJsonContext.Default.LearningRecord) == JsonSerializer.Serialize(b with { At = default }, LearningJsonContext.Default.LearningRecord);
+
+    /// <summary>The file as last parsed, while its length and write time stay: every batch a screen or a poller asked for parsed the whole file again. Stamped before the read, so a line appended during
+    /// it is parsed by the next one. Read only once made, so readers share it.</summary>
+    private async Task<Parsed> Current(CancellationToken ct)
+    {
+        var file = new FileInfo(path);
+        var (length, written) = file.Exists ? (file.Length, file.LastWriteTimeUtc) : (0, default);
+        if (_parsed is { } held && held.Length == length && held.Written == written)
+            return held;
+        Interlocked.Increment(ref _parses);
+        WorkCounters.Add("learning parse");
+        var (tasks, outcomes, autopsies) = Parse(await Text(ct));
+        return _parsed = new(length, written, tasks, outcomes, autopsies);
+    }
+
+    private sealed record Parsed(long Length, DateTime Written, Dictionary<(string, string, string), LearningRecord> Tasks, Dictionary<string, PrOutcomeRecord> Outcomes, Dictionary<string, AutopsyRecord> Autopsies);
 
     private async Task<string> Text(CancellationToken ct)
     {

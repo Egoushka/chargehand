@@ -34,8 +34,8 @@ internal sealed class RunLogIndex(string path, Func<ReadOnlyMemory<byte>, long, 
     /// <summary>Changes whenever a start or run line is added or the index is read again from the start: what the console's run index (starts and runs) was decoded from.</summary>
     public long RunsVersion { get; private set; }
 
-    /// <summary>The starts and runs last decoded, held weakly so memory pressure can take them; the next read then decodes them again.</summary>
-    public WeakReference<RunLogData>? RunsDecoded { get; set; }
+    /// <summary>The starts and runs last decoded, held for as long as the log is: a weak hold lost them at every full collection, and on a polled server each decode of the whole log then caused the next one.</summary>
+    public RunLogData? RunsDecoded { get; set; }
 
     /// <summary>Where the starts of <see cref="RunsDecoded"/> are in the file, in its order.</summary>
     public LineRef[] DecodedStarts { get; set; } = [];

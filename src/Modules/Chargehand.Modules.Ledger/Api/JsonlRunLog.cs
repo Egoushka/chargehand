@@ -167,8 +167,7 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
         // The log is append-only and the console polls it: while no start or run line was added the records are the same, so they are not read and decoded again (that was 13 GB of allocation a minute).
         var (version, starts, runs, held, heldStarts, heldRuns) = await Index.ReadAsync<(long, LineRef[], LineRef[], RunLogData?, LineRef[], LineRef[])>(i =>
         {
-            var kept = i.RunsDecoded is { } weak && weak.TryGetTarget(out var data) ? data : null;
-            return (i.RunsVersion, [.. i.Starts.Values], [.. i.Runs.Values], kept, i.DecodedStarts, i.DecodedRuns);
+            return (i.RunsVersion, [.. i.Starts.Values], [.. i.Runs.Values], i.RunsDecoded, i.DecodedStarts, i.DecodedRuns);
         }, ct);
         if (held is not null && starts.AsSpan().SequenceEqual(heldStarts) && runs.AsSpan().SequenceEqual(heldRuns))
             return held;
@@ -180,7 +179,7 @@ public sealed class JsonlRunLog(string path, Action<string>? warn = null) : IRun
         {
             if (i.RunsVersion == version)
             {
-                i.RunsDecoded = new(data);
+                i.RunsDecoded = data;
                 i.DecodedStarts = starts;
                 i.DecodedRuns = runs;
             }

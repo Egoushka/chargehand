@@ -55,6 +55,28 @@ public sealed class LearningJsonContextTests : IDisposable
         Assert.Null(entries[0].PrOutcome);
     }
 
+    [Fact]
+    public async Task An_unchanged_file_is_parsed_once_and_a_changed_one_again()
+    {
+        var path = Path.Combine(_dir, "learning.jsonl");
+        var store = new JsonlLearningStore(path);
+        await store.AppendAsync(Full, CancellationToken.None);
+        await store.ReadAsync(CancellationToken.None);
+        var parses = store.Parses;
+
+        await store.ReadAsync(CancellationToken.None);
+        await store.ReadAsync(CancellationToken.None, includeBench: true);
+        Assert.Equal(parses, store.Parses);
+
+        await store.AppendAsync(Bare, CancellationToken.None);
+        Assert.Equal(2, (await store.ReadAsync(CancellationToken.None)).Count);
+        Assert.Equal(parses + 1, store.Parses);
+
+        // Written by someone else: seen too.
+        await File.AppendAllTextAsync(path, Before("pr_outcome", Outcome));
+        Assert.Equal(Outcome, (await store.ReadAsync(CancellationToken.None)).Single(e => e.Record.RunId == Outcome.RunId).PrOutcome);
+    }
+
     // What the store wrote before ADR 0060: the reflection serializer with the contract options.
     private static string Before<T>(string type, T record)
     {
