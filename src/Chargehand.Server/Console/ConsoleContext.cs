@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Chargehand.Config;
 using Chargehand.Contracts;
@@ -33,12 +34,16 @@ internal sealed class ConsoleContext(ServerSettings settings, RunService runs, I
 
     public DateTimeOffset Now => runs.Now;
 
+    // Static: a context is made for each request. An entry goes when the log drops its records.
+    private static readonly ConditionalWeakTable<RunLogData, RunIndex> Indexes = new();
+
     /// <summary>The run log's starts and run records, the latest of each run; with <paramref name="withCalls"/> its calls and scores too (the cost report is the one reader of them). A log that cannot list its records reads as empty.</summary>
     public async Task<RunIndex> IndexAsync(CancellationToken ct, bool withCalls = false)
     {
         try
         {
-            return new RunIndex(withCalls ? await log.ReadAllAsync(ct) : await log.ReadRunsAsync(ct));
+            // The log hands out the same records until a run is added, so every poll until then shares one index over them.
+            return Indexes.GetValue(withCalls ? await log.ReadAllAsync(ct) : await log.ReadRunsAsync(ct), static data => new RunIndex(data));
         }
         catch (NotSupportedException)
         {
