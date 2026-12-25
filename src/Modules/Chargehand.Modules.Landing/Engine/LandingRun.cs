@@ -208,11 +208,19 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
     private async Task<(IReadOnlyList<string> Paths, IReadOnlyList<string> Kinds)?> ScanAsync(ServiceRepo repo, string main, string commit, CancellationToken ct)
     {
         var paths = await repo.ChangedAsync(main, commit, ct);
-        var found = ContentGuard.Scan(await repo.DiffAsync(main, commit, ct), paths, options.Literals ?? [], options.Terms ?? []);
+        var found = new List<ScanFinding>();
+        foreach (var f in ContentGuard.Scan(await repo.DiffAsync(main, commit, ct), paths, options.Literals ?? [], options.Terms ?? []))
+            if (!await IsSealedEnvAsync(repo, commit, f, ct))
+                found.Add(f);
         if (found.Count == 0)
             return null;
         return ([.. found.Select(f => f.Path ?? "").Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)], [.. found.Select(f => f.Kind).Distinct().Order(StringComparer.Ordinal)]);
     }
+
+    /// <summary>The one refusal by file name that the content lifts: a changed <c>.env.enc</c> that sops sealed whole. What else the scan found in it stands.</summary>
+    private static async Task<bool> IsSealedEnvAsync(ServiceRepo repo, string commit, ScanFinding finding, CancellationToken ct) =>
+        finding is { Kind: "secret-file", Path: { } path } && path.EndsWith(".env.enc", StringComparison.Ordinal)
+        && await repo.ContentAsync(commit, path, ct) is { } content && SopsDotenv.IsSealed(content);
 
     private static async Task<LandResult> ConflictAsync(ServiceRepo repo, string main, LandSubmission sub, IReadOnlyList<string> files, CancellationToken ct)
     {
