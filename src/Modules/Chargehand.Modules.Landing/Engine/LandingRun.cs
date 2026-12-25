@@ -132,7 +132,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             if (push.State == PushState.Raced && remote is not null && (lastRemote is null || remote != lastRemote))
                 return new Step(null, remote);
             if (push.State != PushState.Pushed)
-                return new Step(Unpushed(sub, push), null);
+                return new Step(Unpushed(sub, push, runs), null);
             mirrorState = "pushed";
         }
         if (!await repo.AdvanceAsync(merged.Commit!, main, ct))
@@ -231,10 +231,10 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         return push.State == PushState.Pushed ? null : Unpushed(sub, push);
     }
 
-    private LandResult Unpushed(LandSubmission sub, PushResult push)
+    private LandResult Unpushed(LandSubmission sub, PushResult push, int runs = 0)
     {
         Stage(sub, "mirror-" + MirrorReason(push.State), DiffScan.Redact(push.Message, options.Literals ?? []).Text);
-        return MirrorVerdict(sub, push, options.Literals ?? []);
+        return MirrorVerdict(sub, push, options.Literals ?? [], runs);
     }
 
     /// <summary>For a repository whose rules on GitHub ask for passing statuses: GitHub takes a status only for a commit it has, so the commit goes to a side
@@ -294,12 +294,12 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
         _ => "failed",
     };
 
-    private static LandResult MirrorVerdict(LandSubmission sub, PushResult push, IReadOnlyList<string> literals)
+    private static LandResult MirrorVerdict(LandSubmission sub, PushResult push, IReadOnlyList<string> literals, int runs)
     {
         var said = DiffScan.Redact(push.Message, literals).Text;
         var why = push.State == PushState.Refused ? "GitHub refused the push" : "the push to GitHub did not go through";
         // held, never rejected: a rejected verdict is remembered for its id, and this change is fine once GitHub accepts it
-        return Result(sub, LandOutcome.Held, "mirror-" + MirrorReason(push.State), null, "not-pushed", detail: why + ", so it does not count as landed: " + said);
+        return Result(sub, LandOutcome.Held, "mirror-" + MirrorReason(push.State), null, "not-pushed", detail: why + ", so it does not count as landed: " + said, runs: runs);
     }
 
     private void Stage(LandSubmission sub, string what, string detail) =>

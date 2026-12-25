@@ -91,7 +91,40 @@ public sealed class LandingStatusesTests : IDisposable
         var result = await service.SubmitAsync(change);
 
         Assert.Equal((LandOutcome.Held, "mirror-refused"), (result.Outcome, result.Reason));
+        Assert.Equal(1, result.TestRuns);   // the check ran: a refused push does not say it did not
         Assert.Empty(_statuses.Posted);
+    }
+
+    [Fact]
+    public async Task A_landing_put_back_after_a_restart_still_posts_its_statuses()
+    {
+        var (service, change) = await ReadyAsync(passes: true, _statuses);
+        // What the ended server left: the row it wrote for this submission and no verdict.
+        new LandingLedger(Path.Combine(_dir.Path, "svc", "ledger.jsonl")).Append("submission", change.Id, change.Repo, LandingRows.Fields(change with { Statuses = [FastTier] }));
+
+        Assert.Equal(1, service.Recover());
+        // Asked again without them, so what lands is what the row kept.
+        var result = await service.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Landed, "pushed"), (result.Outcome, result.Mirror));
+        Assert.Equal([$"{Repo} {result.Commit} fast-tier"], _statuses.Posted);
+    }
+
+    [Fact]
+    public void Everything_a_submission_says_is_read_back_from_its_ledger_row()
+    {
+        var sent = new LandSubmission(Repo, "id1", new string('a', 40), [new("unit", "run")], Incident: true, IsRevert: true, BoardItemId: "b-1", Derive: [new("gen", "make")])
+        {
+            Statuses = [FastTier],
+        };
+        // A property added to the record has to be set above, so its row is tested too (Machinery has its own test: it turns Incident off in the row).
+        Assert.All(typeof(LandSubmission).GetProperties().Where(p => p.Name != nameof(LandSubmission.Machinery)), p =>
+            Assert.NotEqual(p.PropertyType == typeof(bool) ? false : null, p.GetValue(sent)));
+
+        var ledger = new LandingLedger(Path.Combine(_dir.Path, "ledger.jsonl"));
+        ledger.Append("submission", sent.Id, sent.Repo, LandingRows.Fields(sent));
+
+        Assert.Equal(LandingWire.Submit(sent), LandingWire.Submit(LandingRows.Submission(Assert.Single(ledger.Rows("submission")))));
     }
 
     [Theory]
