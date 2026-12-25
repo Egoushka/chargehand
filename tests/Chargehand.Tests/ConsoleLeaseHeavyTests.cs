@@ -446,6 +446,68 @@ public class ConsoleLeaseHeavyTests
         Assert.Equal(12, await GrantedAsync(rig, Of("b", 12, holder: "b2")));
     }
 
+    /// <summary>Session a holds the box, b's run is refused for cores, and a lets go: the state in which b holds a to its share.</summary>
+    private static async Task<(IdleHost Host, ConsoleRig Rig)> WaitedOnAsync(params object[] refused)
+    {
+        var (host, rig) = await SharedAsync();
+        var wide = await TakeAsync(rig, Of("a", Cores, holder: "a1"));
+        await AgeAsync(host, rig);
+        foreach (var ask in refused)
+            await RefusedAsync(rig, ask, "cpu");
+        await ReleaseAsync(rig, wide);
+        return (host, rig);
+    }
+
+    [Fact]
+    public async Task A_served_run_leaves_the_wait_of_its_sessions_other_run()
+    {
+        var (_, rig) = await WaitedOnAsync(Of("b", 4, holder: "b1"), Of("b", 20, min: 20, holder: "b2"));
+        await using var _1 = rig;
+        Assert.Equal(4, await GrantedAsync(rig, Of("b", 4, holder: "b1")));
+
+        Assert.Equal(12, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task A_waiter_then_refused_for_memory_holds_nobody_to_a_share()
+    {
+        var (_, rig) = await WaitedOnAsync(Of("b", 12, holder: "b1"));
+        await using var _1 = rig;
+        await RefusedAsync(rig, new { @class = "heavy", session = "b", holder = "b1", width_cores = 12, min_cores = 1, request_mb = 2_000_000, ttl_seconds = 36000 }, "memory");
+
+        Assert.Equal(Cores, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task An_ask_wider_than_the_box_holds_nobody_to_a_share()
+    {
+        var (_, rig) = await WaitedOnAsync(Of("b", Cores + 1, min: Cores + 1, holder: "b1"));
+        await using var _1 = rig;
+
+        Assert.Equal(Cores, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task A_session_that_lets_a_landing_go_first_is_a_waiter()
+    {
+        var (_, rig) = await WaitedOnAsync(Landing);
+        await using var _1 = rig;
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, await TakeAsync(rig, Landing)); // held, its 13 cores would bound the next ask before the share does
+
+        Assert.Equal(12, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task A_session_name_longer_than_an_id_is_refused()
+    {
+        var (_, rig) = await SharedAsync();
+        await using var _1 = rig;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await TakeAsync(rig, Of(new string('x', 129), 1))).Status);
+        Assert.Equal(HttpStatusCode.Created, (await TakeAsync(rig, Of(new string('x', 128), 1))).Status);
+    }
+
     [Fact]
     public async Task A_landing_is_not_held_to_a_share_when_the_host_gives_no_cpu_pressure()
     {

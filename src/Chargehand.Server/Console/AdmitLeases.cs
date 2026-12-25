@@ -113,7 +113,10 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     public void SessionWaits(string session, string? holder)
     {
         lock (_lock)
+        {
+            DropSilentWaits(); // here too: on a full box no ask gets as far as the share, and nothing else would drop them
             _waits[WaitKey(session, holder)] = (session, Now);
+        }
     }
 
     public void SessionServed(string session, string? holder)
@@ -127,11 +130,16 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     {
         lock (_lock)
         {
-            var gone = Now - LandingSilence;
-            foreach (var key in _waits.Where(w => w.Value.At < gone).Select(w => w.Key).ToList())
-                _waits.Remove(key);
+            DropSilentWaits();
             return _waits.Values.Select(w => w.Session).ToHashSet(StringComparer.Ordinal);
         }
+    }
+
+    private void DropSilentWaits()
+    {
+        var gone = Now - LandingSilence;
+        foreach (var key in _waits.Where(w => w.Value.At < gone).Select(w => w.Key).ToList())
+            _waits.Remove(key);
     }
 
     private static string WaitKey(string session, string? holder) => $"{session}\n{holder}";

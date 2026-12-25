@@ -208,6 +208,8 @@ internal static class ConsoleLease
                 problems.Add("width_cores and min_cores must be at least 1, and min_cores no more than width_cores");
             if (ttl is <= 0)
                 problems.Add("ttl_seconds must be above 0");
+            if (Text(root, "session") is { Length: > 128 })
+                problems.Add("session must be at most 128 characters");
             var cgroup = CgroupReading.Read(root, problems);
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
                 : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane"), Text(root, "lane_key"), Text(root, "session") is { Length: > 0 } session ? session : null), null, true);

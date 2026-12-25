@@ -5,7 +5,7 @@ internal readonly record struct ShareReading(int? Room, int Share, int Held, int
 
 /// <summary>The fair share of the box between the sessions that lease it. A session alone may take every core. Once another session that holds less than an equal share is refused for want of cores, a session is granted
 /// no more than its own share until that other one is served or stops asking. A lease already granted is never cut: the share comes back as leases end.
-/// Two sessions that each hold some cores and ask a minimum wider than their share wait for each other until one lets go: a caller that keeps a lease while it asks for another keeps the minimum at 1.</summary>
+/// A session that has its share is refused even one more core, so a caller that asks while it keeps a lease names that lease as the parent (<c>parent_lease_id</c>): the ask is then served inside it.</summary>
 internal static class LeaseShare
 {
     /// <param name="session">Who asks; an ask that names no session is outside the rule.</param>
