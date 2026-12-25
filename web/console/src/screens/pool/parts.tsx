@@ -32,7 +32,11 @@ export function Workers({ workers, now }: { workers: PoolWorkerBody[]; now: Date
                   <span title={formatDateTime(w.started_at)}>{formatAgo(w.started_at, now)}</span>
                 </span>
               </div>
-              <span className="mono small">{formatTokens(w.tokens)} tokens</span>
+              {w.tokens === undefined ? (
+                <span className="dim small">tokens not measured yet</span>
+              ) : (
+                <span className="mono small">{formatTokens(w.tokens)} tokens</span>
+              )}
             </li>
           ))}
         </ul>

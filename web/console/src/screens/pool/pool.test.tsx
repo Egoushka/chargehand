@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { me } from '../../testing/fixtures';
-import { poolControl, poolItem } from '../../testing/pool';
+import { poolControl, poolItem, poolItems } from '../../testing/pool';
 import { renderConsole } from '../../testing/render';
 import { serveApi } from '../../testing/server';
 import { queueGroups, stepPriority } from './model';
@@ -28,6 +28,16 @@ describe('the Pool screen', () => {
     expect(
       within(screen.getByRole('region', { name: 'Done today' })).getByText('Bump a dependency'),
     ).toBeTruthy();
+  });
+
+  it('says a worker is not measured yet instead of showing 0 tokens', async () => {
+    const items = poolItems();
+    await open({
+      pool: { items: { ...items, workers: items.workers.map(({ tokens: _, ...w }) => w) } },
+    });
+    const now = screen.getByRole('region', { name: 'Now' });
+    expect(within(now).getByText('tokens not measured yet')).toBeTruthy();
+    expect(within(now).queryByText(/\b0 tokens/)).toBeNull();
   });
 
   it('pauses and resumes the pool', async () => {

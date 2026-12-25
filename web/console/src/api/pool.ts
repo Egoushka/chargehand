@@ -48,7 +48,8 @@ export interface PoolItemBody {
 
 export interface PoolWorkerBody extends PoolScopeBody {
   id: string;
-  tokens: number;
+  /** Every token the worker's model has processed so far, cache included; left out while nothing has measured it. */
+  tokens?: number;
   started_at: string;
   items: number;
 }

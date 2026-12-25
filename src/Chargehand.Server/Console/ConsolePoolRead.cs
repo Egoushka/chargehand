@@ -46,8 +46,9 @@ internal static class ConsolePoolRead
                 (item.Status is PoolStatus.Done or PoolStatus.Cancelled ? done : queue).Add(Row(item, place, sessions.GetValueOrDefault(item.Key)));
             }
             done.Reverse();
+            var readings = PoolLive.Readings(ctx.RequestServices.GetRequiredService<RunService>().Held);
             var workers = (await pool.AllLiveWorkersAsync(ctx.RequestAborted).ConfigureAwait(false))
-                .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = w.Tokens, started_at = w.StartedAt, items = w.Items });
+                .Select(w => new { id = w.Id, repository = w.Scope.Repository, area = w.Scope.Area, tokens = PoolLive.Tokens(w, readings), started_at = w.StartedAt, items = w.Items });
             return ChargehandServer.Json(new { at = now, queue, done, workers }, StatusCodes.Status200OK);
         });
         // The queue sorted out for a person: by repository and area with count, oldest age and repeated titles, and whether the window throttle holds and why, with the window's share left, source and reset, the workers running with their age, and the scope that starts next.
