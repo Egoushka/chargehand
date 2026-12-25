@@ -14,6 +14,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, Line> _lines = new(StringComparer.OrdinalIgnoreCase);
+    private bool _held;
 
     /// <summary>The landing in front has the commit it wants to land. Returns its own early run when that was made on this very main and tree (the caller ends
     /// it), and plans the changes behind it on top of this commit.</summary>
@@ -70,11 +71,34 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
         {
             var line = LineOf(repo);
             line.Dirty = true;
-            if (line.Front is null || line.Planning || stop.IsCancellationRequested)
-                return;
-            line.Planning = true;
-            Track(line, Task.Run(() => PlanAsync(repo, line), CancellationToken.None));
+            Plan(repo, line);
         }
+    }
+
+    /// <summary>No new early run starts while held; the ones that run go on, and their results are recorded. -> how many still run.</summary>
+    public int Hold(bool on)
+    {
+        lock (_lock)
+        {
+            _held = on;
+            foreach (var (repo, line) in _lines)
+                Plan(repo, line);
+            return _lines.Values.Sum(l => l.Work.Count(t => !t.IsCompleted));
+        }
+    }
+
+    public bool Runs(LandSubmission sub)
+    {
+        lock (_lock)
+            return LineOf(sub.Repo).Runs.Exists(r => r.Id == sub.Id);
+    }
+
+    private void Plan(string repo, Line line)
+    {
+        if (!line.Dirty || line.Front is null || line.Planning || _held || stop.IsCancellationRequested)
+            return;
+        line.Planning = true;
+        Track(line, Task.Run(() => PlanAsync(repo, line), CancellationToken.None));
     }
 
     /// <summary>Ends every early run; returns when none of their processes is left.</summary>
@@ -97,7 +121,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
             lock (_lock)
             {
                 front = line.Front;
-                if (!line.Dirty || front is null || stop.IsCancellationRequested)
+                if (!line.Dirty || front is null || _held || stop.IsCancellationRequested)
                 {
                     line.Planning = false;
                     return;
@@ -138,7 +162,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
             EarlyRun? run;
             lock (_lock)
             {
-                if (line.Dirty)
+                if (Moved(line))
                     return;     // the queue moved on: the next pass starts from what it is now
                 run = line.Runs.Find(r => r.IsFor(sub, tree));
             }
@@ -151,7 +175,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
         }
         lock (_lock)
         {
-            if (line.Dirty)
+            if (Moved(line))
                 return;
             foreach (var stale in line.Runs.Except(keep).ToList())
             {
@@ -159,6 +183,13 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
                 line.Runs.Remove(stale);
             }
         }
+    }
+
+    /// <summary>The plan in hand is out of date, or was cut short by a hold: then nothing may be judged stale by it, and it is made again later.</summary>
+    private bool Moved(Line line)
+    {
+        line.Dirty |= _held;
+        return line.Dirty;
     }
 
     private async Task<EarlyRun?> StartAsync(Line line, LandSubmission sub, string onto, string ontoTree)
@@ -189,7 +220,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
                     return null;
                 }
                 // Its turn came while it was being planned (it runs its own checks), or the change in front is out: nothing to start.
-                if (stop.IsCancellationRequested || line.Front is null || line.Front.Id == sub.Id)
+                if (_held || stop.IsCancellationRequested || line.Front is null || line.Front.Id == sub.Id)
                     return null;
                 foreach (var old in line.Runs.Where(r => r.Id == sub.Id).ToList())
                 {

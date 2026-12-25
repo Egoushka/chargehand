@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -63,6 +64,7 @@ public sealed class LandingSocketServer(LandingService service, string socketPat
                 "init" => await InitAsync(e, ct),
                 "record" => Record(e),
                 "cancel" => LandingWire.Ok(service.Cancel(LandingWire.Prop(e, "id"))),
+                "hold" => LandingWire.Ok(service.Hold(LandingWire.Prop(e, "on") != "false").ToString(CultureInfo.InvariantCulture)),
                 "queue" => LandingWire.Ok(string.Join('\n', service.Queue())),
                 "report" => LandingWire.Ok(service.Report(LandingWire.Prop(e, "id")) ?? "no verdict yet"),
                 _ => LandingWire.Error("unknown op"),

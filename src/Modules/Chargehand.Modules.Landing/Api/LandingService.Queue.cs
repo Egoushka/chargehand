@@ -3,6 +3,28 @@ namespace Chargehand.Modules.Landing.Api;
 /// <summary>What waits and what runs.</summary>
 public sealed partial class LandingService
 {
+    private bool _holding;
+
+    /// <summary>Before a restart: what runs goes on to its verdict, a change whose check runs ahead of its turn included, and no further check starts.
+    /// Changes are still taken in and keep their order, and a forced one, which has no check, still lands. A stop loses no work once nothing runs.
+    /// -> how many still run.</summary>
+    public int Hold(bool on)
+    {
+        lock (_lock)
+        {
+            _holding = on;
+            if (!on)
+                foreach (var (repo, q) in _queues)
+                    Wake(repo, q);
+        }
+        var ahead = _run.Ahead?.Hold(on) ?? 0;
+        lock (_lock)
+            return _running.Count + ahead;
+    }
+
+    /// <summary>On hold it may still take its turn: it has no check, or the check runs already.</summary>
+    private bool Begun(LandSubmission sub) => sub.Forced || _run.Ahead?.Runs(sub) == true;
+
     private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done)
     {
         public DateTimeOffset At { get; } = DateTimeOffset.UtcNow;

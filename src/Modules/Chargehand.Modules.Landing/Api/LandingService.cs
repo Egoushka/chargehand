@@ -125,14 +125,19 @@ public sealed partial class LandingService
             if (!lane.TryGetValue(sub.Repo, out var q))
                 lane[sub.Repo] = q = new RepoQueue();
             q.Add(pending);
-            if (!q.Running && !_stopping)
-            {
-                q.Running = true;
-                _ = Task.Run(() => DrainAsync(sub.Repo, q), CancellationToken.None);
-            }
+            Wake(sub.Repo, q);
         }
         _run.Ahead?.Changed(sub.Repo);
         return pending.Done.Task.WaitAsync(ct);
+    }
+
+    /// <summary>Starts the queue when it stands still; the caller holds the lock.</summary>
+    private void Wake(string repo, RepoQueue q)
+    {
+        if (q.Running || _stopping)
+            return;
+        q.Running = true;
+        _ = Task.Run(() => DrainAsync(repo, q), CancellationToken.None);
     }
 
     private static string Field(Dictionary<string, string[]> row, string key) => row.TryGetValue(key, out var v) && v.Length > 0 ? v[0] : "";
@@ -212,7 +217,7 @@ public sealed partial class LandingService
             Pending next;
             lock (_lock)
             {
-                if (_stopping || q.Items.First is null)
+                if (_stopping || q.Items.First is null || (_holding && !Begun(q.Items.First.Value.Sub)))
                 {
                     q.Running = false;
                     return;
