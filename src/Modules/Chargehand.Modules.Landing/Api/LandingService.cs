@@ -113,11 +113,12 @@ public sealed partial class LandingService
             // Only while it is in flight: a finished landing answers from the ledger, and a held one must run again when asked again.
             if (_known.TryGetValue(sub.Id, out var existing))
                 return existing.WaitAsync(ct);
-            _known[sub.Id] = pending.Done.Task;
-            // Written before the queue can reach it: its "started" and verdict rows must come after these.
+            // Written before the queue can reach it: its "started" and verdict rows must come after these. And before the id is known: a
+            // write that throws must leave nothing behind, or every later send of the id waits on a landing that is in no queue.
             if (!recovered)
                 Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
             Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
+            _known[sub.Id] = pending.Done.Task;
             if (!_queues.TryGetValue(sub.Repo, out var q))
                 _queues[sub.Repo] = q = new RepoQueue();
             q.Add(pending);

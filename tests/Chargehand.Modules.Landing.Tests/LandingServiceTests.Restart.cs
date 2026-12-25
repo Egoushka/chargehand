@@ -43,6 +43,20 @@ public sealed partial class LandingServiceTests
         await restarted.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
     }
 
+    [Fact]
+    public async Task A_landing_whose_submission_could_not_be_written_is_answered_when_it_is_sent_again()
+    {
+        var change = Named("unwritten", "unwritten.txt");
+        var ledger = Path.Combine(_dir.Path, "svc", "ledger.jsonl");
+        Directory.CreateDirectory(ledger);      // no line can be appended to a directory
+        await Assert.ThrowsAnyAsync<Exception>(() => _svc.SubmitAsync(change));
+        Directory.Delete(ledger);
+
+        var result = await _svc.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+    }
+
     private LandSubmission Named(string id, string file) => Change(id, (file, id + "\n")) with { Checks = [new(id, "run-tests")] };
 
     /// <summary>A check per change, named after it: the ones in <paramref name="held"/> run until released or stopped. The first <see cref="InfraTimes"/> runs end in an infra error.</summary>
