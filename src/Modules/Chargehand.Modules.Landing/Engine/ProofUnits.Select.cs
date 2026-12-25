@@ -4,13 +4,25 @@ internal static partial class ProofUnits
 {
     private const string SymlinkMode = "120000";
 
-    /// <summary>The units a change needs, selected on both sides. The merged tree alone cannot see a path that is gone, so main's units
-    /// select too, and each one is returned as the merged tree defines it, which is what a record has to prove. A non-null
-    /// <c>Unresolved</c> says why the change cannot be narrowed to units; the caller then runs the full check.</summary>
-    public static (IReadOnlyList<ProofUnit> Units, string? Unresolved) SelectUnits(IReadOnlyList<ProofUnit> before, IReadOnlyList<ProofUnit> after,
-        Dictionary<string, ProofFile> baseFiles, Dictionary<string, ProofFile> files, IReadOnlySet<string> changed)
+    /// <summary>The paths <c>[proof] unchecked</c> declares as needing no check: the same globs as <c>covers</c> (an exact path, a directory, <c>*</c>,
+    /// <c>?</c>, <c>**</c>), matched against both trees so a removed path can be declared too.</summary>
+    public static HashSet<string> Unchecked(ProofToml doc, Dictionary<string, ProofFile> baseFiles, Dictionary<string, ProofFile> files)
     {
-        var unseen = changed.Order(StringComparer.Ordinal).Select(path => Unselectable(path, before, baseFiles, files)).FirstOrDefault(why => why is not null);
+        var either = new Dictionary<string, ProofFile>(baseFiles, StringComparer.Ordinal);
+        foreach (var (path, file) in files)
+            either[path] = file;
+        return Expand(ProofToml.Strings(doc.Proof, "unchecked"), either);
+    }
+
+    /// <summary>The units a change needs, selected on both sides. The merged tree alone cannot see a path that is gone, so main's units
+    /// select too, and each one is returned as the merged tree defines it, which is what a record has to prove. A path no unit covers
+    /// has no record to speak for it, unless it is in <paramref name="declared"/>. A non-null <c>Unresolved</c> says why the change
+    /// cannot be narrowed to units; the caller then runs the full check.</summary>
+    public static (IReadOnlyList<ProofUnit> Units, string? Unresolved) SelectUnits(IReadOnlyList<ProofUnit> before, IReadOnlyList<ProofUnit> after,
+        Dictionary<string, ProofFile> baseFiles, Dictionary<string, ProofFile> files, IReadOnlySet<string> changed, IReadOnlySet<string> declared)
+    {
+        var known = before.Concat(after).SelectMany(u => u.Paths).Concat(declared).ToHashSet(StringComparer.Ordinal);
+        var unseen = changed.Order(StringComparer.Ordinal).Select(path => Unselectable(path, known, baseFiles, files)).FirstOrDefault(why => why is not null);
         if (unseen is not null)
             return ([], unseen);
         var was = AffectedUnits(before, changed);
@@ -28,12 +40,10 @@ internal static partial class ProofUnits
 
     /// <summary>Why one changed path cannot be answered by unit records, or null when it can. A unit key holds a file's content and its
     /// executable bit but not its kind, so a change of kind would be answered by the record of the old one.</summary>
-    private static string? Unselectable(string path, IReadOnlyList<ProofUnit> before, Dictionary<string, ProofFile> baseFiles,
-        Dictionary<string, ProofFile> files)
+    private static string? Unselectable(string path, HashSet<string> known, Dictionary<string, ProofFile> baseFiles, Dictionary<string, ProofFile> files)
     {
-        if (!files.TryGetValue(path, out var now))
-            return before.Any(u => u.Paths.Contains(path, StringComparer.Ordinal)) ? null : $"{path} is not a file in the merged tree and no unit on main covers it";
-        var changedKind = baseFiles.TryGetValue(path, out var was) && was.Mode != now.Mode;
-        return changedKind || now.Mode == SymlinkMode ? $"{path} is a symlink or changed mode" : null;
+        if (files.TryGetValue(path, out var now) && (now.Mode == SymlinkMode || baseFiles.TryGetValue(path, out var was) && was.Mode != now.Mode))
+            return $"{path} is a symlink or changed mode";
+        return known.Contains(path) ? null : $"{path} is covered by no unit and not declared unchecked";
     }
 }
