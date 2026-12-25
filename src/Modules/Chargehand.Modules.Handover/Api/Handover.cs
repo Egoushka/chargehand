@@ -45,7 +45,7 @@ public sealed record HandoverInput(string RunId, string OutDirectory, string Sou
     string Title, string Body, string ScratchRoot, PushCredential? Credential, IReadOnlyList<string>? VerifyCommand = null, IReadOnlyList<string>? Secrets = null,
     bool AllowCiChanges = false, bool AllowNoTests = false, bool AllowLocalRemote = false, TimeSpan? VerifyTimeout = null, Action<HandoverEvent>? Report = null, bool Partial = false, string? PolicyNote = null, string? Goal = null, bool UpdateReused = false, string? FallbackBaseBranch = null, bool LocalOnly = false, Provenance? Provenance = null, bool Bare = false,
     bool CiVerifies = false, IReadOnlyList<string>? PrePushCheck = null, CommitIdentity? Identity = null, double? MutationShare = null,
-    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null, bool VerifyOnly = false, IReadOnlyList<string>? ChangedTestsCommand = null);
+    IReadOnlyList<TestsBundle>? BlindBundles = null, bool BlindTask = false, string? BlindSkipped = null, bool VerifyOnly = false, IReadOnlyList<string>? ChangedTestsCommand = null, bool KeepFailed = false);
 
 /// <summary>One step of a handover that has just ended; <paramref name="Detail"/> never carries a credential.</summary>
 public sealed record HandoverEvent(RunEventKind Kind, string Detail, string? PrUrl = null);
@@ -72,7 +72,11 @@ public enum HandoverStatus { Pushed, PrFailed, NotPushed, Verified }
 /// <param name="Reason">Why it was not pushed, or why the pull request failed; a credential is never in it.</param>
 /// <param name="Changes">The branch against its base, once the bundle is fetched and the branch changes something; null before that.</param>
 public sealed record HandoverOutcome(HandoverStatus Status, string Reason, ErrorCode? Error, string? Branch, string? Commit, PullRequestRef? PullRequest, VerificationRecord? Verification,
-    IReadOnlyList<string> ChangedPaths, IReadOnlyList<string> ChangedVerificationPaths, IReadOnlyList<ScanFinding> Findings, ChangeSummary? Changes = null, TestIntegrityFlag? TestIntegrity = null, MutationOutcome? Mutation = null);
+    IReadOnlyList<string> ChangedPaths, IReadOnlyList<string> ChangedVerificationPaths, IReadOnlyList<ScanFinding> Findings, ChangeSummary? Changes = null, TestIntegrityFlag? TestIntegrity = null, MutationOutcome? Mutation = null)
+{
+    /// <summary>Refused for failing tests, and the branch is on the remote all the same, with no pull request (ADR 0114).</summary>
+    public bool Kept { get; init; }
+}
 
 /// <summary>One path the branch changes, from <c>git diff --numstat --no-renames</c>: a rename is a delete and an add. Null counts: a binary file.</summary>
 public sealed record FileChange(string Path, int? Added, int? Removed);
@@ -247,9 +251,19 @@ public sealed partial class Handover(IBranchVerifier verifier, IPullRequests pul
             _timing.Record(input.RemoteUrl, verification.Duration);
         Report(input, new HandoverEvent(RunEventKind.VerifyFinished, VerifyDetail(verification)));
         if ((verification.ExitCode != 0 || verification.TimedOut) && !input.Partial)
-            return run.Refuse(verification.TimedOut ? "the tests timed out in chargehand's own verification" : $"the tests failed in chargehand's own verification (exit {verification.ExitCode})", ErrorCode.VerificationFailed,
-                verification, run.Changed, verificationPaths: run.VerificationPaths, commit: run.Commit);
+            return await KeptAsync(run, run.Refuse(verification.TimedOut ? "the tests timed out in chargehand's own verification" : $"the tests failed in chargehand's own verification (exit {verification.ExitCode})", ErrorCode.VerificationFailed,
+                verification, run.Changed, verificationPaths: run.VerificationPaths, commit: run.Commit), ct);
         return BlindFailed(run, verification);
+    }
+
+    /// <summary>A finished branch that fails only its tests is work, not waste: it is pushed as a branch, with no pull request, so a reader can fix it. The scans above have passed by here.</summary>
+    private async Task<HandoverOutcome> KeptAsync(HandoverRun run, HandoverOutcome refused, CancellationToken ct)
+    {
+        if (!run.Input.KeepFailed)
+            return refused;
+        return (await StampAsync(run, ct) ?? await PushBranchAsync(run, ct)) is { } notKept
+            ? refused with { Reason = $"{refused.Reason}; the work could not be kept: {notKept.Reason}" }
+            : refused with { Reason = $"{refused.Reason}; the work is kept on branch {run.Input.Branch} (pushed, no pull request)", Commit = run.Commit, Kept = true };
     }
 
     private static string VerifyDetail(VerificationRecord verification)

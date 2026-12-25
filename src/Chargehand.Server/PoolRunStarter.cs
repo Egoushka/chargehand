@@ -134,6 +134,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
                 await PoolJobLinks.OutcomeAsync(target, items, handle.Seen(), log).ConfigureAwait(false);
             if (result is not null)
                 await target.ReportAsync(worker, result.Usage.Input + result.Usage.Output, ct).ConfigureAwait(false);
+            await RecordAsync(target, worker, items, result).ConfigureAwait(false);
             if (Card(result, worker, settings.WorkerTokens) is { } card)
             {
                 var maxHandOffs = MaxHandOffsFor(LargestSize(items));
@@ -165,6 +166,23 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
             await ReleaseQuietlyAsync(target, worker).ConfigureAwait(false);
         }
     }
+
+    /// <summary>The short result and tokens the answers of these items carry (ADR 0114). One that cannot be written is logged and never stops the run's end.</summary>
+    private async Task RecordAsync(TaskPool target, string worker, IReadOnlyList<PoolItem> items, ResultContract? result)
+    {
+        try
+        {
+            await target.RecordResultAsync([.. items.Select(i => i.Key)], ShortResult(result, worker), result is null ? null : result.Usage.Input + result.Usage.Output, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log($"pool: worker {worker} result not recorded: {e.GetType().Name}");
+        }
+    }
+
+    /// <summary>The worker's own row of the batch says what it did; a run without one has only its summary.</summary>
+    internal static string? ShortResult(ResultContract? result, string worker) =>
+        result is null ? null : Row(result, worker) is { } row && Field(row, "detail") is { Length: > 0 } detail ? detail : result.Summary;
 
     /// <summary>The worker's model work ends where chargehand's own verification of its branch begins (<c>verify_started</c>): the slot is freed then, so the scope and the window count one live
     /// worker fewer while tests, which need CPU room and no model, run. The items stay claimed until the run ends. Stops when the run does.</summary>

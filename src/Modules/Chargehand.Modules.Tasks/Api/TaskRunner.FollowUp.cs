@@ -289,7 +289,12 @@ public sealed partial class TaskRunner
             Goal: task.Goal, UpdateReused: !partial && task.From?.Pushed is null, PolicyNote: stack is null && settings.Integration is { } integrator && integrator.Remote(settings.RemoteUrl) is { } repository ? integrator.Describe(repository, partial) : null,
             FallbackBaseBranch: stack?.PullRequestBase is null ? null : settings.BaseBranch,
             Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion, settings.Agent), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
-            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly, ChangedTestsCommand: settings.Shared?.ChangedTests), ct);
+            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly, ChangedTestsCommand: settings.Shared?.ChangedTests,
+            KeepFailed: KeepsFailedBranch(task, partial, bare, blindTask, blindBundles)), ct);
+
+    /// <summary>Only a finished, ordinary handover keeps a red branch: not onto a pull request that already exists, and not a blind run's, whose next session builds on unpushed commits.</summary>
+    private static bool KeepsFailedBranch(ResolvedTask task, bool partial, bool bare, bool blindTask, IReadOnlyList<TestsBundle>? blindBundles) =>
+        !partial && !bare && !blindTask && blindBundles is null && !task.VerifyOnly && task.From?.Pushed is null;
 
     /// <summary>ADR 0078: under mise the repository's CI verifies. ADR 0075: so it does for a Gradle repository whose session image has no JDK, where the detected command could only fail.</summary>
     private bool CiVerifies => settings.Mise is not null || settings.Shared is { NoJdk: true };

@@ -129,7 +129,8 @@ public static class TaskResultBuilder
         HandoverStatus.Pushed or HandoverStatus.Verified => contract,
         HandoverStatus.PrFailed => Reject(contract, ErrorCode.PrFailed, $"the pull request could not be opened ({handover.Reason}); the branch {handover.Branch} is pushed",
             "The branch is pushed. Open the pull request by hand, or check the token's permission to open pull requests."),
-        _ => Reject(contract, handover.Error ?? ErrorCode.SessionFailed, handover.Reason, NotPushedAction(handover.Error)),
+        _ => Reject(contract, handover.Error ?? ErrorCode.SessionFailed, handover.Reason,
+            handover.Kept ? "Read the verification artifact (output_tail), then fix the change or the tests on the pushed branch." : NotPushedAction(handover.Error)),
     };
 
     private static string NotPushedAction(ErrorCode? error) => error switch

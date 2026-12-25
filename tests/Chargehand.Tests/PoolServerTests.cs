@@ -24,7 +24,7 @@ public class PoolServerTests
 
     private static PoolStartRequest Start(ResumeCard? card, params PoolItem[] items) => new(new PoolScope("owner/repo", "docs"), "w1", items, card);
 
-    private static async Task<McpClient> Connect(TestServer s, string bearer) =>
+    internal static async Task<McpClient> Connect(TestServer s, string bearer) =>
         await McpClient.CreateAsync(
             new HttpClientTransport(new HttpClientTransportOptions
             {

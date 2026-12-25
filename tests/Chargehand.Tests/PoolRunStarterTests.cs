@@ -61,6 +61,13 @@ public sealed class PoolRunStarterTests
         Assert.Equal("failed: needsinput", PoolRunStarter.DoneReason(Result(ResultStatus.NeedsInput)));
     }
 
+    [Fact]
+    public void A_run_without_a_worker_row_answers_with_its_summary_and_a_lost_run_with_none()
+    {
+        Assert.Equal("summary", PoolRunStarter.ShortResult(Result(ResultStatus.Completed), "w-1"));
+        Assert.Null(PoolRunStarter.ShortResult(null, "w-1"));
+    }
+
     /// <summary>2026-12-14: the pool starter fetched a read-only mount with no managed clones, so a wheelhouse or workspace scope started from the commit the mount last had and logged "could not fetch" about 4000 times in 12 hours.</summary>
     [Fact]
     public async Task A_scope_on_a_read_only_mount_starts_from_the_managed_clone_at_a_fresh_commit()
