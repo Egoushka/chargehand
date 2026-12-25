@@ -1,6 +1,20 @@
 # Changelog
 
 
+## v0.26.0 (2026-12-25)
+
+### Features
+- **admission:** A landing that waits for cores goes before other heavy runs
+- **admission:** A landing's check goes by CPU pressure and free cores, not by load average (#1431)
+
+### Fixes
+- **pool:** A running worker shows its live tokens, never a false 0 (#1429)
+- **verify:** Run a check script in its own shell and let a CI test step build
+- **pool:** Count every batch in the plan-use estimate, not only pool workers
+- **server:** Keep the decoded run log and the parsed learning file instead of rebuilding them per read (#1432)
+
+
+
 ## v0.25.0 (2026-12-24)
 
 ### Features
