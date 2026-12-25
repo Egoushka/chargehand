@@ -27,17 +27,22 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
+                DateTimeOffset? askedAhead = ledger.Now;
                 var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
                 if (run is null)
                 {
+                    askedAhead = null;
                     dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, "merged", ct);
                     run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
                 }
+                CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
                 if (run.Infra is not null)
                     return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
                 verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
                 (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
             }
+            else
+                CheckRecord.Known(ledger, sub, check, known.Passed);
             if (known.Passed || known.Failed.Count > 0)
                 ran = true;
             else
@@ -121,7 +126,8 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         for (; ; )
         {
             _runs++;
-            var run = await runner.RunAsync(dir, check, env, ct);
+            var began = ledger.Now;
+            var run = (await runner.RunAsync(dir, check, env, ct)) with { Began = began };
             if (run.Infra is null || run.Infra == last)
                 return run;
             ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra], ["tail"] = [run.Tail] });   // the output is the only way to tell why

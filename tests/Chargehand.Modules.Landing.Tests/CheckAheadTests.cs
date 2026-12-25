@@ -6,7 +6,7 @@ namespace Chargehand.Modules.Landing.Tests;
 
 /// <summary>Waiting changes are checked while the one in front still is, and an early result only ever counts for the main it was made on. A check here is
 /// named by the change files its checkout holds ("c1 c2"), and it runs until the test ends it.</summary>
-public sealed class CheckAheadTests : IDisposable
+public sealed partial class CheckAheadTests : IDisposable
 {
     private const string Repo = "owner/app";
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
