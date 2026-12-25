@@ -1,4 +1,5 @@
 using System.Globalization;
+using Chargehand.Kernel;
 using Chargehand.Modules.Pool.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
