@@ -9,7 +9,8 @@ namespace Chargehand.Server;
 /// <param name="ParentId">The lease this one runs inside: its cores are part of the parent's, so it is not counted against the box a second time.</param>
 /// <param name="InCgroup">The caller sent a cgroup reading with it, so its memory is held against that cgroup and the next asker with one sees it.</param>
 /// <param name="Landing">It checks a change on its way to main: admitted on measured free cores, a few at once.</param>
-internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null, bool InCgroup = false, bool Landing = false)
+/// <param name="Session">The agent session it works for, as the caller names it: the unit of the fair share (<see cref="LeaseShare"/>).</param>
+internal sealed record AdmitLease(string Id, string Class, string? Holder, int Cores, int RequestMb, int? RssMb, long? Pid, DateTimeOffset Acquired, DateTimeOffset Seen, TimeSpan Ttl, string? ParentId = null, bool InCgroup = false, bool Landing = false, string? Session = null)
 {
     public DateTimeOffset ExpiresAt => Seen + Ttl;
 
@@ -106,10 +107,47 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         }
     }
 
-    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false, bool landing = false)
+    private readonly Dictionary<string, (string Session, DateTimeOffset At)> _waits = new(StringComparer.Ordinal);
+
+    /// <summary>A session's ask was refused for want of cores: until it is admitted or stops asking, the other sessions keep to their share. One entry per run: a session may have several waiting.</summary>
+    public void SessionWaits(string session, string? holder)
+    {
+        lock (_lock)
+        {
+            DropSilentWaits(); // here too: on a full box no ask gets as far as the share, and nothing else would drop them
+            _waits[WaitKey(session, holder)] = (session, Now);
+        }
+    }
+
+    public void SessionServed(string session, string? holder)
+    {
+        lock (_lock)
+            _waits.Remove(WaitKey(session, holder));
+    }
+
+    /// <summary>Sessions refused for cores that still ask. They ask at the pace a landing does, so the same silence means one is gone.</summary>
+    public IReadOnlyCollection<string> WaitingSessions()
+    {
+        lock (_lock)
+        {
+            DropSilentWaits();
+            return _waits.Values.Select(w => w.Session).ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
+    private void DropSilentWaits()
+    {
+        var gone = Now - LandingSilence;
+        foreach (var key in _waits.Where(w => w.Value.At < gone).Select(w => w.Key).ToList())
+            _waits.Remove(key);
+    }
+
+    private static string WaitKey(string session, string? holder) => $"{session}\n{holder}";
+
+    public AdmitLease Add(string kind, string? holder, int cores, int requestMb, int? rssMb, long? pid, TimeSpan ttl, string? parentId = null, bool inCgroup = false, bool landing = false, string? session = null)
     {
         var now = Now;
-        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId, inCgroup, landing);
+        var lease = new AdmitLease(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), kind, holder, cores, requestMb, rssMb, pid, now, now, ttl, parentId, inCgroup, landing, session);
         lock (_lock)
             _held[lease.Id] = lease;
         return lease;

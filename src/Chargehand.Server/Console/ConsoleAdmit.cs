@@ -4,7 +4,7 @@ using Chargehand.Modules.Runners.Api;
 
 namespace Chargehand.Server;
 
-/// <summary>What <c>GET /v1/admit</c> answers, in the shape of the homelab capacity governor so a caller that asked that one points at chargehand unchanged. <paramref name="Limit"/>: <c>none</c>, <c>cpu</c>, <c>memory</c>, <c>capacity</c> or <c>halt</c>.</summary>
+/// <summary>What <c>GET /v1/admit</c> answers, in the shape of the homelab capacity governor so a caller that asked that one points at chargehand unchanged. <paramref name="Limit"/>: <c>none</c>, <c>cpu</c>, <c>memory</c>, <c>capacity</c>, <c>share</c> (the session has its fair share while another waits) or <c>halt</c>.</summary>
 /// <param name="Leases">Claims held on the box by callers that took a lease (<c>POST /v1/admit/leases</c>); each counts against the room until released or expired.</param>
 /// <param name="RoomCores">Cores nobody uses. From the CPU time the host measured (<paramref name="RoomFrom"/> <c>measured</c>): the cores idle over the window less the part of each lease not yet visible in it, so work that holds no lease
 /// counts too. From the claims alone (<c>leases</c>, when the host gives no CPU time): its cores less the runs this server started and the cores leased. Null when the host does not say how many cores it has.</param>
@@ -18,7 +18,7 @@ namespace Chargehand.Server;
 /// <param name="Bound">On a refusal: which bound refused, on a memory refusal, <c>host</c> (the box's own reading) or <c>cgroup</c> (the reading the caller sent for its own container).</param>
 /// <param name="CgroupRoomMb">When the caller sent a cgroup reading: MiB left in it before this request, its maximum less the reserve, what it uses and what the leases taken against it still have to grow into.</param>
 public sealed record AdmitBody(bool Admit, string Limit, string? Detail, int Running, string? Class, int RequestMb, HostBody? Host, int Leases = 0, int LeasedCores = 0, int LeasedMb = 0, int? RoomCores = null,
-    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null, int? RetryAfterSeconds = null, string? LaneIgnored = null);
+    int? GrantedCores = null, string? LeaseId = null, DateTimeOffset? ExpiresAt = null, string? RoomFrom = null, double? FreeCores = null, double? UnseenCores = null, double? WindowSeconds = null, string? ParentLeaseId = null, string? Bound = null, long? CgroupRoomMb = null, int? RetryAfterSeconds = null, string? LaneIgnored = null, int? ShareCores = null);
 
 /// <summary>The room on the box and how it was worked out.</summary>
 internal sealed record RoomReading(int? Cores, string From, double? Free = null, double? Unseen = null, double? Window = null, double? Idle = null)
@@ -30,7 +30,8 @@ internal sealed record RoomReading(int? Cores, string From, double? Free = null,
 
 /// <summary>What a caller wants from a lease: a width in cores (at least <paramref name="MinCores"/> or it is refused) and, when it knows, its memory request in MiB.</summary>
 /// <param name="Landing">It checks a change on its way to main (a <c>heavy</c> ask with <c>lane: "landing"</c>).</param>
-internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null, bool Landing = false);
+/// <param name="Session">The agent session that asks: its heavy leases together keep to a fair share while another session waits.</param>
+internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null, bool Landing = false, string? Session = null);
 
 /// <summary>One answer to "may one more agent start on this box now?" from the live probes chargehand already uses to admit its own runs (ADR 0099, 0103), so a second implementation of admission is not needed. It peeks: nothing is counted as started.</summary>
 internal static class ConsoleAdmit
@@ -90,12 +91,16 @@ internal static class ConsoleAdmit
         var heavyRoom = byCores ? slotWidth : HeavyRoom(kind, ask, snapshot?.Cpus, leases);
         if (heavyRoom < wantCores)
             return Refuse("cpu", $"{leases.Where(l => l.Class == HeavyClass).Sum(l => l.Cores)} of {snapshot?.Cpus} cores are granted to heavy leases, {wantCores} asked at least");
+        var share = heavyRoom is null || byCores || ask!.Landing ? default : LeaseShare.For(ask!.Session, snapshot!.Cpus!.Value, leases.Where(l => l.Class == HeavyClass).ToList(), c.Runs.Leases.WaitingSessions());
+        // A session with nothing yet starts at its minimum even when that is over the share: refused, it would wait for ever.
+        if (share.Room < wantCores && share.Held > 0)
+            return Refuse("share", $"this session holds {share.Held} cores, its share is {share.Share} of {snapshot?.Cpus} while {share.Waiting} other session(s) wait for cores") with { ShareCores = share.Share };
         if (host?.FreeAfterReserveMb is { } free && free - leasedMb < requestMb)
             return Refuse("memory", $"{free - leasedMb} MiB free after the reserve and {leasedMb} MiB leased, {requestMb} MiB asked", "host");
         if (cgroupRoom is { } left && left < requestMb)
             return Refuse("memory", $"the caller's cgroup has {left} MiB left of its maximum after the {settings.ReserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", "cgroup");
-        var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Min(Math.Max(ask.Cores, wantCores), room.Value), heavyRoom ?? int.MaxValue);
-        return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted, CgroupRoomMb: cgroupRoom), measure);
+        var granted = ask is null || room is null ? (int?)null : Math.Min(Math.Min(Math.Max(ask.Cores, wantCores), room.Value), Math.Min(heavyRoom ?? int.MaxValue, share.Room is { } fair ? Math.Max(fair, wantCores) : int.MaxValue));
+        return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted, CgroupRoomMb: cgroupRoom, ShareCores: share.Room is null ? null : share.Share), measure);
     }
 
     internal const string HeavyClass = "heavy";
