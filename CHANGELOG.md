@@ -1,6 +1,19 @@
 # Changelog
 
 
+## v0.28.0 (2026-12-25)
+
+### Features
+- **landing:** Units follow the scripts they run, and listed dispatchers stop the walk
+
+### Fixes
+- **lease:** The only landing check always starts, however busy the box is (#1442)
+
+### Performance
+- **landing:** Parse each script blob once and stop repeating tree-wide work per unit
+
+
+
 ## v0.27.0 (2026-12-25)
 
 ### Features
