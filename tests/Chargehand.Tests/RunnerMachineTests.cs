@@ -319,7 +319,7 @@ public class RunnerMachineTests
 
         Assert.Equal(2287, first!.AvailableMb);
         Assert.Same(first, second);
-        Assert.Single(File.ReadAllLines(log), l => l.StartsWith("run --rm --init --network none", StringComparison.Ordinal));
+        Assert.Single(File.ReadAllLines(log), l => l.StartsWith("run --cgroup-parent sessionload.slice --rm --init --network none", StringComparison.Ordinal));
         time.Advance(TimeSpan.FromSeconds(6));
         await probe.ReadAsync(default);
         Assert.Equal(2, File.ReadAllLines(log).Count(l => l.StartsWith("run ", StringComparison.Ordinal)));

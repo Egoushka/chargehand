@@ -12,11 +12,12 @@ namespace Chargehand.Modules.Runners.Api;
 /// go before every call (a test runs a fake docker script as <c>sh script</c>, which avoids a busy-executable race on Linux).
 /// While a container runs, each inspect also measures its memory (ADR 0045, admission): the cgroup's <c>memory.peak</c> when <paramref name="cgroupRoot"/> shows the container's cgroup, else the
 /// largest <c>docker stats</c> reading, taken at most every <paramref name="statsEvery"/> (5 s). The largest value seen is kept until the container is removed, because its cgroup is gone once it exits.</summary>
-public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyList<string>? leadingArgs = null, string cgroupRoot = "/sys/fs/cgroup", TimeSpan? statsEvery = null, TimeSpan? retryEvery = null)
+public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyList<string>? leadingArgs = null, string cgroupRoot = "/sys/fs/cgroup", TimeSpan? statsEvery = null, TimeSpan? retryEvery = null, string slice = WalledSlice.Default)
     : IContainerEngine, IWorkspaceEngine, IBundleWorkspaceEngine, IOutVolumeEngine, IOutTailEngine, IServiceEngine
 {
     private const int OutputCap = 64 * 1024;
 
+    private readonly string _slice = WalledSlice.Check(slice);
     private readonly ConcurrentDictionary<string, Peak> _peaks = new(StringComparer.Ordinal);
     private readonly TimeSpan _statsEvery = statsEvery ?? TimeSpan.FromSeconds(5);
     private readonly TimeSpan _retryEvery = retryEvery ?? TimeSpan.FromMilliseconds(250);
@@ -129,7 +130,7 @@ public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyL
     /// (an older kernel, a runner that does not see the host's cgroups).</summary>
     private int? CgroupPeakMb(string fullId)
     {
-        foreach (var path in new[] { Path.Combine(cgroupRoot, "system.slice", $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "docker", fullId, "memory.peak") })
+        foreach (var path in new[] { Path.Combine(cgroupRoot, _slice, $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "system.slice", $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "docker", fullId, "memory.peak") })
         {
             try
             {
@@ -193,13 +194,20 @@ public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyL
             "Check that the Docker engine is running and reachable (`docker info`), then retry.");
     }
 
-    private async Task<DockerResult> RunAsync(IEnumerable<string> args, CancellationToken ct)
+    /// <summary>The one place a docker process is described, so no <c>run</c> can miss the slice.</summary>
+    private ProcessStartInfo Command(IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo(docker) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var a in leadingArgs ?? [])
             psi.ArgumentList.Add(a);
-        foreach (var a in args)
+        foreach (var a in WalledSlice.Apply(args, _slice))
             psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    private async Task<DockerResult> RunAsync(IEnumerable<string> args, CancellationToken ct)
+    {
+        var psi = Command(args);
         Process process;
         try
         {
@@ -232,11 +240,7 @@ public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyL
     /// to <paramref name="stdout"/> up to <see cref="OutFileCap"/> (more kills the process).</summary>
     private async Task<DockerResult> RunStreamAsync(IEnumerable<string> args, ReadOnlyMemory<byte> stdin, Stream? stdinStream, Stream stdout, CancellationToken ct)
     {
-        var psi = new ProcessStartInfo(docker) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        foreach (var a in leadingArgs ?? [])
-            psi.ArgumentList.Add(a);
-        foreach (var a in args)
-            psi.ArgumentList.Add(a);
+        var psi = Command(args);
         Process process;
         try
         {

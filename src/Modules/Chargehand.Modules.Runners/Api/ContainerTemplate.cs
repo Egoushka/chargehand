@@ -75,9 +75,8 @@ public static partial class ContainerTemplate
             "--pids-limit", spec.Pids.ToString(CultureInfo.InvariantCulture),
             "--memory", $"{spec.MemoryMb.ToString(CultureInfo.InvariantCulture)}m",
             "--memory-swap", $"{(2 * spec.MemoryMb).ToString(CultureInfo.InvariantCulture)}m",
-            // I5: driven sessions are interactive work; join the interactive slice and share by CPU weight, with no CPU quota
-            // (CFS throttle from a hard cap counted as production PSI while cores sat idle).
-            "--cgroup-parent", "interactive.slice",
+            // I5: no CPU quota (CFS throttle from a hard cap counted as production PSI while cores sat idle); the engine puts every
+            // container under a walled slice (WalledSlice), which bounds the cores.
             "--network", spec.Network,
             "-v", $"{spec.WorkVolume}:/work",
             "-v", $"{spec.OutVolume}:/out",
