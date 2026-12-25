@@ -4,6 +4,17 @@ namespace Chargehand.Modules.Landing.Tests;
 
 public sealed partial class LandingServiceTests
 {
+    [Fact]
+    public async Task A_pass_keeps_the_commit_its_tests_were_picked_against()
+    {
+        var root = Path.Combine(_dir.Path, "svc");
+        var svc = new LandingService(new LandingOptions(root), new GitMirror(), new ProcessCheckRunner());
+        await svc.SubmitAsync(Change("based", ("a.txt", "1")) with { Checks = [new("unit", "echo \"$LAND_BASE\" > '" + _dir.Path + "/base'")] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        var said = (await File.ReadAllTextAsync(Path.Combine(_dir.Path, "base"))).Trim();
+        Assert.Contains($"\"base\":\"{said}\"", await File.ReadAllTextAsync(Path.Combine(root, "verdicts.jsonl")));
+    }
+
     [Theory]
     [InlineData("ws test counts: selected=5 reused=2 run=3\n3 of 3 test files pass\n", "counted 5 2 3")]
     [InlineData("ws test counts: selected=6 reused=6 run=0\nwarm: this exact tree passed before\n", "counted 6 6 0")]
@@ -27,6 +38,99 @@ public sealed partial class LandingServiceTests
         Assert.EndsWith("the end", row["tail"][0], StringComparison.Ordinal);
         Assert.InRange(row["tail"][0].Length, 1, 2000);
         Assert.True(double.Parse(row["run_s"][0], System.Globalization.CultureInfo.InvariantCulture) >= 0);
+    }
+
+    [Theory]
+    [InlineData("ws test counts: selected=5 reused=2 run=3\n", true)]
+    [InlineData("ws test counts: selected=6 reused=6 run=0\n", true)]
+    [InlineData("7 of 7 test files pass\n", true)]
+    [InlineData("ws test counts: selected=4 reused=0 run=4\nws test counts: selected=0 reused=0 run=0\n", true)]
+    [InlineData("ws test counts: selected=0 reused=0 run=0\n", false)]
+    [InlineData("ws test --changed: no test file is affected by this branch\n", false)]
+    [InlineData("No test files found, exiting with code 0\n", false)]
+    [InlineData("all good\n", null)]
+    [InlineData("warm: this exact tree passed before\n", null)]
+    public async Task A_landing_says_whether_its_checks_had_a_test_to_run(string output, bool? expected)
+    {
+        var root = Path.Combine(_dir.Path, "svc");
+        var svc = new LandingService(new LandingOptions(root), new GitMirror(), new ProcessCheckRunner());
+        var change = Change("says", ("report.txt", output)) with { Checks = [new("unit", "cat report.txt")] };
+
+        var result = await svc.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Landed, 1, expected), (result.Outcome, result.TestRuns, result.TestsRan));
+        Assert.Equal(expected, LandingRows.Result("says", LandingRows.Fields(result)).TestsRan);
+        using var wire = System.Text.Json.JsonDocument.Parse(LandingWire.Result(result));
+        Assert.Equal(expected, wire.RootElement.TryGetProperty("tests_ran", out var said) ? said.GetBoolean() : null);
+        var tree = Git(svc.DirOf(Repo), "rev-parse", result.Commit + "^{tree}");
+        Assert.Equal(expected, new VerdictStore(Path.Combine(root, "verdicts.jsonl")).Get(Repo, tree, change.Checks[0])!.TestsRan);     // read back after a restart
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task A_verdict_reused_for_the_same_tree_keeps_whether_a_test_ran(bool? recorded)
+    {
+        var change = Change("reused", ("reused.txt", "r\n"));
+        var tree = Git(_svc.DirOf(Repo), "rev-parse", change.Head + "^{tree}");
+        _svc.Verdicts.Record(Repo, tree, Unit, passed: true, [], recorded);
+
+        var result = await _svc.SubmitAsync(change);
+
+        Assert.Equal((LandOutcome.Landed, 0, recorded), (result.Outcome, result.TestRuns, result.TestsRan));
+    }
+
+    [Fact]
+    public async Task One_check_that_does_not_say_leaves_a_landing_without_tests_not_known()
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        var none = new LandingCheck("none", "echo 'ws test counts: selected=0 reused=0 run=0'");
+
+        var mixed = await svc.SubmitAsync(Change("mixed", ("m.txt", "m\n")) with { Checks = [none, new("silent", "true")] }).WaitAsync(TimeSpan.FromSeconds(60));
+        var bare = await svc.SubmitAsync(Change("bare", ("b.txt", "b\n")) with { Checks = [] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Null(mixed.TestsRan);
+        Assert.False(bare.TestsRan);
+    }
+
+    [Fact]
+    public async Task A_red_main_leaves_one_board_item_with_a_check_for_the_next_tail_to_send()
+    {
+        var reporter = new KeptBoardReporter(_dir.Path);
+        await reporter.FileAsync(Repo, "fast-tier", ["tests/it's.py", "b.py"], new string('a', 40), CancellationToken.None);
+        await reporter.FileAsync(Repo, "fast-tier", ["tests/it's.py", "b.py"], new string('b', 40), CancellationToken.None);
+
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(_dir.Path, "notices")));
+        Assert.EndsWith(".json", file, StringComparison.Ordinal);
+        using var doc = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(file));
+        var cmd = doc.RootElement.GetProperty("cmd").EnumerateArray().Select(x => x.GetString()!).ToList();
+        Assert.Equal(["wh", "board", "add"], cmd.Take(3));
+        Assert.Equal($"on-main::ws land main-passes '{Repo}' 'tests/it'\\''s.py' 'b.py'", cmd[cmd.IndexOf("--check") + 1]);
+        Assert.InRange(doc.RootElement.GetProperty("at").GetDouble(), DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60);
+    }
+
+    [Theory]
+    [InlineData("FAIL  21.2s  test_a.py  FAILED (failures=1)\n\n=== test_a.py\nFAIL: test_x (__main__.Units.test_x)\n----\nFAILED (failures=1)\n98 of 99 test files pass\n", "__main__.Units.test_x test_a.py")]
+    [InlineData("=== test_a.py [2/3]\nERROR: test_y (__main__.Units.test_y)\nFAILED (errors=1)\n", "__main__.Units.test_y test_a.py")]
+    [InlineData("FAILED tests/test_a.py::test_x - AssertionError\n", "tests/test_a.py::test_x")]
+    [InlineData("\u2716 a page opens (12.5ms)\n\u2716 failing tests:\n", "a page opens")]
+    [InlineData("PASS tests/scripts/test-a.sh\nFAIL tests/scripts/test-b.sh\n", "tests/scripts/test-b.sh")]
+    [InlineData("FAILED (failures=1)\n", "")]
+    public void A_failed_check_names_tests_and_never_a_count_or_a_heading(string output, string expected) =>
+        Assert.Equal(expected, string.Join(' ', ProcessCheckRunner.FailedIds(output)));
+
+    [Fact]
+    public async Task A_change_that_breaks_one_test_is_rejected_while_another_one_is_red_on_main()
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        // Both runs end in the same "FAILED (failures=1)"; only the named test tells them apart.
+        var check = new LandingCheck("unit", "sh -c 'n=red_on_main; [ -f broken.txt ] && n=broken_by_the_change; printf \"FAIL: $n (t.T.$n)\\nFAILED (failures=1)\\n\"; exit 1'");
+
+        var result = await svc.SubmitAsync(Change("breaks", ("broken.txt", "x\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
+        Assert.Equal(["t.T.broken_by_the_change"], result.FailedTests);
     }
 
     [Fact]

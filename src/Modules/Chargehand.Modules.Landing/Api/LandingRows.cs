@@ -48,6 +48,7 @@ internal static class LandingRows
         ["test_runs"] = [r.TestRuns.ToString(System.Globalization.CultureInfo.InvariantCulture)],
         ["mirror"] = [r.Mirror],
         ["base"] = [r.Base ?? ""],
+        ["tests_ran"] = [r.TestsRan switch { true => "true", false => "false", null => "" }],
     };
 
     public static LandResult Result(string id, Dictionary<string, string[]> r)
@@ -60,6 +61,7 @@ internal static class LandingRows
             Many("failed_tests"), Many("excluded"), One("detail"), int.Parse(One("test_runs"), System.Globalization.CultureInfo.InvariantCulture), One("mirror"))
         {
             Base = baseCommit.Length > 0 ? baseCommit : null,
+            TestsRan = bool.TryParse(One("tests_ran"), out var ran) ? ran : null,
         };
     }
 }
