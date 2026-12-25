@@ -32,7 +32,7 @@ public class DockerEngineTests
         var id = await Engine(docker).StartAsync(Spec(), default);
         Assert.Equal("abc123def", id);
         var call = File.ReadAllLines(log).Single();
-        Assert.StartsWith("run --cgroup-parent sessionload.slice --detach", call);
+        Assert.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --detach", call);
         Assert.DoesNotContain("canary-token-value", call);
         Assert.Contains("CHARGEHAND_RUN_TOKEN=canary-token-value", File.ReadAllText(log + ".env"));
         var envFile = call.Split(' ')[Array.IndexOf(call.Split(' '), "--env-file") + 1];
@@ -47,7 +47,7 @@ public class DockerEngineTests
         var spec = new ServiceSpec("b1", "postgres", $"docker.io/library/postgres@sha256:{Digest}", "chargehand-net-b1", 5432, new Dictionary<string, string> { ["POSTGRES_PASSWORD"] = "canary-db-password" }, ["/var/lib/postgresql/data"]);
         Assert.Equal("svc123", await Engine(docker).StartServiceAsync(spec, default));
         var call = File.ReadAllLines(log).Single();
-        Assert.StartsWith("run --cgroup-parent sessionload.slice --detach --init --name chargehand-svc-postgres-b1", call);
+        Assert.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --detach --init --name chargehand-svc-postgres-b1", call);
         Assert.DoesNotContain("canary-db-password", call);
         Assert.Contains("POSTGRES_PASSWORD=canary-db-password", File.ReadAllText(log + ".env"));
 
@@ -136,7 +136,7 @@ public class DockerEngineTests
     }
 
     private static string PeakFile(TempDir dir, string driver = "systemd") => driver == "systemd"
-        ? System.IO.Path.Combine(dir.Path, "cgroup", "sessionload.slice", $"docker-{FullId}.scope", "memory.peak")
+        ? System.IO.Path.Combine(dir.Path, "cgroup", "sessionload.slice", "sessionload-runs.slice", $"docker-{FullId}.scope", "memory.peak")
         : System.IO.Path.Combine(dir.Path, "cgroup", "docker", FullId, "memory.peak");
 
     private static DockerCliEngine MeasuringEngine(TempDir dir, string docker, TimeSpan? statsEvery = null) => new("/bin/sh", [docker], System.IO.Path.Combine(dir.Path, "cgroup"), statsEvery ?? TimeSpan.Zero);
@@ -148,7 +148,7 @@ public class DockerEngineTests
         var (docker, log) = FakeDocker(dir, "echo c1");
         await new DockerCliEngine("/bin/sh", [docker], slice: "ci.slice").StartAsync(Spec(), default);
         var call = File.ReadAllLines(log).Single();
-        Assert.StartsWith("run --cgroup-parent ci.slice --detach", call);
+        Assert.StartsWith("run --cgroup-parent ci.slice --oom-score-adj 900 --detach", call);
         Assert.Contains("--memory 1024m", call);
         Assert.Contains("--pids-limit 64", call);
     }
@@ -304,7 +304,7 @@ public class DockerEngineTests
         Assert.Equal("egress-id", id);
         var calls = File.ReadAllLines(log);
         Assert.Equal(["network create --internal --label chargehand.run=b1 chargehand-net-b1", "network connect bridge egress-id", "network rm chargehand-net-b1"], calls.Take(3));
-        Assert.StartsWith("run --cgroup-parent sessionload.slice --detach --init --name chargehand-egress-b1", calls[3]);
+        Assert.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --detach --init --name chargehand-egress-b1", calls[3]);
         await Assert.ThrowsAsync<ArgumentException>(() => engine.CreateNetworkAsync("--internal=false", "b1", default));
         await Assert.ThrowsAsync<ArgumentException>(() => engine.ConnectNetworkAsync("egress-id", "/x", default));
     }

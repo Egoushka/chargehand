@@ -59,7 +59,7 @@ public class OutVolumeEngineTests
         using var read = new MemoryStream();
         Assert.True(await engine.ReadOutFileAsync(Spec("chargehand.bundle"), read, default));
         Assert.Equal("bundle-bytes", System.Text.Encoding.UTF8.GetString(read.ToArray()));
-        Assert.Equal(2, File.ReadAllLines(log).Count(c => c.StartsWith("run --cgroup-parent sessionload.slice --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal)));
+        Assert.Equal(2, File.ReadAllLines(log).Count(c => c.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class OutVolumeEngineTests
 
         Assert.Equal("the end", System.Text.Encoding.UTF8.GetString(read.ToArray()));
         var calls = File.ReadAllText(log);
-        Assert.Single(File.ReadAllLines(log), l => l.StartsWith("run --cgroup-parent sessionload.slice --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal));
+        Assert.Single(File.ReadAllLines(log), l => l.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal));
         Assert.EndsWith("transfer stream.jsonl 4096\n", calls, StringComparison.Ordinal);
         Assert.Contains("chargehand-out-run1:/out:ro", calls, StringComparison.Ordinal);
         using var dir2 = new TempDir();
@@ -317,7 +317,7 @@ public class OutVolumeEngineTests
 
         Assert.Equal(bytes, File.ReadAllBytes(stdin));
         var call = File.ReadAllText(log);
-        Assert.Contains("run --cgroup-parent sessionload.slice --rm --init -i --name chargehand-xfer-run1", call);
+        Assert.Contains("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init -i --name chargehand-xfer-run1", call);
         Assert.Contains("-v chargehand-out-run1:/out ", call);
         Assert.EndsWith("transfer source.bundle", call.Trim());
     }
@@ -346,7 +346,7 @@ public class OutVolumeEngineTests
 
         Assert.Contains("fatal: bad bundle", e.Message);
         var calls = File.ReadAllText(log);
-        var (create, run, remove) = (calls.IndexOf("volume create --label chargehand.run=run1 chargehand-work-run1", StringComparison.Ordinal), calls.IndexOf("run --cgroup-parent sessionload.slice --rm --init --name chargehand-prep-run1", StringComparison.Ordinal),
+        var (create, run, remove) = (calls.IndexOf("volume create --label chargehand.run=run1 chargehand-work-run1", StringComparison.Ordinal), calls.IndexOf("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init --name chargehand-prep-run1", StringComparison.Ordinal),
             calls.IndexOf("volume rm -f chargehand-work-run1", StringComparison.Ordinal));
         Assert.True(create >= 0 && create < run && run < remove, calls);
         Assert.Contains("-v chargehand-out-run1:/in:ro -v chargehand-work-run1:/work", calls);
@@ -384,8 +384,8 @@ public class OutVolumeEngineTests
 
         var calls = File.ReadAllText(log);
         // Removed without -f, as the transfers' own retry does: a helper that is running is another transfer of the run and is not killed.
-        Assert.True(calls.IndexOf("\nrm chargehand-xfer-run1", StringComparison.Ordinal) < calls.IndexOf("run --cgroup-parent sessionload.slice --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal));
-        Assert.True(calls.IndexOf("\nrm chargehand-prep-run1", StringComparison.Ordinal) < calls.LastIndexOf("run --cgroup-parent sessionload.slice --rm --init --name chargehand-prep-run1", StringComparison.Ordinal));
+        Assert.True(calls.IndexOf("\nrm chargehand-xfer-run1", StringComparison.Ordinal) < calls.IndexOf("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init -i --name chargehand-xfer-run1", StringComparison.Ordinal));
+        Assert.True(calls.IndexOf("\nrm chargehand-prep-run1", StringComparison.Ordinal) < calls.LastIndexOf("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init --name chargehand-prep-run1", StringComparison.Ordinal));
         Assert.DoesNotContain("rm -f chargehand-", calls);
     }
 

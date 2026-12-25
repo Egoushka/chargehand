@@ -7,7 +7,7 @@ using Chargehand.Modules.Runners.Api;
 namespace Chargehand.Server;
 
 /// <summary><c>chargehand runner --listen &lt;ip:port&gt; --images &lt;digest,...&gt; --egress-image &lt;digest&gt; [--max-containers N] [--allowed-hosts a,b]</c>:
-/// the runner service in front of the container engine (ADR 0039). <c>--fallback-host</c> is the one host a model endpoint's fallback key may go to (ADR 0088; none: no fallback). <c>--max-bundle-mb</c> is the most a repository bundle the server sends may be (ADR 0058; default 512). <c>--codex-homes</c> lists the host directories holding a <c>codex login</c> a start may mount as its Codex home (ADR 0109; none: no start may). <c>--cgroup-slice</c> is the walled slice every container runs under (<see cref="WalledSlice"/>; default sessionload.slice). Profile-free; the bearer key is the environment variable
+/// the runner service in front of the container engine (ADR 0039). <c>--fallback-host</c> is the one host a model endpoint's fallback key may go to (ADR 0088; none: no fallback). <c>--max-bundle-mb</c> is the most a repository bundle the server sends may be (ADR 0058; default 512). <c>--codex-homes</c> lists the host directories holding a <c>codex login</c> a start may mount as its Codex home (ADR 0109; none: no start may). <c>--cgroup-slice</c> is the walled slice every container runs under (<see cref="WalledSlice"/>; default sessionload-runs.slice). Profile-free; the bearer key is the environment variable
 /// <c>CHARGEHAND_RUNNER_KEY</c>, never an argument, so it does not show in a process listing.</summary>
 public static class RunnerCli
 {

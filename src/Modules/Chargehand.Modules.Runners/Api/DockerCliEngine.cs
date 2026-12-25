@@ -130,7 +130,7 @@ public sealed partial class DockerCliEngine(string docker = "docker", IReadOnlyL
     /// (an older kernel, a runner that does not see the host's cgroups).</summary>
     private int? CgroupPeakMb(string fullId)
     {
-        foreach (var path in new[] { Path.Combine(cgroupRoot, _slice, $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "system.slice", $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "docker", fullId, "memory.peak") })
+        foreach (var path in new[] { Path.Combine(cgroupRoot, WalledSlice.CgroupPath(_slice), $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "system.slice", $"docker-{fullId}.scope", "memory.peak"), Path.Combine(cgroupRoot, "docker", fullId, "memory.peak") })
         {
             try
             {

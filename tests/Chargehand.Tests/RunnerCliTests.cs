@@ -25,11 +25,11 @@ public class RunnerCliTests
     }
 
     [Fact]
-    public void Containers_go_under_sessionload_slice_unless_told_another_walled_one()
+    public void Containers_go_under_the_runs_slice_unless_told_another_walled_one()
     {
         string[] basic = ["--listen", "127.0.0.1:4310", "--images", Image, "--egress-image", Egress];
 
-        Assert.Equal("sessionload.slice", RunnerCli.Parse(basic, key: "k", TextWriter.Null)!.CgroupSlice);
+        Assert.Equal("sessionload-runs.slice", RunnerCli.Parse(basic, key: "k", TextWriter.Null)!.CgroupSlice);
         Assert.Equal("batch.slice", RunnerCli.Parse([.. basic, "--cgroup-slice", "batch.slice"], key: "k", TextWriter.Null)!.CgroupSlice);
         var error = new StringWriter();
         Assert.Null(RunnerCli.Parse([.. basic, "--cgroup-slice", "interactive.slice"], key: "k", error));
