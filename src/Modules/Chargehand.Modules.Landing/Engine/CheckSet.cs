@@ -44,7 +44,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             else
                 untested.Add($"check {check.Id} failed without naming a test, on main too\n{tail}");
             if (!known.Passed && await CountsAsync(repo, sub, check, main, commit, tree, known, ct) is { Count: > 0 } real)
-                return Done(Verdict(sub, LandOutcome.Rejected, "red", real, tail, $"check {check.Id} failed"));
+                return Done(Verdict(sub, LandOutcome.Rejected, "red", ProcessCheckRunner.Names(real), tail, $"check {check.Id} failed{ProcessCheckRunner.WhyCounted(real)}"));
         }
         if (!ran)
             return Done(Verdict(sub, LandOutcome.Held, "could-not-test", [], "", string.Join('\n', untested)));
@@ -68,7 +68,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             // Never recorded: a later landing of this tree could excuse its failures, and the tests it left out would never have run.
             var stopped = new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main);
             if (!run.Passed && await CountsAsync(repo, sub, check, main, commit, tree, stopped, ct, note: false) is { Count: > 0 } own)
-                return (null, "", Verdict(sub, LandOutcome.Rejected, "red", own, run.Tail, $"check {check.Id} failed"));
+                return (null, "", Verdict(sub, LandOutcome.Rejected, "red", ProcessCheckRunner.Names(own), run.Tail, $"check {check.Id} failed{ProcessCheckRunner.WhyCounted(own)}"));
             _merged = await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
             run = await RunStableAsync(_merged, check, sub, main, commit, tree, ct);
             CheckRecord.Ran(ledger, sub, check, run, null, options.Literals ?? []);
@@ -100,12 +100,15 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
         var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, ct);
         var changed = await repo.ChangedAsync(main, commit, ct);
-        var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal) || p.EndsWith("/" + f, StringComparison.Ordinal))).ToList();
+        // A check that is no test is judged by its findings: one main has as well is main's, one it has not (or a check that shows none) is the change's.
+        var excluded = failed.Where(f => baseline.Contains(f) && (f.StartsWith(ProcessCheckRunner.NoTest, StringComparison.Ordinal)
+            ? f.Contains(ProcessCheckRunner.Finding, StringComparison.Ordinal)
+            : !changed.Any(p => f.Contains(p, StringComparison.Ordinal) || p.EndsWith("/" + f, StringComparison.Ordinal)))).ToList();
         if (!note)
             return [.. failed.Except(excluded)];
         if (excluded.Count > 0)
-            await FileAsync(sub, check, excluded, main, ct);
-        _excluded.AddRange(excluded);
+            await FileAsync(sub, check, ProcessCheckRunner.Names(excluded), main, ct);
+        _excluded.AddRange(ProcessCheckRunner.Names(excluded));
         return [.. failed.Except(excluded)];
     }
 
