@@ -14,6 +14,8 @@ internal static class LandingRows
         ["board_item"] = [sub.BoardItemId ?? ""],
         ["derive_id"] = [.. (sub.Derive ?? []).Select(c => c.Id)],
         ["derive_cmd"] = [.. (sub.Derive ?? []).Select(c => c.Command)],
+        ["status_id"] = [.. sub.Statuses.Select(c => c.Id)],
+        ["status_cmd"] = [.. sub.Statuses.Select(c => c.Command)],
     };
 
     public static LandSubmission Submission(Dictionary<string, string[]> r)
@@ -28,6 +30,8 @@ internal static class LandingRows
             One("board_item") is { Length: > 0 } item ? item : null, derive.Count > 0 ? derive : null)
         {
             Machinery = One("machinery") == "1",
+            // A row written before statuses were saved has none: its landing is pushed without them, and a repository that requires them holds it until it is submitted again.
+            Statuses = Commands("status"),
         };
     }
 
