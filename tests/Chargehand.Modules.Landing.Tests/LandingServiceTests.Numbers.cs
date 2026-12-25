@@ -149,6 +149,9 @@ public sealed partial class LandingServiceTests
     [InlineData("\u2716 a page opens (12.5ms)\n\u2716 failing tests:\n", "a page opens")]
     [InlineData("PASS tests/scripts/test-a.sh\nFAIL tests/scripts/test-b.sh\n", "tests/scripts/test-b.sh")]
     [InlineData("FAILED (failures=1)\n", "")]
+    [InlineData("FAIL shellcheck\nFAIL cost tests/a.sh  (50 CPU seconds, limit 40)\n\n8 passed, 2 failed, 1 skipped\n", "check cost tests/a.sh check shellcheck")]
+    [InlineData("FAIL shellcheck\n", "")]
+    [InlineData("FAIL a case of the script\nFAIL tests/b.sh\n\n8 passed, 1 failed, 1 skipped\n", "tests/b.sh")]
     public void A_failed_check_names_tests_and_never_a_count_or_a_heading(string output, string expected) =>
         Assert.Equal(expected, string.Join(' ', ProcessCheckRunner.FailedIds(output)));
 
@@ -163,6 +166,51 @@ public sealed partial class LandingServiceTests
 
         Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
         Assert.Equal(["t.T.broken_by_the_change"], result.FailedTests);
+    }
+
+    /// <summary>A runner in the words of homelab's tests/run.sh: main always fails shellcheck for old.sh, and <paramref name="more"/> says what a change adds.</summary>
+    private static LandingCheck Lint(string more) =>
+        new("unit", $"sh -c 'n=1; [ -f moved.txt ] && n=7; echo \"In old.sh line $n:\"; echo \"SC2016 (info)\"; {more} echo \"FAIL shellcheck\"; echo \"PASS policy\"; echo; echo \"9 passed, 1 failed, 0 skipped\"; exit 1'");
+
+    [Fact]
+    public async Task An_unrelated_change_lands_while_main_is_red_for_a_check_with_no_test_file()
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+
+        // homelab main failed shellcheck from 21:31Z to 21:40Z on 2026-12-25. The old finding moves to another line here; it is still main's.
+        var result = await svc.SubmitAsync(Change("unrelated", ("moved.txt", "x\n")) with { Checks = [Lint("")] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(["check shellcheck"], result.Excluded);
+    }
+
+    [Theory]
+    [InlineData("[ -f new.sh ] && echo \"In new.sh line 3:\" && echo \"SC2015 (info)\";", "2 line(s) that main does not have")]
+    [InlineData("[ -f new.sh ] && echo \"SC2016 (info)\";", "1 line(s) that main does not have")]   // one more of a finding main has
+    public async Task A_finding_the_change_adds_is_its_own_while_main_is_red_for_the_same_check(string more, string why)
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+
+        var result = await svc.SubmitAsync(Change("adds", ("new.sh", "x\n")) with { Checks = [Lint(more)] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
+        Assert.Equal(["check shellcheck"], result.FailedTests);
+        Assert.Contains(why, result.Detail, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("echo \"In new.sh line 3:\"; echo \"FAIL shellcheck\";", "that main does not have")]
+    [InlineData("echo \"FAIL shellcheck\";", "nobody can tell")]
+    public async Task A_change_that_breaks_shellcheck_is_rejected_by_that_name_while_a_test_is_red_on_main(string breaks, string why)
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        var check = new LandingCheck("unit", $"sh -c 'n=1; echo \"FAIL tests/old.sh\"; if [ -f new.sh ]; then n=2; {breaks} fi; echo; echo \"8 passed, $n failed, 0 skipped\"; exit 1'");
+
+        var result = await svc.SubmitAsync(Change("lint", ("new.sh", "x\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
+        Assert.Equal(["check shellcheck"], result.FailedTests);
+        Assert.Contains(why, result.Detail, StringComparison.Ordinal);
     }
 
     [Fact]

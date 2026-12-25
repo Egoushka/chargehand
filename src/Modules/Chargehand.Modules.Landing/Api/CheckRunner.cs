@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -239,8 +240,52 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), CargoQuiet(), Tap(), NodeSpec(), Unittest(), WsTestFile(), ScriptFile() })
             foreach (Match m in rx.Matches(text))
                 ids.Add(m.Groups[1].Value.Trim());
+        // only when the runner counts more failures than files: a failed script may print such lines of its own
+        if (ScriptSummary().Matches(text).LastOrDefault() is { } sum && int.Parse(sum.Groups[1].Value, CultureInfo.InvariantCulture) > ScriptFile().Matches(text).Select(m => m.Groups[1].Value).Distinct().Count())
+            ids.UnionWith(ScriptFindings(text));
         return [.. ids];
     }
+
+    /// <summary>Starts the name of a failed check that is no test (<c>FAIL shellcheck</c>). Such a check reads many files, so its name alone does not say whose
+    /// failure it is: the id carries one finding of it after <see cref="Finding"/>, or none when its output shows none.</summary>
+    internal const string NoTest = "check ";
+    internal const string Finding = " | ";
+    private const int MostFindings = 200;
+
+    /// <summary>One id per line a failed check printed above its FAIL line. Numbers that stand alone are left out, so a finding that only moved is the same
+    /// one, and a line printed twice is two ids, so one more of the same is a new one.</summary>
+    private static List<string> ScriptFindings(string text)
+    {
+        List<string> ids = [], said = [];
+        foreach (var line in text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
+        {
+            if (!ScriptLine().IsMatch(line))
+            {
+                said.Add(Number().Replace(line, "#"));
+                continue;
+            }
+            if (ScriptCheck().Match(line) is { Success: true } m)
+            {
+                var name = NoTest + m.Groups[1].Value;
+                ids.AddRange(said.Count is 0 or > MostFindings
+                    ? [name]
+                    : said.GroupBy(l => l, StringComparer.Ordinal).SelectMany(g => g.Select((l, n) => name + Finding + l + (n == 0 ? "" : $" ({n + 1})"))));
+            }
+            said.Clear();
+        }
+        return ids;
+    }
+
+    /// <summary>The ids as a person reads them: a check once, whatever it found.</summary>
+    internal static List<string> Names(IEnumerable<string> ids) =>
+        [.. ids.Select(f => f.StartsWith(NoTest, StringComparison.Ordinal) ? f.Split(Finding)[0] : f).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>Why the checks that are no test count against the change, for the verdict; empty when there is none.</summary>
+    internal static string WhyCounted(IEnumerable<string> ids) =>
+        string.Concat(ids.Where(f => f.StartsWith(NoTest, StringComparison.Ordinal)).GroupBy(f => f.Split(Finding)[0], StringComparer.Ordinal).Select(g =>
+            g.First().Contains(Finding, StringComparison.Ordinal)
+                ? $"; {g.Key}: {g.Count()} line(s) that main does not have, one is: {g.First()[(g.Key.Length + Finding.Length)..]}"
+                : $"; {g.Key}: its output shows no finding, so nobody can tell whether main has it too"));
 
     internal static List<string> Split(string command, IReadOnlyDictionary<string, string> env)
     {
@@ -303,4 +348,17 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     [GeneratedRegex(@"^FAIL +(\S+/\S+\.(?:sh|py|mjs))\b", RegexOptions.Multiline)]
     private static partial Regex ScriptFile();
+
+    // the last line of a repo's tests/run.sh, whose `FAIL <name>` lines are then its own and not a test's output
+    [GeneratedRegex(@"^\d+ passed, (\d{1,6}) failed, \d+ skipped\r?$", RegexOptions.Multiline)]
+    private static partial Regex ScriptSummary();
+
+    [GeneratedRegex(@"^FAIL +(?!\S+/\S+\.(?:sh|py|mjs)\b)([A-Za-z].*?)(?:  \(.*\))?$")]
+    private static partial Regex ScriptCheck();
+
+    [GeneratedRegex(@"^(?:PASS|FAIL|SKIP|WIDEN|STOP) +\S")]
+    private static partial Regex ScriptLine();
+
+    [GeneratedRegex(@"\b\d+\b")]
+    private static partial Regex Number();
 }
