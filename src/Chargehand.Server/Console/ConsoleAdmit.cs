@@ -53,7 +53,13 @@ internal static class ConsoleAdmit
         // queue shut while the work it would merge waited. A host that cannot say its CPU pressure holds it by the rules of every other ask.
         var byCores = ask is { Landing: true } && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
         var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
-        if (byCores)
+        var checks = leases.Count(l => l.Landing);
+        var slotWidth = Math.Max(1, (snapshot?.Cpus ?? 0) / (2 * LandingSlots));
+        // The only landing check never waits for the CPU: niced builds alone can hold the pressure up and every core busy for hours, and then nothing at all lands. Its slot bounds it.
+        var only = byCores && checks == 0;
+        if (only)
+            measure = measure with { Cores = Math.Max(slotWidth, IdleRoom(c, snapshot!.Cpus!.Value, leases, measure).Cores ?? 0) };
+        else if (byCores)
             measure = IdleRoom(c, snapshot!.Cpus!.Value, leases, measure);
         var room = measure.Cores;
         long? cgroupRoom = ask?.Cgroup is { } reading ? reading.RoomMb(settings.ReserveMb, leases.Where(l => l.InCgroup).Sum(l => l.PendingMb)) : null;
@@ -73,13 +79,12 @@ internal static class ConsoleAdmit
             var memory = fit.Detail?.Contains("memory", StringComparison.Ordinal) == true;
             return Refuse(memory ? "memory" : "cpu", fit.Detail, memory ? "host" : null);
         }
-        var slotWidth = Math.Max(1, (snapshot?.Cpus ?? 0) / (2 * LandingSlots));
         // A landing that names a wider minimum than its slot starts narrower: refused, it would ask for the same width for ever.
         var wantCores = byCores ? Math.Min(Math.Max(1, ask!.MinCores), slotWidth) : Math.Max(1, ask?.MinCores ?? 1);
-        if (byCores && snapshot!.CpuPressureAvg60 >= settings.MaxLandingCpuPressure)
-            return Refuse("cpu", string.Create(CultureInfo.InvariantCulture, $"CPU pressure {snapshot.CpuPressureAvg60:0.#} % of the last minute, a landing's check waits at {settings.MaxLandingCpuPressure:0.#} %"));
+        if (byCores && !only && snapshot!.CpuPressureAvg60 >= settings.MaxLandingCpuPressure)
+            return Refuse("cpu", string.Create(CultureInfo.InvariantCulture, $"CPU pressure {snapshot.CpuPressureAvg60:0.#} % of the last minute, a second landing check waits at {settings.MaxLandingCpuPressure:0.#} %"));
         // "capacity", not "cpu": a landing that waits for a slot holds nothing back from the other asks.
-        if (byCores && leases.Count(l => l.Landing) is var checks && checks >= LandingSlots)
+        if (byCores && checks >= LandingSlots)
             return Refuse("capacity", $"{checks} landing checks run, {LandingSlots} at once");
         if (room is null && leases.Count > 0)
             return Refuse("cpu", "no host reading: one lease at a time");
