@@ -59,7 +59,7 @@ internal static class CheckRecord
         from is { } f && to is { } t ? Math.Max(0, (t - f).TotalSeconds).ToString("0.0", CultureInfo.InvariantCulture) : "unknown";
 
     /// <summary>This landing's wait, as the ledger has it, so it holds over a restart.</summary>
-    /// <param name="Behind">The landings of the repository that had a turn between its submission and its own.</param>
+    /// <param name="Behind">The landings of its lane that had a turn between its submission and its own.</param>
     private sealed record Turn(DateTimeOffset? Submitted, DateTimeOffset? Started, IReadOnlyList<string> Behind, int Restarts);
 
     private static Turn TurnOf(IReadOnlyList<Dictionary<string, string[]>> rows, LandSubmission sub)
@@ -67,7 +67,13 @@ internal static class CheckRecord
         var turn = new Turn(null, null, [], 0);
         var behind = new List<string>();
         string? holder = null;
-        foreach (var row in rows.Where(r => string.Equals(Field(r, "repo"), sub.Repo, StringComparison.OrdinalIgnoreCase)))
+        // A forced landing runs beside the others, so neither lane waits behind the other. Read from the submission rows: the checks of
+        // <paramref name="sub"/> already hold the repository's required ones, which is not what says its lane.
+        var forced = rows.Where(r => Field(r, "kind") == "submission").GroupBy(r => Field(r, "id"), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => LandingRows.Submission(g.Last()).Forced, StringComparer.Ordinal);
+        var mine = forced.GetValueOrDefault(sub.Id);
+        foreach (var row in rows.Where(r => string.Equals(Field(r, "repo"), sub.Repo, StringComparison.OrdinalIgnoreCase)
+            && forced.GetValueOrDefault(Field(r, "id")) == mine))
         {
             var (kind, id, what) = (Field(row, "kind"), Field(row, "id"), Field(row, "what"));
             if (id != sub.Id)

@@ -13,9 +13,10 @@ public sealed partial class LandingService
         {
             foreach (var u in back)
                 _ = SubmitAsync(LandingRows.Submission(u.Row), recovered: true, CancellationToken.None);
-            foreach (var u in back.Where(u => u.Turn >= 0).OrderBy(u => u.Turn))    // the latest turn of a repository ends in front
-                if (_queues.TryGetValue(Field(u.Row, "repo"), out var q))    // none when every row of the repository was already answered
-                    q.ToFront(Field(u.Row, "id"));
+            var turns = back.Where(u => u.Turn >= 0).OrderBy(u => u.Turn).Select(u => LandingRows.Submission(u.Row));
+            foreach (var sub in turns)    // the latest turn of a lane ends in front
+                if ((sub.Forced ? _forced : _queues).TryGetValue(sub.Repo, out var q))    // none when every row of the repository was already answered
+                    q.ToFront(sub.Id);
         }
         return back.Count;
     }

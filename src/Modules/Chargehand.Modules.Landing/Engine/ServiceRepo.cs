@@ -90,8 +90,8 @@ internal sealed class ServiceRepo(string dir, string branch)
         return new() { ["GIT_AUTHOR_NAME"] = f[0], ["GIT_AUTHOR_EMAIL"] = f[1], ["GIT_AUTHOR_DATE"] = f[2] };
     }
 
-    /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>): landings of one
-    /// repository are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
+    /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>, with the
+    /// lane's prefix): the landings of one lane are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
     /// the second check of a repository incremental. Tracked files are reset and untracked, non-ignored files removed.</summary>
     public async Task<string> CheckoutAsync(string root, string repoName, string commit, string label, CancellationToken ct)
     {

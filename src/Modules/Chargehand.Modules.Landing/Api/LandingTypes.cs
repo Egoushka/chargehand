@@ -17,6 +17,10 @@ public sealed record LandSubmission(string Repo, string Id, string Head, IReadOn
     /// <summary>Where it stands in its repository's queue: the lower rank goes first, equal ranks in the order they came.</summary>
     internal int Rank => IsRevert ? 0 : Machinery ? 1 : Incident ? 0 : 2;
 
+    /// <summary>An incident with no checks of its own that is not machinery: it lands in the repository's forced lane, beside whatever is being checked,
+    /// instead of waiting behind it. Read from the submission as it was sent, before the repository's required checks are added.</summary>
+    internal bool Forced => Incident && !Machinery && Checks.Count == 0;
+
     /// <summary>The commit statuses GitHub's rules ask for on main (<c>Id</c> is the context, <c>Command</c> its description). They are posted for the
     /// landed commit only after the checks passed on it, with nothing excluded; empty for a repository whose main has no such rule.</summary>
     public IReadOnlyList<LandingCheck> Statuses { get; init; } = [];

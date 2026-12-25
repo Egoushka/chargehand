@@ -88,3 +88,13 @@ service pushes to GitHub first and advances its own main only when GitHub accept
 holds the landing (`mirror-refused`, `mirror-unreachable`, `mirror-raced`, `mirror-failed`); an unreachable one is
 retried with backoff first. A repository whose main already ran ahead lands nothing until the catch-up push succeeds.
 The service does not post statuses or open pull requests by itself yet.
+
+## Amendment 2026-12-25: a forced landing has its own lane
+
+A forced landing (an incident with no checks of its own, not machinery) waited behind a landing whose checks ran for more than 20 minutes; the maintainer's
+rule is that forced means without tests, test after. Forced landings now have their own queue and checkouts per repository and run beside the one being
+checked. One turn per repository covers following the saved copy and pushing, so there is never more than one push at a time, and a forced landing that
+arrives during a push waits for it. A landing whose checks ran while forced landings moved main merges onto the new main, runs its derive commands and the
+content scan again, and keeps its finished checks: the combined tree is not tested before it lands. It checks everything again when main moved for any other
+reason, when the service restarted, or when its repository requires commit statuses, which may only be posted for a commit whose checks ran. Required checks
+(`required.json`) and the content scan apply to forced landings as to all others.

@@ -6,9 +6,10 @@ using Chargehand.Modules.Landing.Engine;
 namespace Chargehand.Modules.Landing.Api;
 
 /// <summary>The landing service (ADR 0102, D-274): the service's own main is the truth and GitHub is where it is saved. An agent submits a change and
-/// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first, then build and release machinery); the service merges the
-/// change onto its main itself, so a main that moved is never the submitter's problem, and only a real overlap comes back, naming the files and the other
-/// change. The verdict event is written once, to the ledger, with the service's own timestamp.</summary>
+/// waits for one verdict. Per repository, landings run one at a time, first in first out (an incident fix or a revert goes first, then build and release
+/// machinery); a forced one has a lane of its own and does not wait for them. The service merges the change onto its main itself, so a main that moved is
+/// never the submitter's problem, and only a real overlap comes back, naming the files and the other change. The verdict event is written once, to the
+/// ledger, with the service's own timestamp.</summary>
 public sealed partial class LandingService
 {
     private readonly LandingOptions _options;
@@ -17,6 +18,7 @@ public sealed partial class LandingService
     private readonly LandingRun _run;
     // One queue and one init lock per repository whatever the letter case: on a case-blind disk both spellings open one store.
     private readonly Dictionary<string, RepoQueue> _queues = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RepoQueue> _forced = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<LandResult>> _known = [];
     private readonly Dictionary<string, Running> _running = [];
     private readonly object _lock = new();
@@ -119,8 +121,9 @@ public sealed partial class LandingService
                 Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
             Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
             _known[sub.Id] = pending.Done.Task;
-            if (!_queues.TryGetValue(sub.Repo, out var q))
-                _queues[sub.Repo] = q = new RepoQueue();
+            var lane = sub.Forced ? _forced : _queues;
+            if (!lane.TryGetValue(sub.Repo, out var q))
+                lane[sub.Repo] = q = new RepoQueue();
             q.Add(pending);
             if (!q.Running && !_stopping)
             {
@@ -142,7 +145,7 @@ public sealed partial class LandingService
         string? where = null;
         lock (_lock)
         {
-            foreach (var (repo, q) in _queues)
+            foreach (var (repo, q) in _queues.Concat(_forced))
                 for (var n = q.Items.First; n is not null; n = n.Next)
                     if (n.Value.Sub.Id == id)
                     {
@@ -190,7 +193,7 @@ public sealed partial class LandingService
         {
             foreach (var (id, r) in _running.OrderBy(x => x.Value.Since))
                 lines.Add($"running {r.Repo} {id} for {(long)(now - r.Since).TotalSeconds}s");
-            foreach (var (repo, q) in _queues.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var (repo, q) in _forced.Concat(_queues).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
                 foreach (var p in q.Items)
                     lines.Add($"waiting {repo} {p.Sub.Id} for {(long)(now - p.At).TotalSeconds}s");
         }
@@ -259,9 +262,10 @@ public sealed partial class LandingService
         LandResult result;
         try
         {
+            var forced = sub.Forced;
             Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["started"], ["detail"] = [sub.Head] });
             sub = sub with { Checks = RequiredChecks.Merge(_options.Root, Named(repo), sub.Checks) };
-            result = await _run.RunAsync(OpenRepo(repo), sub, ct);
+            result = await _run.RunAsync(OpenRepo(repo), sub, forced, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -333,45 +337,4 @@ public sealed partial class LandingService
 
     private static LandResult Fail(LandSubmission sub, LandOutcome outcome, string reason, string detail) =>
         new(sub.Id, outcome, reason, null, [], "", [], [], detail, 0, "none");
-
-    private sealed record Pending(LandSubmission Sub, TaskCompletionSource<LandResult> Done)
-    {
-        public DateTimeOffset At { get; } = DateTimeOffset.UtcNow;
-    }
-
-    private sealed record Running(string Repo, CancellationTokenSource Ending, DateTimeOffset Since)
-    {
-        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public bool CancelledByOwner { get; set; }
-    }
-
-    private sealed class RepoQueue
-    {
-        public LinkedList<Pending> Items { get; } = new();
-
-        /// <summary>Puts it behind everything of its own rank or a lower one.</summary>
-        public void Add(Pending p)
-        {
-            var after = Items.Last;
-            while (after is not null && after.Value.Sub.Rank > p.Sub.Rank)
-                after = after.Previous;
-            if (after is null)
-                Items.AddFirst(p);
-            else
-                Items.AddAfter(after, p);
-        }
-
-        /// <summary>Puts it first, whatever its rank: it had its turn when the service stopped.</summary>
-        public void ToFront(string id)
-        {
-            if (Items.FirstOrDefault(p => p.Sub.Id == id) is { } p && Items.Remove(p))
-                Items.AddFirst(p);
-        }
-
-        public bool Running { get; set; }
-
-        /// <summary>The one taken off the queue last: until it has its merged commit it still counts as waiting for the plan ahead.</summary>
-        public Pending? Current { get; set; }
-    }
 }
