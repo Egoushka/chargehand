@@ -16,6 +16,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     public string Lane { get; init; } = "";
 
     private int _runs;
+    private string? _merged;   // the checkout of the merged commit, made for the first check that runs
     private readonly List<string> _excluded = [];
     private readonly List<bool?> _tests = [];
 
@@ -23,7 +24,6 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     {
         if (sub.Checks.Count == 0)
             return new CheckOutcome(null, [], 0, false);
-        string? dir = null;
         var ran = false;
         List<string> untested = [];
         foreach (var check in sub.Checks)
@@ -32,35 +32,13 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
-                DateTimeOffset? askedAhead = ledger.Now;
-                var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
-                if (run is null)
-                {
-                    askedAhead = null;
-                    dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
-                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct, mayStop: true);
-                }
-                CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
-                if (run.Output.StoppedEarly && run.Infra is null)
-                {
-                    // Never recorded: a later landing of this tree could excuse its failures, and the tests it left out would never have run.
-                    var stopped = new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main);
-                    if (!run.Passed && await CountsAsync(repo, sub, check, main, commit, tree, stopped, ct, note: false) is { Count: > 0 } own)
-                        return Done(Verdict(sub, LandOutcome.Rejected, "red", own, run.Tail, $"check {check.Id} failed"));
-                    dir = await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
-                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
-                    CheckRecord.Ran(ledger, sub, check, run, null, options.Literals ?? []);
-                    if (run.Output.StoppedEarly)
-                        return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id} stopped early though it was not allowed to"));
-                }
-                if (run.Infra is not null)
-                    return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
-                verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed, run.Output.TestsRan, main);
-                (known, tail) = (new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main), run.Tail);
+                (known, tail, var ended) = await AnswerAsync(repo, sub, check, main, commit, tree, early, ct);
+                if (ended is not null)
+                    return Done(ended);
             }
             else
                 CheckRecord.Known(ledger, sub, check, known.Passed);
-            _tests.Add(known.TestsRan);
+            _tests.Add(known!.TestsRan);
             if (known.Passed || known.Failed.Count > 0)
                 ran = true;
             else
@@ -71,6 +49,36 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         if (!ran)
             return Done(Verdict(sub, LandOutcome.Held, "could-not-test", [], "", string.Join('\n', untested)));
         return Done(null);
+    }
+
+    /// <summary>Runs a check that has no verdict for this tree and records what it came to; or the result that ends the landing here.</summary>
+    private async Task<(StoredVerdict? Known, string Tail, LandResult? Ended)> AnswerAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, EarlyRun? early, CancellationToken ct)
+    {
+        DateTimeOffset? askedAhead = ledger.Now;
+        var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
+        if (run is null)
+        {
+            askedAhead = null;
+            _merged ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
+            run = await RunStableAsync(_merged, check, sub, main, commit, tree, ct, mayStop: true);
+        }
+        CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
+        if (run.Output.StoppedEarly && run.Infra is null)
+        {
+            // Never recorded: a later landing of this tree could excuse its failures, and the tests it left out would never have run.
+            var stopped = new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main);
+            if (!run.Passed && await CountsAsync(repo, sub, check, main, commit, tree, stopped, ct, note: false) is { Count: > 0 } own)
+                return (null, "", Verdict(sub, LandOutcome.Rejected, "red", own, run.Tail, $"check {check.Id} failed"));
+            _merged = await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
+            run = await RunStableAsync(_merged, check, sub, main, commit, tree, ct);
+            CheckRecord.Ran(ledger, sub, check, run, null, options.Literals ?? []);
+            if (run.Output.StoppedEarly)
+                return (null, "", Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id} stopped early though it was not allowed to"));
+        }
+        if (run.Infra is not null)
+            return (null, "", Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
+        verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed, run.Output.TestsRan, main);
+        return (new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main), run.Tail, null);
     }
 
     /// <summary>What the check came to when it ran before this change's turn, on this same main and tree; null when it has to run now.</summary>
