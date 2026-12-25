@@ -12,7 +12,8 @@ namespace Chargehand.Server;
 /// the same step: cores (a width the caller is pinned to) and memory, counted for the next asker until <c>DELETE /v1/admit/leases/{id}</c> or until the lease expires without a sign of its holder
 /// (<c>POST /v1/admit/leases/{id}/renew</c> is that sign, and carries a fresh <c>rss_mb</c>). Owner only. Answers <c>201</c> with the lease when admitted and <c>200</c> with <c>admit: false</c>, the limit and the
 /// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart: ask again).
-/// A <c>heavy</c> ask with <c>lane: "landing"</c> and the landing key (<c>lane_key</c>) goes first: while one refused for cores still asks, other heavy asks outside a lease are refused.</summary>
+/// A <c>heavy</c> ask with <c>lane: "landing"</c> and the landing key (<c>lane_key</c>) goes first: while one refused for cores still asks, other heavy asks outside a lease are refused.
+/// A heavy ask may name its <c>session</c>: the session gets the whole box while no other waits and an equal share while one does (<see cref="LeaseShare"/>, limit <c>share</c>).</summary>
 internal static class ConsoleLease
 {
     public static readonly IReadOnlyList<string> Classes = ["interactive", "build", "test", "heavy"];
@@ -58,6 +59,7 @@ internal static class ConsoleLease
         acquired_at = l.Acquired,
         expires_at = l.ExpiresAt,
         parent_lease_id = l.ParentId,
+        session = l.Session,
     };
 
     private static async Task<IResult> TakeAsync(ConsoleContext c, HttpContext ctx)
@@ -74,7 +76,8 @@ internal static class ConsoleLease
             var claims = ask is { Class: ConsoleAdmit.HeavyClass, Lane: LandingLane };
             var ignored = claims ? LaneRefusal(c, ask.LaneKey) : null;
             var landing = claims && ignored is null ? ask.Holder ?? LandingLane : null;
-            var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup, landing is not null));
+            var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup, landing is not null, ask.Session));
+            var waiter = ask.Class == ConsoleAdmit.HeavyClass && landing is null ? ask.Session : null;
             if (ignored is not null)
             {
                 // Said, not silent: a landing held by the rules of every other ask looks like any wait otherwise.
@@ -89,13 +92,24 @@ internal static class ConsoleLease
                     store.LandingWaits(landing);
                 else if (landing is not null)
                     store.LandingDone(landing);
+                // Only a wait for cores that can end holds the others to their share; a session held to its own share asks nothing of them.
+                if (waiter is not null && answer.Limit == "cpu" && !(ask.MinCores > answer.Host?.Cpus))
+                    store.SessionWaits(waiter, ask.Holder);
+                else if (waiter is not null)
+                    store.SessionServed(waiter, ask.Holder);
                 return Json(answer, StatusCodes.Status200OK);
             }
             if (landing is not null)
                 store.LandingDone(landing);
             else if (ask.Class == ConsoleAdmit.HeavyClass && store.WaitingLandings() is > 0 and var ahead)
+            {
+                if (waiter is not null)
+                    store.SessionWaits(waiter, ask.Holder);
                 return Json(answer with { Admit = false, Limit = "cpu", Detail = $"{ahead} landing(s) wait for cores and go first", GrantedCores = null }, StatusCodes.Status200OK);
-            var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), inCgroup: ask.Cgroup is not null, landing: landing is not null);
+            }
+            if (waiter is not null)
+                store.SessionServed(waiter, ask.Holder);
+            var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), inCgroup: ask.Cgroup is not null, landing: landing is not null, session: ask.Session);
             return Json(answer with { Leases = answer.Leases + 1, LeasedCores = answer.LeasedCores + lease.Cores, LeasedMb = answer.LeasedMb + lease.PendingMb, LeaseId = lease.Id, ExpiresAt = lease.ExpiresAt },
                 StatusCodes.Status201Created);
         }
@@ -135,7 +149,7 @@ internal static class ConsoleLease
         long? cgroupRoom = ask.Cgroup?.RoomMb(reserveMb, live.Where(l => l.InCgroup).Sum(l => l.PendingMb));
         if (cgroupRoom is { } left && left < requestMb)
             return Json(Answer(false, "memory", $"the caller's cgroup has {left} MiB left of its maximum after the {reserveMb} MiB reserve, what it uses and what its leases still grow into, {requestMb} MiB asked", bound: "cgroup", cgroupRoom: cgroupRoom), StatusCodes.Status200OK);
-        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id, inCgroup: ask.Cgroup is not null);
+        var lease = store.Add(ask.Class, ask.Holder, granted, requestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), parent.Id, inCgroup: ask.Cgroup is not null, session: ask.Session);
         return Json(Answer(true, "none", null, granted, lease, cgroupRoom: cgroupRoom), StatusCodes.Status201Created);
     }
 
@@ -166,7 +180,7 @@ internal static class ConsoleLease
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(offered), Encoding.UTF8.GetBytes(held)) ? null : Ignored + "the lane_key does not match";
     }
 
-    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null, string? Lane = null, string? LaneKey = null);
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null, string? Lane = null, string? LaneKey = null, string? Session = null);
 
     private sealed record Read(Ask? Value, string? Problem, bool Present);
 
@@ -196,7 +210,7 @@ internal static class ConsoleLease
                 problems.Add("ttl_seconds must be above 0");
             var cgroup = CgroupReading.Read(root, problems);
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
-                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane"), Text(root, "lane_key")), null, true);
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane"), Text(root, "lane_key"), Text(root, "session") is { Length: > 0 } session ? session : null), null, true);
         }
         catch (JsonException)
         {

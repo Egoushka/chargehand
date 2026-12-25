@@ -5,6 +5,7 @@ using Chargehand.Config;
 using Chargehand.Driven;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
+using Chargehand.Server;
 using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
@@ -309,5 +310,174 @@ public class ConsoleLeaseHeavyTests
 
         Assert.Equal(HttpStatusCode.Created, claimed.Status);
         Assert.Equal("landing lane ignored: driven.admission.landing_key_file is not set", claimed.Body.GetProperty("lane_ignored").GetString());
+    }
+
+    private static object Of(string? session, int width, int min = 1, string? holder = null) => new { @class = "heavy", session, holder, width_cores = width, min_cores = min, request_mb = 10, ttl_seconds = 36000 };
+
+    private static async Task<int> GrantedAsync(ConsoleRig rig, object ask)
+    {
+        var (status, body) = await TakeAsync(rig, ask);
+        Assert.Equal(HttpStatusCode.Created, status);
+        return body.GetProperty("granted_cores").GetInt32();
+    }
+
+    private static async Task RefusedAsync(ConsoleRig rig, object ask, string limit)
+    {
+        var (_, body) = await TakeAsync(rig, ask);
+        Assert.False(body.GetProperty("admit").GetBoolean());
+        Assert.Equal(limit, body.GetProperty("limit").GetString());
+    }
+
+    private static async Task<(IdleHost Host, ConsoleRig Rig)> SharedAsync()
+    {
+        var host = new IdleHost();
+        var rig = await RigAsync(host);
+        host.Step = TimeSpan.FromSeconds(1);
+        return (host, rig);
+    }
+
+    /// <summary>Puts the leases taken so far behind the CPU window, so the grants alone bound the next ask.</summary>
+    private static async Task AgeAsync(IdleHost host, ConsoleRig rig)
+    {
+        host.Step = TimeSpan.FromSeconds(WindowSeconds);
+        await ConsoleRig.Get(rig.Owner, "/v1/admit");
+        host.Step = TimeSpan.FromSeconds(1);
+    }
+
+    [Fact]
+    public async Task A_session_alone_takes_the_whole_box_and_drops_to_an_equal_share_while_another_waits()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var first = await TakeAsync(rig, Of("a", 12, holder: "a1"));
+        await AgeAsync(host, rig);
+        Assert.Equal(12, await GrantedAsync(rig, Of("a", 12, holder: "a2")));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, first);
+
+        await RefusedAsync(rig, Of("a", 12, holder: "a3"), "share");
+        Assert.Equal(12, await GrantedAsync(rig, Of("b", 12, holder: "b1")));
+    }
+
+    [Fact]
+    public async Task A_session_under_its_share_is_granted_only_up_to_it_while_another_waits()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var wide = await TakeAsync(rig, Of("a", 20, holder: "a1"));
+        await TakeAsync(rig, Of("a", 4, holder: "a2"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, wide);
+
+        Assert.Equal(8, await GrantedAsync(rig, Of("a", 20, holder: "a3")));
+    }
+
+    [Fact]
+    public async Task A_waiter_that_stops_asking_holds_nobody_to_a_share()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var wide = await TakeAsync(rig, Of("a", Cores, holder: "a1"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, wide);
+        rig.Clock.Advance(AdmitLeases.LandingSilence + TimeSpan.FromSeconds(1));
+
+        Assert.Equal(Cores, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task An_ask_that_names_no_session_is_outside_the_share()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var wide = await TakeAsync(rig, Of(null, Cores));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, wide);
+
+        Assert.Equal(Cores, await GrantedAsync(rig, Of(null, Cores)));
+    }
+
+    [Fact]
+    public async Task A_session_with_nothing_starts_at_its_minimum_even_above_its_share()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var wide = await TakeAsync(rig, Of("a", Cores, holder: "a1"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, wide);
+
+        Assert.Equal(14, await GrantedAsync(rig, Of("c", 20, min: 14, holder: "c1")));
+    }
+
+    [Fact]
+    public async Task A_waiter_that_was_served_holds_nobody_to_a_share()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var wide = await TakeAsync(rig, Of("a", Cores, holder: "a1"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 4, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, wide);
+        Assert.Equal(4, await GrantedAsync(rig, Of("b", 4, holder: "b1")));
+
+        Assert.Equal(Cores - 4, await GrantedAsync(rig, Of("a", Cores, holder: "a2")));
+    }
+
+    [Fact]
+    public async Task A_session_refused_for_its_share_is_not_a_waiter()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        var first = await TakeAsync(rig, Of("a", 12, holder: "a1"));
+        await AgeAsync(host, rig);
+        var second = await TakeAsync(rig, Of("a", 12, holder: "a2"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, first);
+        await RefusedAsync(rig, Of("a", 12, holder: "a3"), "share");
+        Assert.Equal(12, await GrantedAsync(rig, Of("b", 12, holder: "b1")));
+        await ReleaseAsync(rig, second);
+
+        Assert.Equal(12, await GrantedAsync(rig, Of("b", 12, holder: "b2")));
+    }
+
+    [Fact]
+    public async Task A_landing_is_not_held_to_a_share_when_the_host_gives_no_cpu_pressure()
+    {
+        var (host, rig) = await SharedAsync();
+        await using var _ = rig;
+        host.CpuPressure = null;
+        var wide = await TakeAsync(rig, Of("a", 12, holder: "a1"));
+        await AgeAsync(host, rig);
+        var rest = await TakeAsync(rig, Of("a", 12, holder: "a2"));
+        await AgeAsync(host, rig);
+        await RefusedAsync(rig, Of("b", 12, holder: "b1"), "cpu");
+        await ReleaseAsync(rig, rest);
+
+        Assert.True(wide.Body.GetProperty("admit").GetBoolean());
+        Assert.Equal(12, await GrantedAsync(rig, new { @class = "heavy", session = "a", lane = "landing", lane_key = LaneKey, holder = "land:1", width_cores = 12, min_cores = 1, request_mb = 10, ttl_seconds = 36000 }));
+    }
+
+    private static AdmitLease Held(string session, int cores, bool landing = false) => new($"{session}{cores}", "heavy", null, cores, 10, null, null, default, default, TimeSpan.FromHours(1), Landing: landing, Session: session);
+
+    [Fact]
+    public void Two_sessions_that_wait_with_their_share_in_hand_do_not_hold_each_other_back()
+    {
+        var reading = LeaseShare.For("a", 24, [Held("a", 8), Held("b", 8), Held("c", 2)], ["a", "b"]);
+
+        Assert.Null(reading.Room);
+    }
+
+    [Fact]
+    public void A_landing_does_not_count_against_the_session_it_lands_for()
+    {
+        var reading = LeaseShare.For("a", 24, [Held("a", 4, landing: true), Held("a", 6)], ["b"]);
+
+        Assert.Equal((6, 12, 6), (reading.Room, reading.Share, reading.Held));
     }
 }
