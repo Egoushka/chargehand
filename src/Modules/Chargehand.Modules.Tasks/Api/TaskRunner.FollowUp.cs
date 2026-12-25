@@ -289,7 +289,9 @@ public sealed partial class TaskRunner
             Goal: task.Goal, UpdateReused: !partial && task.From?.Pushed is null, PolicyNote: stack is null && settings.Integration is { } integrator && integrator.Remote(settings.RemoteUrl) is { } repository ? integrator.Describe(repository, partial) : null,
             FallbackBaseBranch: stack?.PullRequestBase is null ? null : settings.BaseBranch,
             Provenance: TaskProvenance.Of(task, run.RunId, spent, ModelOf(run.RunId), settings.ClaudeVersion, settings.Agent), Bare: bare, CiVerifies: CiVerifies, PrePushCheck: PrePushCheck, Identity: settings.Identity,
-            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly, ChangedTestsCommand: settings.Shared?.ChangedTests), ct);
+            MutationShare: settings.Preset.MutationShare, BlindBundles: blindBundles, BlindTask: blindTask, BlindSkipped: blindSkipped, VerifyOnly: task.VerifyOnly, ChangedTestsCommand: settings.Shared?.ChangedTests,
+            // Not onto a pull request that already exists, and not for a blind run, whose next session builds on unpushed commits.
+            KeepFailed: !partial && !bare && !blindTask && blindBundles is null && !task.VerifyOnly && task.From?.Pushed is null), ct);
 
     /// <summary>ADR 0078: under mise the repository's CI verifies. ADR 0075: so it does for a Gradle repository whose session image has no JDK, where the detected command could only fail.</summary>
     private bool CiVerifies => settings.Mise is not null || settings.Shared is { NoJdk: true };

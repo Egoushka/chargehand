@@ -23,7 +23,12 @@ public sealed partial class SqlitePoolStore
         WriteAsync<Enqueued?>((db, tx) =>
         {
             if (request.IdempotencyKey is { } idem && Replay(db, tx, request.Source, idem) is { } first)
+            {
+                // A second session that puts the same task asked too, even when the job has already ended.
+                if (request.ReplyTo is { } again && first.Job is { } known)
+                    AddReply(db, tx, known, again, now);
                 return first;
+            }
             using (var queued = Command(db, tx, "SELECT COUNT(*) FROM items WHERE status = 'queued' AND kind IS NULL;"))
             {
                 // The cap guards the line the starter works through; an item a caller's own session runs is not in it.
@@ -36,6 +41,8 @@ public sealed partial class SqlitePoolStore
                 ("$title", request.Title), ("$body", request.Body), ("$priority", request.Priority),
                 ("$pr", request.PullRequest), ("$at", Stamp(now)), ("$issue", request.Issue), ("$size", request.Size), ("$kind", request.Kind), ("$idem", request.IdempotencyKey)).ExecuteNonQuery();
             var job = CreateJob(db, tx, request, key, now);
+            if (request.ReplyTo is { } replyTo)
+                AddReply(db, tx, job, replyTo, now);
             using var count = Command(db, tx, "SELECT COUNT(*) FROM items WHERE repository = $repo AND area = $area AND status = 'queued' AND kind IS NULL;",
                 ("$repo", request.Repository), ("$area", request.Area));
             var position = request.Kind is null ? Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture) : 0;

@@ -34,6 +34,7 @@ internal static class ConsoleActions
         ConsolePool.Map(app);
         ConsolePoolRead.Map(app);
         ConsolePoolItem.Map(app);
+        ConsolePoolAnswers.Map(app);
         ConsolePoolControl.Map(app);
         ConsoleRung.Map(app, context);
     }

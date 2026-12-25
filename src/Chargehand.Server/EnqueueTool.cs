@@ -63,7 +63,12 @@ public static class EnqueueTool
         if (result.Refusal is { } refusal)
             return new(null, $"{refusal.Code}: {refusal.Message}", refusal.Status == 400 ? EnqueueFailure.Invalid : EnqueueFailure.Refused);
         var item = result.Item!;
-        return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position, item.Replayed, item.Item.Kind, item.Job), null, EnqueueFailure.None);
+        // The same call serves an answer that is already there: today that is a task put again after its job ended.
+        var answer = item is { Replayed: true, Job: { } job } && await pool.AnswerAsync(job, ct).ConfigureAwait(false) is { Ended: true } ended ? ended : null;
+        return new(new Reply(item.Item.Key, item.Item.Repository, item.Item.Area, item.Position, item.Replayed, item.Item.Kind, item.Job, request.ReplyTo)
+        {
+            Answer = answer is null ? null : JsonSerializer.SerializeToElement(ConsolePoolAnswers.Row(answer), Json),
+        }, null, EnqueueFailure.None);
     }
 
     internal static EnqueueRequest? Read(IDictionary<string, JsonElement>? arguments)
@@ -71,7 +76,7 @@ public static class EnqueueTool
         string? Text(string name) => arguments?.TryGetValue(name, out var v) == true && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         bool Wrong(string name, JsonValueKind kind) => arguments?.TryGetValue(name, out var v) == true && v.ValueKind is not JsonValueKind.Null && v.ValueKind != kind;
         if (Wrong("repository", JsonValueKind.String) || Wrong("area", JsonValueKind.String) || Wrong("title", JsonValueKind.String) || Wrong("body", JsonValueKind.String)
-            || Wrong("idempotency_key", JsonValueKind.String) || Wrong("kind", JsonValueKind.String) || Wrong("ask", JsonValueKind.String) || Wrong("acceptance", JsonValueKind.String) || Wrong("priority", JsonValueKind.Number) || Wrong("pull_request", JsonValueKind.Number))
+            || Wrong("idempotency_key", JsonValueKind.String) || Wrong("kind", JsonValueKind.String) || Wrong("ask", JsonValueKind.String) || Wrong("reply_to", JsonValueKind.String) || Wrong("acceptance", JsonValueKind.String) || Wrong("priority", JsonValueKind.Number) || Wrong("pull_request", JsonValueKind.Number))
             return null;
         int? Number(string name)
         {
@@ -83,6 +88,7 @@ public static class EnqueueTool
         {
             Ask = Text("ask"),
             Acceptance = Text("acceptance"),
+            ReplyTo = Text("reply_to"),
         };
     }
 
@@ -92,5 +98,8 @@ public static class EnqueueTool
 
     internal sealed record EnqueueOutcome(Reply? Reply, string? Problem, EnqueueFailure Failure);
 
-    internal sealed record Reply(string Key, string Repository, string Area, int Position, bool Replayed = false, string? Kind = null, string? Job = null);
+    internal sealed record Reply(string Key, string Repository, string Area, int Position, bool Replayed = false, string? Kind = null, string? Job = null, string? ReplyTo = null)
+    {
+        public JsonElement? Answer { get; init; }
+    }
 }

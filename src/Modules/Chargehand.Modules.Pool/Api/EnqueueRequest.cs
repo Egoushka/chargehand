@@ -38,6 +38,9 @@ public sealed record EnqueueRequest(
     /// <summary>What decides that the ask is met, 1–2000 characters: a command, or a sentence someone can check. It is recorded, never run.</summary>
     public string? Acceptance { get; init; }
 
+    /// <summary>The id of the session to tell when the job ends (ADR 0114). A replay with another one adds it.</summary>
+    public string? ReplyTo { get; init; }
+
     /// <summary>The refusal, or null when the request can be written. Messages name the field, never its value.</summary>
     public PoolRefusal? Validate()
     {
@@ -69,6 +72,7 @@ public sealed record EnqueueRequest(
         : IdempotencyKey is { } k && (k.Length is 0 or > 200 || k.Trim() != k) ? Invalid("idempotency_key must be 1 to 200 characters without surrounding spaces")
         : Ask is { } a && (a.Length is 0 or > 200 || a.Trim() != a) ? Invalid("ask must be 1 to 200 characters without surrounding spaces")
         : Acceptance is { } c && (string.IsNullOrWhiteSpace(c) || c.Length > 2000) ? Invalid("acceptance must be 1 to 2000 characters")
+        : ReplyTo is { } to && !PoolPatterns.Session().IsMatch(to) ? Invalid("reply_to must be a session id of 1 to 128 letters, digits and ._:-")
         : null;
 
     private static PoolRefusal Invalid(string message) => new(400, "invalid", message);
@@ -78,4 +82,7 @@ internal static partial class PoolPatterns
 {
     [GeneratedRegex(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
     public static partial Regex Repository();
+
+    [GeneratedRegex(@"^[A-Za-z0-9._:-]{1,128}\z")]
+    public static partial Regex Session();
 }

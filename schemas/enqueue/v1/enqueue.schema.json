@@ -62,6 +62,11 @@
       "maxLength": 200,
       "description": "The caller's own reference to the ask this task comes from (a message, a board row); the task's job carries it"
     },
+    "reply_to": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "description": "The id of the session to tell when the job ends; its answer is offered at GET /v1/pool/answers until it is acknowledged"
+    },
     "acceptance": {
       "type": "string",
       "minLength": 1,

@@ -325,6 +325,25 @@ public class HandoverTests
     }
 
     [Fact]
+    public async Task A_kept_red_branch_is_pushed_without_a_pull_request_and_says_where_it_is()
+    {
+        using var f = new Fixture();
+        var prs = new FakePullRequests();
+        var outcome = await new Handover(new FakeVerifier(exit: 1), prs).RunAsync(f.Input(with: i => i with { KeepFailed = true }), default);
+
+        Assert.Equal((HandoverStatus.NotPushed, ErrorCode.VerificationFailed, true), (outcome.Status, outcome.Error, outcome.Kept));
+        Assert.EndsWith("the work is kept on branch chargehand/run1 (pushed, no pull request)", outcome.Reason);
+        Assert.Equal(outcome.Commit, f.RemoteRef("refs/heads/chargehand/run1"));
+        Assert.Empty(prs.Created);
+
+        using var rejected = new Fixture(rejectAll: true);
+        var lost = await new Handover(new FakeVerifier(exit: 1), prs, pause: (_, _) => Task.CompletedTask).RunAsync(rejected.Input(with: i => i with { KeepFailed = true }), default);
+        Assert.False(lost.Kept);
+        Assert.Contains("the work could not be kept: ", lost.Reason);
+        Assert.StartsWith("the tests failed", lost.Reason);
+    }
+
+    [Fact]
     public async Task A_partial_handover_records_red_verification_and_still_pushes_a_draft()
     {
         using var f = new Fixture();
