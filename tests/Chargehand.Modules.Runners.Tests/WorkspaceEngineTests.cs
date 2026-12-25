@@ -26,7 +26,7 @@ public class WorkspaceEngineTests
         await new DockerCliEngine("/bin/sh", [docker]).PrepareWorkspaceAsync(Spec("/srv/checkouts/r"), default);
         var calls = File.ReadAllLines(log);
         Assert.Equal("volume create --label chargehand.run=run1 chargehand-work-run1", calls[0]);
-        Assert.StartsWith("run --rm --init --name chargehand-prep-run1", calls[1]);
+        Assert.StartsWith("run --cgroup-parent sessionload-runs.slice --oom-score-adj 900 --rm --init --name chargehand-prep-run1", calls[1]);
         Assert.Contains("-v /srv/checkouts/r:/src:ro", calls[1]);
         Assert.DoesNotContain(calls, c => c.StartsWith("volume rm", StringComparison.Ordinal));       // a good preparation keeps the volume for the session
     }

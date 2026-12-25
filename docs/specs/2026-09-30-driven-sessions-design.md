@@ -64,7 +64,7 @@ Rows 1 to 4 are the maintainer's.
 
 The runner listens on the private network only, behind its own bearer key (ADR 0024's pattern), and labels every container `chargehand.run=<id>` so `kill-all` and cleanup work without the server. Its fixed template, per container:
 
-- image by digest from the allowlist; non-root user; `--read-only` root filesystem with a tmpfs for `/tmp`; `--cap-drop ALL`; `--security-opt no-new-privileges`; `--pids-limit` and `--memory` from the preset, and `--cgroup-parent interactive.slice` with no CPU quota (sessions share by capacity weight); no device, no `--privileged`, no host PID, IPC or network mode;
+- image by digest from the allowlist; non-root user; `--read-only` root filesystem with a tmpfs for `/tmp`; `--cap-drop ALL`; `--security-opt no-new-privileges`; `--pids-limit` and `--memory` from the preset, and `--cgroup-parent sessionload-runs.slice` (or another walled slice) with no CPU quota (the slice bounds the cores, weight shares them); no device, no `--privileged`, no host PID, IPC or network mode;
 - mounts: a per-run named volume at `/work` (read-write) and one at `/out` (read-write; the bundle and logs), nothing else, and no Docker socket;
 - network: the per-batch `--internal` network only (decision 10);
 - environment: only the names `start` was given, from a fixed set (`ANTHROPIC_BASE_URL`, the run token, `HTTPS_PROXY`, `CHARGEHAND_MCP_URL`, `CHARGEHAND_RUN_TOKEN`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, toolchain proxies).

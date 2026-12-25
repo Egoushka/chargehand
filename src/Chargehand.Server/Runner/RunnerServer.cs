@@ -18,7 +18,7 @@ namespace Chargehand.Server;
 /// <param name="ApiKey">Required as a bearer token on every route.</param>
 /// <param name="Listen">Loopback unless the runner sits on a private network; then <paramref name="AllowedHosts"/> must name it.</param>
 /// <param name="Options">How the runner looks after the machine it runs on (ADR 0058); null: it does not.</param>
-public sealed record RunnerSettings(int Port, string ApiKey, RunnerPolicy Policy, string Listen = "127.0.0.1", IReadOnlyList<string>? AllowedHosts = null, RunnerOptions? Options = null);
+public sealed record RunnerSettings(int Port, string ApiKey, RunnerPolicy Policy, string Listen = "127.0.0.1", IReadOnlyList<string>? AllowedHosts = null, RunnerOptions? Options = null, string CgroupSlice = WalledSlice.Default);
 
 /// <summary>What a runner on a laptop adds (ADR 0058).</summary>
 /// <param name="KeepAwake">Hold the machine awake (<c>caffeinate</c>) while a session container runs. macOS only.</param>
