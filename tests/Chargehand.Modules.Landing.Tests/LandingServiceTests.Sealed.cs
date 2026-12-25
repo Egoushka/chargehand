@@ -5,14 +5,25 @@ namespace Chargehand.Modules.Landing.Tests;
 public sealed partial class LandingServiceTests
 {
     // Made up throughout: the shape of a file sops seals in dotenv form for an age recipient, with nothing real in it.
-    private const string Cipher = "ENC[AES256_GCM,data:bWFkZXVw,iv:bWFkZXVwaXY=,tag:bWFkZXVwdGFn,type:str]";
-    private const string Recipient = "sops_age__list_0__map_recipient=age1madeup00000000000000000000000000000000000000000000000000000\n";
-    private const string Wrapped = "sops_age__list_0__map_enc=-----BEGIN AGE ENCRYPTED FILE-----\\nbWFkZXVw\\n-----END AGE ENCRYPTED FILE-----\\n\n";
+    private const string Data = "bWFkZXVw";
+    private const string Iv = "bWFkZS11cC1pdi1tYWRlLXVwLWl2LW1hZGUtdXAtaXY=";      // 32 bytes, the nonce sops uses
+    private const string Tag = "bWFkZS11cC10YWctMDAwMA==";                          // 16 bytes
+    private const string Cipher = "ENC[AES256_GCM,data:" + Data + ",iv:" + Iv + ",tag:" + Tag + ",type:str]";
+    private const string Recipient = "sops_age__list_0__map_recipient=age1madeup0000000000000000000000000000000000000000000000000000\n";
     private const string Mac = "sops_mac=" + Cipher + "\n";
     private const string Tail = "sops_lastmodified=2020-01-01T00:00:00Z\nsops_unencrypted_suffix=_unencrypted\nsops_version=3.9.0\n";
-    private const string Values = "#ENC[AES256_GCM,data:bWFkZXVw,iv:bWFkZXVwaXY=,tag:bWFkZXVwdGFn,type:comment]\nMADE_UP=" + Cipher + "\nEMPTY=\n";
-    private const string Sealed = Values + Wrapped + Recipient + Mac + Tail;
+    private const string Comment = "#ENC[AES256_GCM,data:" + Data + ",iv:" + Iv + ",tag:" + Tag + ",type:comment]\n";
+    private const string Values = Comment + "MADE_UP=" + Cipher + "\nEMPTY_VALUE=\n";
     private const string Plain = "made-up-plain-value";
+
+    // The age header one X25519 recipient gets, and the 64 bytes that hold the sealed 32-byte data key.
+    private static readonly string Header = "age-encryption.org/v1\n-> X25519 " + new string('A', 43) + "\n" + new string('B', 43) + "\n--- " + new string('C', 43) + "\n";
+    private static readonly string Wrapped = Armor(Header + new string('k', 64));
+    private static readonly string Sealed = Values + Wrapped + Recipient + Mac + Tail;
+
+    private static string Armor(string body) => "sops_age__list_0__map_enc=-----BEGIN AGE ENCRYPTED FILE-----\\n"
+        + string.Concat(Convert.ToBase64String(System.Text.Encoding.Latin1.GetBytes(body)).Chunk(64).Select(line => new string(line) + "\\n"))
+        + "-----END AGE ENCRYPTED FILE-----\\n\n";
 
     [Fact]
     public async Task A_changed_env_file_that_sops_sealed_whole_lands()
@@ -24,7 +35,15 @@ public sealed partial class LandingServiceTests
 
     public static TheoryData<string, string> NotSealed => new()
     {
-        { "left plain by the suffix rule", Sealed.Replace("EMPTY=", "KEPT_unencrypted=" + Plain, StringComparison.Ordinal) },
+        { "left plain by the suffix rule", Sealed.Replace("EMPTY_VALUE=", "KEPT_unencrypted=" + Plain, StringComparison.Ordinal) },
+        { "a recipient that is not an age key", Sealed.Replace(Recipient, "sops_age__list_0__map_recipient=age1madeupplainvalue\n", StringComparison.Ordinal) },
+        { "an uppercase string read as an empty value", Sealed + "MADEUPSECRET234567=\n" },
+        { "data that is not whole base64", Sealed.Replace("MADE_UP=ENC[AES256_GCM,data:" + Data, "MADE_UP=ENC[AES256_GCM,data:madeupplain", StringComparison.Ordinal) },
+        { "a short iv", Sealed.Replace("MADE_UP=ENC[AES256_GCM,data:" + Data + ",iv:" + Iv, "MADE_UP=ENC[AES256_GCM,data:" + Data + ",iv:" + Data, StringComparison.Ordinal) },
+        { "a short tag", Sealed.Replace("MADE_UP=" + Cipher, "MADE_UP=" + Cipher.Replace(Tag, Data, StringComparison.Ordinal), StringComparison.Ordinal) },
+        { "plain text in a wrapped key body", Sealed.Replace(Wrapped, Armor(Plain), StringComparison.Ordinal) },
+        { "plain text after the sealed key", Sealed.Replace(Wrapped, Armor(Header + new string('k', 64) + Plain), StringComparison.Ordinal) },
+        { "another suffix", Sealed.Replace("suffix=_unencrypted", "suffix=_madeupplainvalue", StringComparison.Ordinal) },
         { "a plain value", Sealed.Replace("MADE_UP=" + Cipher, "MADE_UP=" + Plain, StringComparison.Ordinal) },
         { "text after the ciphertext", Sealed.Replace("MADE_UP=" + Cipher, "MADE_UP=" + Cipher + Plain, StringComparison.Ordinal) },
         { "a plain comment", "# " + Plain + "\n" + Sealed },
@@ -49,6 +68,19 @@ public sealed partial class LandingServiceTests
         Assert.Equal(["stacks/x/.env.enc"], result.Files);
         Assert.Equal("found: secret-file", result.Detail);
         Assert.All(_svc.Ledger.Rows(), row => Assert.DoesNotContain(row.Values.SelectMany(v => v), v => v.Contains(Plain, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("aws", "data:AKIA" + "IOSFODNN7EXAMPLE")]
+    [InlineData("private-term", "data:madeupemployer00")]
+    public async Task The_other_scans_still_read_a_file_that_is_sealed_whole(string kind, string data)
+    {
+        _svc = NewService(new GitMirror(), ["madeupemployer"]);
+        var content = Sealed.Replace("MADE_UP=ENC[AES256_GCM,data:" + Data, "MADE_UP=ENC[AES256_GCM," + data, StringComparison.Ordinal);
+
+        var result = await _svc.SubmitAsync(Change("other", ("stacks/x/.env.enc", content))).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(("scan", "found: " + kind), (result.Reason, result.Detail));
     }
 
     [Fact]
