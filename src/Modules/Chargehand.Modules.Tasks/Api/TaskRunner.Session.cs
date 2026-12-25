@@ -244,7 +244,7 @@ public sealed partial class TaskRunner
         // An ended task takes no more events (TaskMachine.Refusal): a follow-up's container is tracked by the follow-up.
         if (!followUp)
             await RecordAsync(task.Id, new TaskContainerStarted(container));
-        Publish(task.Id, RunEventKind.ContainerStarted, detail, s => s with { Branch = branch });
+        Publish(task.Id, RunEventKind.ContainerStarted, detail, s => s with { Branch = branch, Model = ModelOf(runId) });
         return container;
     }
 

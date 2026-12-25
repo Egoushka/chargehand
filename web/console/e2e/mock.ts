@@ -10,7 +10,7 @@ import {
   learnReport,
   RETRO_TEXT,
 } from '../src/testing/learning';
-import { poolServer } from '../src/testing/pool';
+import { type PoolScenario, poolServer } from '../src/testing/pool';
 import { routerBody } from '../src/testing/router';
 import * as st from '../src/testing/start';
 import * as sw from '../src/testing/sweep';
@@ -30,6 +30,8 @@ export interface Options {
   empty?: boolean;
   /** Answer `/v1/learn` and the finished batch runs with the records of Analytics and Learning. */
   insight?: boolean;
+  /** What the Pool screen's server starts from; the default is one worker and three waiting items. */
+  pool?: PoolScenario;
 }
 
 /** Answers every /v1 call from the fixtures, and records what was asked. */
@@ -61,7 +63,7 @@ export async function mockApi(page: Page, options: Options = {}): Promise<Mock> 
           : [fx.run(fx.BATCH_A, {}, now), fx.run(fx.BATCH_B, { tokens: 205_000 }, now)];
     if (pathname.startsWith('/v1/pool/')) {
       if (options.account) return route.fulfill({ status: 403, json: { errors: ['owner only'] } });
-      pool = pool ?? poolServer({}, now);
+      pool = pool ?? poolServer(options.pool ?? {}, now);
       const reply = pool(pathname, request.method(), body);
       if (reply) return route.fulfill({ status: reply[0], json: reply[1] });
     }

@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { me } from '../../testing/fixtures';
-import { poolControl, poolItem, poolItems } from '../../testing/pool';
+import { busyPool, poolControl, poolItem, poolItems } from '../../testing/pool';
 import { renderConsole } from '../../testing/render';
 import { serveApi } from '../../testing/server';
-import { queueGroups, stepPriority } from './model';
+import { plainWindows, queueGroups, stepPriority } from './model';
 
 const open = async (scenario = {}) => {
   const api = serveApi(scenario);
@@ -17,17 +17,91 @@ const writes = (api: ReturnType<typeof serveApi>, path: string) =>
   api.calls.filter((c) => c.method !== 'GET' && c.path === path);
 
 describe('the Pool screen', () => {
-  it('lists the workers, the waiting items by scope with their reason, and what finished today', async () => {
+  it('lists the workers with what they do, the waiting scopes with their reason, and how today ended', async () => {
     await open();
-    const now = screen.getByRole('region', { name: 'Now' });
-    expect(within(now).getByText('example/app · api')).toBeTruthy();
-    expect(within(now).getByText('18.4k tokens')).toBeTruthy();
+    const running = screen.getByRole('region', { name: 'Running' });
+    expect(within(running).getByText('example/app · api')).toBeTruthy();
+    expect(within(running).getByText('Answer 404 for a missing user')).toBeTruthy();
+    expect(within(running).getByText('18.4k tokens')).toBeTruthy();
+    expect(within(running).getByText('14 turns')).toBeTruthy();
+    expect(within(running).getByText('Moving')).toBeTruthy();
+    expect(within(running).getByText(/Measured on 854 silences/)).toBeTruthy();
     const waiting = screen.getByRole('region', { name: 'Waiting' });
-    expect(within(waiting).getByText('Fix the typo in the readme')).toBeTruthy();
+    expect(within(waiting).getByText('Next: Fix the typo in the readme')).toBeTruthy();
     expect(within(waiting).getByText(/waits: the ration is used up/)).toBeTruthy();
     expect(
-      within(screen.getByRole('region', { name: 'Done today' })).getByText('Bump a dependency'),
+      within(screen.getByRole('region', { name: 'Finished today' })).getByText('Bump a dependency'),
     ).toBeTruthy();
+  });
+
+  it('counts and marks the running batches the pool does not carry', async () => {
+    const items = poolItems({
+      others: [
+        {
+          id: 'run-9',
+          run_id: 'run-9',
+          kind: 'batch',
+          repository: 'example/infra',
+          title: 'Rotate the logs',
+          task_id: 'w-0',
+          retry_of: 'run-8/w-0',
+          items: 1,
+        },
+      ],
+    });
+    await open({ pool: { items } });
+    const running = screen.getByRole('region', { name: 'Running' });
+    expect(within(running).getByText('Retried batch')).toBeTruthy();
+    expect(within(running).getByText('Rotate the logs')).toBeTruthy();
+    expect(screen.getByText(/^2 running/)).toBeTruthy();
+  });
+
+  it('opens a worker for its events and stops it only after asking', async () => {
+    const api = await open();
+    const head = () => screen.getByRole('button', { name: /Answer 404 for a missing user/ });
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(head());
+    expect(head().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Open its batch' }).getAttribute('href')).toContain(
+      'run-20260101-090000-aaaaaa',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop the worker on example/app · api' }));
+    const cancelPath = '/v1/runs/run-20260101-090000-aaaaaa/cancel';
+    expect(writes(api, cancelPath)).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the worker' }));
+    await waitFor(() => expect(writes(api, cancelPath)).toHaveLength(1));
+  });
+
+  it('moves between rows with j and k and closes them with Escape', async () => {
+    await open();
+    fireEvent.keyDown(document.body, { key: 'j' });
+    const worker = screen.getByRole('button', { name: /Answer 404 for a missing user/ });
+    expect(document.activeElement).toBe(worker);
+    fireEvent.click(worker);
+    fireEvent.keyDown(document.body, { key: 'j' });
+    expect(document.activeElement?.textContent).toContain('example/app · docs');
+    fireEvent.keyDown(document.body, { key: 'k' });
+    expect(document.activeElement).toBe(worker);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(worker.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('filters every list by repository, and the waiting one by its cause', async () => {
+    await open({ pool: { items: busyPool() } });
+    const waiting = () => screen.getByRole('region', { name: 'Waiting' });
+    expect(within(waiting()).getByText('160')).toBeTruthy();
+    fireEvent.click(
+      within(waiting()).getByRole('button', { name: '40 · the last start was refused' }),
+    );
+    expect(within(waiting()).getByText('40')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Repository' }), {
+      target: { value: 'example/infra' },
+    });
+    expect(within(waiting()).getByText('40')).toBeTruthy();
+    const running = screen.getByRole('region', { name: 'Running' });
+    expect(within(running).getByText('Quiet 4m 12s')).toBeTruthy();
+    expect(within(running).queryByText('example/app · api')).toBeNull();
   });
 
   it('says a worker is not measured yet instead of showing 0 tokens', async () => {
@@ -35,7 +109,7 @@ describe('the Pool screen', () => {
     await open({
       pool: { items: { ...items, workers: items.workers.map(({ tokens: _, ...w }) => w) } },
     });
-    const now = screen.getByRole('region', { name: 'Now' });
+    const now = screen.getByRole('region', { name: 'Running' });
     expect(within(now).getByText('tokens not measured yet')).toBeTruthy();
     expect(within(now).queryByText(/\b0 tokens/)).toBeNull();
   });
@@ -53,13 +127,15 @@ describe('the Pool screen', () => {
 
   it('sets the ration only when Set ration is pressed, and auto sends null', async () => {
     const api = await open();
-    const slider = () => screen.getByRole('slider', { name: /Ration/ }) as HTMLInputElement;
-    expect(slider().disabled).toBe(true);
+    const slider = () => screen.queryByRole('slider', { name: /Ration/ });
+    expect(slider()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set ration' })).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Auto ration' }));
     await waitFor(() => expect(writes(api, '/v1/pool/control')).toHaveLength(1));
     expect(writes(api, '/v1/pool/control')[0]?.body).toEqual({ ration_percent: 100 });
-    await waitFor(() => expect(slider().disabled).toBe(false));
-    fireEvent.change(slider(), { target: { value: '40' } });
+    fireEvent.change(await screen.findByRole('slider', { name: /Ration/ }), {
+      target: { value: '40' },
+    });
     expect(writes(api, '/v1/pool/control')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Set ration' }));
     await waitFor(() => expect(writes(api, '/v1/pool/control')).toHaveLength(2));
@@ -69,8 +145,19 @@ describe('the Pool screen', () => {
     expect(writes(api, '/v1/pool/control')[2]?.body).toEqual({ ration_percent: null });
   });
 
+  it('says in the open row why a worker is called stuck, from the measured silences', async () => {
+    await open({ pool: { items: busyPool() } });
+    const running = screen.getByRole('region', { name: 'Running' });
+    expect(within(running).queryByText(/earlier silences/)).toBeNull();
+    fireEvent.click(within(running).getByRole('button', { name: /Stuck\?/ }));
+    expect(
+      within(running).getByText(/Of 854 earlier silences that ended, 99% were over/),
+    ).toBeTruthy();
+  });
+
   it('holds an area, lists it under Held, and releases it', async () => {
     const api = await open();
+    expect(screen.queryByRole('region', { name: 'Held' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hold example/infra · ci' }));
     const held = await screen.findByRole('button', { name: 'Release example/infra · ci' });
     expect(writes(api, '/v1/pool/scopes/hold')[0]?.body).toEqual({
@@ -86,6 +173,7 @@ describe('the Pool screen', () => {
 
   it('raises and lowers an item one step', async () => {
     const api = await open();
+    fireEvent.click(screen.getByRole('button', { name: /^example\/app · docs/ }));
     fireEvent.click(
       screen.getByRole('button', { name: 'Raise priority of Fix the typo in the readme' }),
     );
@@ -156,6 +244,10 @@ describe('the Pool screen for an account', () => {
 });
 
 describe('the pool queue model', () => {
+  it('names a subscription window by its length', () => {
+    expect(plainWindows('the seven_day window has 62% left')).toBe('the 7-day window has 62% left');
+  });
+
   it('steps a priority by ten and keeps it from 0 to 100', () => {
     expect(stepPriority(50, 1)).toBe(60);
     expect(stepPriority(95, 1)).toBe(100);
