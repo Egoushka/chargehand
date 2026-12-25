@@ -38,9 +38,21 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
                 {
                     askedAhead = null;
                     dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
-                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct, mayStop: true);
                 }
                 CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
+                if (run.Output.StoppedEarly && run.Infra is null)
+                {
+                    // Never recorded: a later landing of this tree could excuse its failures, and the tests it left out would never have run.
+                    var stopped = new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main);
+                    if (!run.Passed && await CountsAsync(repo, sub, check, main, commit, tree, stopped, ct, note: false) is { Count: > 0 } own)
+                        return Done(Verdict(sub, LandOutcome.Rejected, "red", own, run.Tail, $"check {check.Id} failed"));
+                    dir = await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
+                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
+                    CheckRecord.Ran(ledger, sub, check, run, null, options.Literals ?? []);
+                    if (run.Output.StoppedEarly)
+                        return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id} stopped early though it was not allowed to"));
+                }
                 if (run.Infra is not null)
                     return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
                 verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed, run.Output.TestsRan, main);
@@ -75,12 +87,14 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs, _tests.Contains(true) ? true : _tests.Count == 0 || _tests.Contains(null) ? null : false);
 
     /// <summary>The failing tests that are this change's own: those not already red on main, plus any test whose path the change touches.</summary>
-    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct)
+    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct, bool note = true)
     {
         var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
         var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, ct);
         var changed = await repo.ChangedAsync(main, commit, ct);
         var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal) || p.EndsWith("/" + f, StringComparison.Ordinal))).ToList();
+        if (!note)
+            return [.. failed.Except(excluded)];
         if (excluded.Count > 0)
             await FileAsync(sub, check, excluded, main, ct);
         _excluded.AddRange(excluded);
@@ -125,9 +139,11 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
-    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false)
     {
         var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
+        if (mayStop)   // the runner reads from the kept outputs which tests are likeliest to fail, and may end at one that stands
+            env["LAND_STOP_EARLY"] = options.Root;
         string? last = null;
         for (; ; )
         {

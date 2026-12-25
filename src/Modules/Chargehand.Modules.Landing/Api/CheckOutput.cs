@@ -13,7 +13,13 @@ internal sealed partial record CheckOutput(string Files, int? Selected, int? Reu
     /// <summary>Whether the check had at least one test to answer for, run now or taken from the store; null when the output does not say.</summary>
     public bool? TestsRan { get; private init; }
 
-    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text) };
+    /// <summary>The check ended at a failure and left tests unrun, as LAND_STOP_EARLY lets it: it says nothing about those.</summary>
+    public bool StoppedEarly { get; private init; }
+
+    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text), StoppedEarly = Stopped().IsMatch(text) };
+
+    [GeneratedRegex(@"^stopped early: ", RegexOptions.Multiline)]
+    private static partial Regex Stopped();
 
     /// <summary>One check may call the test tool more than once, so one call that selected a test is enough and "none" needs every call to say so.</summary>
     private static bool? AnyTest(string text)

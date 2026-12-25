@@ -4,6 +4,37 @@ namespace Chargehand.Modules.Landing.Tests;
 
 public sealed partial class LandingServiceTests
 {
+    /// <summary>The check fails on main too, and stops there when it is allowed to: what it left out must run before that failure is excused.</summary>
+    [Theory]
+    [InlineData("fine.txt", LandOutcome.Landed)]
+    [InlineData("broken.txt", LandOutcome.Rejected)]
+    public async Task An_excused_failure_never_lands_with_tests_that_did_not_run(string file, LandOutcome expected)
+    {
+        const string Check = "echo '=== test_old.py'; if [ -n \"$LAND_STOP_EARLY\" ]; then echo 'stopped early: a failure stands, so 1 test file(s) did not run: test_new.py'; "
+            + "elif [ -f broken.txt ]; then echo '=== test_new.py'; fi; exit 1";
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+
+        var result = await svc.SubmitAsync(Change("stops", (file, "1")) with { Checks = [new("unit", Check)] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(["test_old.py"], result.Excluded);
+        if (expected == LandOutcome.Rejected)
+            Assert.Equal(["test_new.py"], result.FailedTests);
+    }
+
+    [Fact]
+    public async Task A_check_that_stopped_at_the_changes_own_failure_is_red_at_once_and_leaves_no_verdict()
+    {
+        const string Check = "if [ -f mine.txt ]; then echo '=== test_mine.py'; [ -n \"$LAND_STOP_EARLY\" ] && echo 'stopped early: a failure stands, so 1 test file(s) did not run: test_b.py'; exit 1; fi";
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+
+        var result = await svc.SubmitAsync(Change("own", ("mine.txt", "1")) with { Checks = [new("unit", Check)] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
+        Assert.Equal(["test_mine.py"], result.FailedTests);
+        Assert.DoesNotContain("\"passed\":\"false\"", await File.ReadAllTextAsync(Path.Combine(_dir.Path, "svc", "verdicts.jsonl")));
+    }
+
     [Fact]
     public async Task A_pass_keeps_the_commit_its_tests_were_picked_against()
     {
