@@ -107,4 +107,66 @@ public class ConsoleLeaseHeavyTests
         Assert.Equal(HttpStatusCode.Created, after.Status);
         Assert.Equal(13, after.Body.GetProperty("granted_cores").GetInt32());
     }
+
+    private static object Landing => new { @class = "heavy", lane = "landing", holder = "land:1", width_cores = 13, min_cores = 1, request_mb = 10, ttl_seconds = 36000 };
+
+    private static async Task ReleaseAsync(ConsoleRig rig, (HttpStatusCode Status, JsonElement Body) lease) =>
+        Assert.Equal(HttpStatusCode.NoContent, (await rig.Owner.DeleteAsync($"/v1/admit/leases/{lease.Body.GetProperty("lease_id").GetString()}")).StatusCode);
+
+    [Fact]
+    public async Task A_refused_landing_gets_the_cores_that_come_free_before_an_ask_that_polls_first()
+    {
+        var host = new IdleHost();
+        await using var rig = await RigAsync(host);
+        host.Step = TimeSpan.FromSeconds(1);
+        var wide = await TakeAsync(rig, new { @class = "heavy", width_cores = Cores, min_cores = 1, request_mb = 10, ttl_seconds = 36000 });
+        host.Step = TimeSpan.FromSeconds(WindowSeconds);
+        await ConsoleRig.Get(rig.Owner, "/v1/admit");
+        host.Step = TimeSpan.FromSeconds(1);
+        var landing = await TakeAsync(rig, Landing);
+        await ReleaseAsync(rig, wide);
+
+        var other = await TakeAsync(rig, Heavy);
+        var landed = await TakeAsync(rig, Landing);
+        var next = await TakeAsync(rig, Heavy);
+
+        Assert.False(landing.Body.GetProperty("admit").GetBoolean());
+        Assert.False(other.Body.GetProperty("admit").GetBoolean());
+        Assert.Contains("go first", other.Body.GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.Created, landed.Status);
+        Assert.Equal(HttpStatusCode.Created, next.Status);
+    }
+
+    [Fact]
+    public async Task A_landing_that_stops_asking_holds_nothing()
+    {
+        var host = new IdleHost();
+        await using var rig = await RigAsync(host);
+        var wide = await TakeAsync(rig, new { @class = "heavy", width_cores = Cores, min_cores = 1, request_mb = 10, ttl_seconds = 36000 });
+        var landing = await TakeAsync(rig, Landing);
+        await ReleaseAsync(rig, wide);
+
+        host.Step = TimeSpan.FromSeconds(2 * WindowSeconds);
+        var other = await TakeAsync(rig, Heavy);
+
+        Assert.False(landing.Body.GetProperty("admit").GetBoolean());
+        Assert.Equal(HttpStatusCode.Created, other.Status);
+    }
+
+    [Fact]
+    public async Task A_waiting_landing_does_not_hold_back_a_run_inside_a_lease_or_an_agent_start()
+    {
+        var host = new IdleHost();
+        await using var rig = await RigAsync(host);
+        var wide = await TakeAsync(rig, new { @class = "heavy", width_cores = Cores, min_cores = 1, request_mb = 10, ttl_seconds = 36000 });
+        host.Step = TimeSpan.FromSeconds(1);
+        var landing = await TakeAsync(rig, Landing);
+
+        var inside = await TakeAsync(rig, new { @class = "heavy", width_cores = 2, min_cores = 1, ttl_seconds = 60, parent_lease_id = wide.Body.GetProperty("lease_id").GetString() });
+        var agent = await TakeAsync(rig, new { @class = "interactive", width_cores = 1, min_cores = 1, request_mb = 10, ttl_seconds = 60 });
+
+        Assert.False(landing.Body.GetProperty("admit").GetBoolean());
+        Assert.Equal(HttpStatusCode.Created, inside.Status);
+        Assert.Equal(HttpStatusCode.Created, agent.Status);
+    }
 }

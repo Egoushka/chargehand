@@ -9,7 +9,8 @@ namespace Chargehand.Server;
 /// <summary>The claim behind admission. <c>GET /v1/admit</c> only peeks, so several callers asking at once were all told yes. <c>POST /v1/admit/leases</c> asks and, when the answer is yes, takes the claim in
 /// the same step: cores (a width the caller is pinned to) and memory, counted for the next asker until <c>DELETE /v1/admit/leases/{id}</c> or until the lease expires without a sign of its holder
 /// (<c>POST /v1/admit/leases/{id}/renew</c> is that sign, and carries a fresh <c>rss_mb</c>). Owner only. Answers <c>201</c> with the lease when admitted and <c>200</c> with <c>admit: false</c>, the limit and the
-/// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart: ask again).</summary>
+/// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart: ask again).
+/// A <c>heavy</c> ask with <c>lane: "landing"</c> goes first: while one refused for cores still asks, other heavy asks outside a lease are refused.</summary>
 internal static class ConsoleLease
 {
     public static readonly IReadOnlyList<string> Classes = ["interactive", "build", "test", "heavy"];
@@ -69,8 +70,20 @@ internal static class ConsoleLease
             if (ask.ParentId is not null)
                 return TakeInside(c, ask);
             var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup));
+            var landing = ask is { Class: ConsoleAdmit.HeavyClass, Lane: LandingLane } ? ask.Holder ?? LandingLane : null;
             if (!answer.Admit)
+            {
+                // Only a wait for cores is held for a landing: other runs ending does not lift a halt or a memory limit of its own cgroup.
+                if (landing is not null && answer.Limit == "cpu" && !(ask.MinCores > answer.Host?.Cpus))
+                    store.LandingWaits(landing);
+                else if (landing is not null)
+                    store.LandingDone(landing);
                 return Json(answer, StatusCodes.Status200OK);
+            }
+            if (landing is not null)
+                store.LandingDone(landing);
+            else if (ask.Class == ConsoleAdmit.HeavyClass && store.WaitingLandings() is > 0 and var ahead)
+                return Json(answer with { Admit = false, Limit = "cpu", Detail = $"{ahead} landing(s) wait for cores and go first", GrantedCores = null }, StatusCodes.Status200OK);
             var lease = store.Add(ask.Class, ask.Holder, answer.GrantedCores ?? ask.Cores, answer.RequestMb, ask.RssMb, ask.Pid, store.TtlFor(ask.Class, ask.Ttl), inCgroup: ask.Cgroup is not null);
             return Json(answer with { Leases = answer.Leases + 1, LeasedCores = answer.LeasedCores + lease.Cores, LeasedMb = answer.LeasedMb + lease.PendingMb, LeaseId = lease.Id, ExpiresAt = lease.ExpiresAt },
                 StatusCodes.Status201Created);
@@ -115,7 +128,10 @@ internal static class ConsoleLease
         return Json(Answer(true, "none", null, granted, lease, cgroupRoom: cgroupRoom), StatusCodes.Status201Created);
     }
 
-    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null);
+    /// <summary>The <c>lane</c> of a heavy ask that checks a change on its way to main: it goes ahead of the other heavy asks.</summary>
+    private const string LandingLane = "landing";
+
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null, string? Lane = null);
 
     private sealed record Read(Ask? Value, string? Problem, bool Present);
 
@@ -145,7 +161,7 @@ internal static class ConsoleLease
                 problems.Add("ttl_seconds must be above 0");
             var cgroup = CgroupReading.Read(root, problems);
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
-                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup), null, true);
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane")), null, true);
         }
         catch (JsonException)
         {

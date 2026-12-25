@@ -80,7 +80,7 @@ internal static class ConsoleAdmit
         return Shown(new AdmitBody(true, "none", null, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, granted, CgroupRoomMb: cgroupRoom), measure);
     }
 
-    private const string HeavyClass = "heavy";
+    internal const string HeavyClass = "heavy";
 
     /// <summary>Cores a heavy lease may still be granted: the host's cores less those granted to the live heavy leases (leases inside another are part of it). Null when the ask is not a heavy lease or the host does not say its cores.</summary>
     private static int? HeavyRoom(string? kind, LeaseAsk? ask, int? cpus, IReadOnlyList<AdmitLease> leases) =>
