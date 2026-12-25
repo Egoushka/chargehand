@@ -9,7 +9,7 @@ namespace Chargehand.Modules.Landing.Tests;
 
 /// <summary>S3 merge by lookup in the landing service: a merged tree whose affected pure units all have signed passing records skips its checks
 /// with zero test runs and records a proof-lookup stage; every uncertain or negative case keeps the existing CheckSet behaviour.</summary>
-public sealed class LandingProofLookupTests : IDisposable
+public sealed partial class LandingProofLookupTests : IDisposable
 {
     private const string Repo = "owner/app";
     private static readonly LandingCheck Unit = new("unit", "run-tests");
