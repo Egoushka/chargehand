@@ -542,4 +542,13 @@ public class ConsoleLeaseHeavyTests
 
         Assert.Equal((6, 12, 6), (reading.Room, reading.Share, reading.Held));
     }
+
+    [Fact]
+    public void ASessionsOwnWaitDoesNotHoldItToAShare()
+    {
+        var reading = LeaseShare.For("a", 24, [Held("a", 4), Held("b", 8)], ["a"]);
+
+        Assert.Null(reading.Room);
+        Assert.Equal(0, reading.Waiting);
+    }
 }
