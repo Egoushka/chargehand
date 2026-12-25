@@ -206,19 +206,36 @@ public class ConsoleLeaseHeavyTests
     }
 
     [Theory]
-    [InlineData(50.0, "CPU pressure 50 %")]
-    [InlineData(90.0, "CPU pressure 90 %")]
-    [InlineData(null, "waiting for load")] // no reading: the rules of every other ask
-    public async Task A_landing_waits_on_a_pressed_cpu_and_on_a_host_that_cannot_say(double? pressure, string detail)
+    [InlineData(50.0, Cores)]
+    [InlineData(90.0, 0)]
+    public async Task The_only_landing_starts_on_a_saturated_box_and_the_next_one_waits(double pressure, int idle)
     {
-        var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = pressure };
+        var host = new IdleHost { Load = 5 * Cores, CpuPressure = pressure, Idle = idle, Niced = Cores - idle };
+        await using var rig = await RigAsync(host);
+
+        var first = await TakeAsync(rig, LandingOf(1));
+        var second = await TakeAsync(rig, LandingOf(2));
+        await rig.Owner.DeleteAsync($"/v1/admit/leases/{first.Body.GetProperty("lease_id").GetString()}");
+        var afterRelease = await TakeAsync(rig, LandingOf(2));
+
+        Assert.Equal(HttpStatusCode.Created, first.Status);
+        Assert.Equal(Cores / 6, first.Body.GetProperty("granted_cores").GetInt32());
+        Assert.False(second.Body.GetProperty("admit").GetBoolean());
+        Assert.StartsWith($"CPU pressure {pressure:0} %", second.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Created, afterRelease.Status);
+    }
+
+    [Fact]
+    public async Task A_landing_on_a_host_that_cannot_say_its_pressure_waits_by_the_rules_of_every_other_ask()
+    {
+        var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = null };
         await using var rig = await RigAsync(host);
 
         var landing = await TakeAsync(rig, Landing);
 
         Assert.False(landing.Body.GetProperty("admit").GetBoolean());
         Assert.Equal("cpu", landing.Body.GetProperty("limit").GetString());
-        Assert.StartsWith(detail, landing.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith("waiting for load", landing.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -252,12 +269,13 @@ public class ConsoleLeaseHeavyTests
     }
 
     [Fact]
-    public async Task A_core_held_by_niced_work_is_not_free_to_a_landing()
+    public async Task A_core_held_by_niced_work_is_not_free_to_a_second_landing()
     {
         var host = new IdleHost { Idle = 0, Niced = 6, CpuPressure = 30 };
         await using var rig = await RigAsync(host);
 
-        var landing = await TakeAsync(rig, Landing);
+        await TakeAsync(rig, LandingOf(1));
+        var landing = await TakeAsync(rig, LandingOf(2));
 
         Assert.False(landing.Body.GetProperty("admit").GetBoolean());
         Assert.StartsWith("0 cores free", landing.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
