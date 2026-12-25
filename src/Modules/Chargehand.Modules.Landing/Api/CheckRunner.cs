@@ -253,11 +253,15 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     private const int MostFindings = 200;
 
     /// <summary>One id per line a failed check printed above its FAIL line. Numbers that stand alone are left out, so a finding that only moved is the same
-    /// one, and a line printed twice is two ids, so one more of the same is a new one.</summary>
+    /// one, and a line printed twice is two ids, so one more of the same is a new one. What follows the runner's summary (stderr, which carries no FAIL line)
+    /// may belong to any failed check, so it counts as a finding of each: homelab's policy check reports a stale render there only.</summary>
     private static List<string> ScriptFindings(string text)
     {
-        List<string> ids = [], said = [];
-        foreach (var line in text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
+        List<string> ids = [], said = [], names = [];
+        var end = ScriptSummary().Matches(text).Last();
+        IEnumerable<string> Each(string name, List<string> lines) =>
+            lines.GroupBy(l => l, StringComparer.Ordinal).SelectMany(g => g.Select((l, n) => name + Finding + l + (n == 0 ? "" : $" ({n + 1})")));
+        foreach (var line in text[..end.Index].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
         {
             if (!ScriptLine().IsMatch(line))
             {
@@ -267,12 +271,15 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             if (ScriptCheck().Match(line) is { Success: true } m)
             {
                 var name = NoTest + m.Groups[1].Value;
-                ids.AddRange(said.Count is 0 or > MostFindings
-                    ? [name]
-                    : said.GroupBy(l => l, StringComparer.Ordinal).SelectMany(g => g.Select((l, n) => name + Finding + l + (n == 0 ? "" : $" ({n + 1})"))));
+                names.Add(name);
+                ids.AddRange(said.Count is 0 or > MostFindings ? [name] : Each(name, said));
             }
             said.Clear();
         }
+        var after = text[(end.Index + end.Length)..].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !SlotLine().IsMatch(l))
+            .Select(l => "after the summary: " + Number().Replace(l, "#")).ToList();
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+            ids.AddRange(after.Count > MostFindings ? [name] : Each(name, after));
         return ids;
     }
 
@@ -358,6 +365,10 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     [GeneratedRegex(@"^(?:PASS|FAIL|SKIP|WIDEN|STOP) +\S")]
     private static partial Regex ScriptLine();
+
+    // heavy-slot's own words on stderr while a check waits for room: how often it says them differs from run to run
+    [GeneratedRegex(@"^(?:load-gate|heavy-slot|admission): ")]
+    private static partial Regex SlotLine();
 
     [GeneratedRegex(@"\b\d+\b")]
     private static partial Regex Number();

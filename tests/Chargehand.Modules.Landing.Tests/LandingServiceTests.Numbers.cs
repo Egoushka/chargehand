@@ -198,6 +198,22 @@ public sealed partial class LandingServiceTests
         Assert.Contains(why, result.Detail, StringComparison.Ordinal);
     }
 
+    /// <summary>homelab's policy check: `ok` rows on stdout, and a stale render reported on stderr, after the runner's summary.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("[ -f new.sh ] && echo \"events render is stale\" >&2;", false)]
+    public async Task What_a_check_says_on_stderr_is_a_finding_too(string more, bool lands)
+    {
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        var check = new LandingCheck("unit", $"sh -c 'echo \"load-gate: admitted after $$s\" >&2; echo \"ok  ports\"; echo \"ghgate render is stale\" >&2; {more} echo \"FAIL policy\"; echo; echo \"9 passed, 1 failed, 0 skipped\"; exit 1'");
+
+        var result = await svc.SubmitAsync(Change("render", ("new.sh", "x\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(lands ? LandOutcome.Landed : LandOutcome.Rejected, result.Outcome);
+        if (!lands)
+            Assert.Contains("events render is stale", result.Detail, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("echo \"In new.sh line 3:\"; echo \"FAIL shellcheck\";", "that main does not have")]
     [InlineData("echo \"FAIL shellcheck\";", "nobody can tell")]
