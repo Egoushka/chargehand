@@ -3,8 +3,9 @@ using Chargehand.Modules.Landing.Api;
 
 namespace Chargehand.Modules.Landing.Engine;
 
-/// <summary>The outcome of a landing's checks: a verdict to return (red or held), or null to go on; what was excluded as already red on main; runs started.</summary>
-internal sealed record CheckOutcome(LandResult? Verdict, IReadOnlyList<string> Excluded, int Runs);
+/// <summary>The outcome of a landing's checks: a verdict to return (red or held), or null to go on; what was excluded as already red on main; runs started;
+/// whether any check had a test to answer for (null: not known).</summary>
+internal sealed record CheckOutcome(LandResult? Verdict, IReadOnlyList<string> Excluded, int Runs, bool? TestsRan);
 
 /// <summary>Runs a landing's checks on a checkout of the merged commit, once per tree: a check that has a verdict for this tree is not run again, a test
 /// that is red on main and not touched by the change does not count against it (and is filed once), and an infra error is retried here, never returned.
@@ -15,13 +16,14 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     public string Lane { get; init; } = "";
 
     private int _runs;
+    private string? _merged;   // the checkout of the merged commit, made for the first check that runs
     private readonly List<string> _excluded = [];
+    private readonly List<bool?> _tests = [];
 
     public async Task<CheckOutcome> RunAsync(ServiceRepo repo, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, EarlyRun? early = null)
     {
         if (sub.Checks.Count == 0)
-            return new CheckOutcome(null, [], 0);
-        string? dir = null;
+            return new CheckOutcome(null, [], 0, false);
         var ran = false;
         List<string> untested = [];
         foreach (var check in sub.Checks)
@@ -30,22 +32,13 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
-                DateTimeOffset? askedAhead = ledger.Now;
-                var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
-                if (run is null)
-                {
-                    askedAhead = null;
-                    dir ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
-                    run = await RunStableAsync(dir, check, sub, main, commit, tree, ct);
-                }
-                CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
-                if (run.Infra is not null)
-                    return Done(Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
-                verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed);
-                (known, tail) = (new StoredVerdict(run.Passed, run.Failed), run.Tail);
+                (known, tail, var ended) = await AnswerAsync(repo, sub, check, main, commit, tree, early, ct);
+                if (ended is not null)
+                    return Done(ended);
             }
             else
                 CheckRecord.Known(ledger, sub, check, known.Passed);
+            _tests.Add(known!.TestsRan);
             if (known.Passed || known.Failed.Count > 0)
                 ran = true;
             else
@@ -56,6 +49,36 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         if (!ran)
             return Done(Verdict(sub, LandOutcome.Held, "could-not-test", [], "", string.Join('\n', untested)));
         return Done(null);
+    }
+
+    /// <summary>Runs a check that has no verdict for this tree and records what it came to; or the result that ends the landing here.</summary>
+    private async Task<(StoredVerdict? Known, string Tail, LandResult? Ended)> AnswerAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, EarlyRun? early, CancellationToken ct)
+    {
+        DateTimeOffset? askedAhead = ledger.Now;
+        var run = early is null ? null : await EarlyAsync(early, sub, check, ct);
+        if (run is null)
+        {
+            askedAhead = null;
+            _merged ??= await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
+            run = await RunStableAsync(_merged, check, sub, main, commit, tree, ct, mayStop: true);
+        }
+        CheckRecord.Ran(ledger, sub, check, run, askedAhead, options.Literals ?? []);
+        if (run.Output.StoppedEarly && run.Infra is null)
+        {
+            // Never recorded: a later landing of this tree could excuse its failures, and the tests it left out would never have run.
+            var stopped = new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main);
+            if (!run.Passed && await CountsAsync(repo, sub, check, main, commit, tree, stopped, ct, note: false) is { Count: > 0 } own)
+                return (null, "", Verdict(sub, LandOutcome.Rejected, "red", own, run.Tail, $"check {check.Id} failed"));
+            _merged = await repo.CheckoutAsync(options.Root, sub.Repo, commit, Lane + "merged", ct);
+            run = await RunStableAsync(_merged, check, sub, main, commit, tree, ct);
+            CheckRecord.Ran(ledger, sub, check, run, null, options.Literals ?? []);
+            if (run.Output.StoppedEarly)
+                return (null, "", Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id} stopped early though it was not allowed to"));
+        }
+        if (run.Infra is not null)
+            return (null, "", Verdict(sub, LandOutcome.Held, "infra", [], run.Tail, $"check {check.Id}: {run.Infra} twice in a row"));
+        verdicts.Record(sub.Repo, tree, check, run.Passed, run.Failed, run.Output.TestsRan, main);
+        return (new StoredVerdict(run.Passed, run.Failed, run.Output.TestsRan, main), run.Tail, null);
     }
 
     /// <summary>What the check came to when it ran before this change's turn, on this same main and tree; null when it has to run now.</summary>
@@ -69,15 +92,17 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         return run;
     }
 
-    private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs);
+    private CheckOutcome Done(LandResult? verdict) => new(verdict, [.. _excluded], _runs, _tests.Contains(true) ? true : _tests.Count == 0 || _tests.Contains(null) ? null : false);
 
     /// <summary>The failing tests that are this change's own: those not already red on main, plus any test whose path the change touches.</summary>
-    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct)
+    private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct, bool note = true)
     {
         var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
         var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, ct);
         var changed = await repo.ChangedAsync(main, commit, ct);
-        var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal))).ToList();
+        var excluded = failed.Where(f => baseline.Contains(f) && !changed.Any(p => f.Contains(p, StringComparison.Ordinal) || p.EndsWith("/" + f, StringComparison.Ordinal))).ToList();
+        if (!note)
+            return [.. failed.Except(excluded)];
         if (excluded.Count > 0)
             await FileAsync(sub, check, excluded, main, ct);
         _excluded.AddRange(excluded);
@@ -122,9 +147,11 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
-    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct)
+    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false)
     {
         var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
+        if (mayStop)   // the runner reads from the kept outputs which tests are likeliest to fail, and may end at one that stands
+            env["LAND_STOP_EARLY"] = options.Root;
         string? last = null;
         for (; ; )
         {

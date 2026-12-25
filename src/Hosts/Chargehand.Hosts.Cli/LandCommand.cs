@@ -39,7 +39,7 @@ internal static class LandCommand
             Statuses = new GhCommitStatuses(),
             CheckAhead = 3,     // a starting value: `ws land flow` shows how long a queue still waits
         };
-        var service = new LandingService(options, new GitMirror(), runner, new WhBoardReporter(), boardPoster: new WhBoardPoster());
+        var service = new LandingService(options, new GitMirror(), runner, new KeptBoardReporter(root), boardPoster: new WhBoardPoster());
         runner.SilenceLimit = service.NormalLimit;
         var back = service.Recover();
         if (back > 0)
@@ -92,29 +92,6 @@ internal static class LandCommand
     {
         var i = Array.IndexOf(args, name);
         return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
-    }
-}
-
-/// <summary>Files one board item per red test set through <c>wh board add</c>; the service has already checked it was not filed before.</summary>
-internal sealed class WhBoardReporter : IBaselineReporter
-{
-    public async Task FileAsync(string repo, string check, IReadOnlyList<string> failed, string mainCommit, CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo("wh") { RedirectStandardOutput = true, RedirectStandardError = true };
-        string[] args =
-        [
-            "board", "add", "--kind", "task", "--title", $"{repo}: {check} is red on main ({failed[0]}{(failed.Count > 1 ? $" and {failed.Count - 1} more" : "")})",
-            "--how", $"Fix or quarantine: {string.Join(", ", failed)} fail on {mainCommit[..Math.Min(10, mainCommit.Length)]} of {repo}. Landings exclude them until fixed. Done when {check} passes on main.",
-            "--priority", "normal",
-        ];
-        foreach (var a in args)
-            psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("could not start wh");
-        var err = p.StandardError.ReadToEndAsync(ct);
-        await p.StandardOutput.ReadToEndAsync(ct);
-        await p.WaitForExitAsync(ct);
-        if (p.ExitCode != 0)
-            throw new InvalidOperationException("wh board add failed: " + (await err).Trim());
     }
 }
 

@@ -124,6 +124,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
     {
         var (main, merged, remote) = (start.Main, start.Merged!, start.Remote);
         var runs = 0;
+        bool? testsRan = null;
         IReadOnlyList<string> excluded = [];
         var changed = await repo.ChangedAsync(main, merged.Commit!, ct);
         var proof = await _proofLookup.LookupAsync(repo, sub, main, merged.Commit!, changed, ct);
@@ -138,9 +139,10 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             var checks = await new CheckSet(options, runner, reporter, verdicts, ledger) { Lane = Lane(forced) }
                 .RunAsync(repo, sub, main, merged.Commit!, merged.Tree!, ct, early);
             if (checks.Verdict is not null)
-                return new Step(checks.Verdict with { TestRuns = checks.Runs }, null);
+                return new Step(checks.Verdict with { TestRuns = checks.Runs, TestsRan = checks.TestsRan }, null);
             runs = checks.Runs;
             excluded = checks.Excluded;
+            testsRan = checks.TestsRan;
         }
         for (; ; )
         {
@@ -149,7 +151,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             {
                 now = await repo.MainAsync(ct);
                 if (now == main)
-                    return await PushAsync(repo, sub, forced, new Checked(main, merged.Commit!, runs, excluded), remote, lastRemote, ct);
+                    return await PushAsync(repo, sub, forced, new Checked(main, merged.Commit!, runs, excluded, testsRan), remote, lastRemote, ct);
             }
             // A forced landing went under this one while it was checked: the checks stand. Statuses may only be posted for a commit whose checks ran, and
             // any other move of main is one the checks have not seen on purpose: then everything runs again on the new main.
@@ -170,7 +172,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
     }
 
     /// <summary>A commit ready to go out: the main it goes onto and what its checks came to.</summary>
-    private sealed record Checked(string Main, string Commit, int Runs, IReadOnlyList<string> Excluded);
+    private sealed record Checked(string Main, string Commit, int Runs, IReadOnlyList<string> Excluded, bool? TestsRan);
 
     /// <summary>Saves the commit and advances main. The caller holds the turn and has seen that main is still the one the commit goes onto.</summary>
     private async Task<Step> PushAsync(ServiceRepo repo, LandSubmission sub, bool forced, Checked ready, string? remote, string? lastRemote, CancellationToken ct)
@@ -198,7 +200,7 @@ internal sealed class LandingRun(LandingOptions options, ILandingMirror? mirror,
             return new Step(null, remote);
         if (forced)
             _turn.Forced(ready.Commit, ready.Main);
-        return new Step(Result(sub, LandOutcome.Landed, "landed", ready.Commit, mirrorState, excluded: ready.Excluded, runs: ready.Runs, baseRef: ready.Main), null);
+        return new Step(Result(sub, LandOutcome.Landed, "landed", ready.Commit, mirrorState, excluded: ready.Excluded, runs: ready.Runs, baseRef: ready.Main) with { TestsRan = ready.TestsRan }, null);
     }
 
     private async Task<SyncResult> SyncAsync(ServiceRepo repo, LandSubmission sub, CancellationToken ct)

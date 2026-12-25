@@ -57,6 +57,10 @@ public sealed record LandResult(
     /// <summary>The pre-landing main commit a landed change was applied to; null for verdicts that landed nothing. Consumers use it as
     /// the range base for all commits the landing added (including derive commits).</summary>
     public string? Base { get; init; }
+
+    /// <summary>Whether the checks had at least one test to answer for, also when their verdict was reused for the same tree. False when none of them
+    /// selected a test or the landing declared no check; null when not known. <see cref="TestRuns"/> counts checks and does not say this.</summary>
+    public bool? TestsRan { get; init; }
 }
 
 /// <summary>Where a test that is red on main, and not touched by the change, is reported: one board item per distinct red test, filed once.</summary>

@@ -230,11 +230,13 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         return string.Join('\n', lines.Skip(Math.Max(0, lines.Length - 40))).Trim();
     }
 
-    /// <summary>Failing test ids from the formats the owner's repos print: pytest, dotnet test, cargo test, node:test / TAP.</summary>
+    /// <summary>Failing test ids from the formats the owner's repos print: pytest, unittest, dotnet test, cargo test, node:test / TAP, and the files <c>ws test</c>
+    /// and a repo's own <c>tests/run.sh</c> name. Only a test's own name counts: "(failures=1)" was one until 2026-12-25, so a change that broke one test was let
+    /// through on any main where one other test was red.</summary>
     internal static IReadOnlyList<string> FailedIds(string text)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), CargoQuiet(), Tap(), NodeSpec() })
+        foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), CargoQuiet(), Tap(), NodeSpec(), Unittest(), WsTestFile(), ScriptFile() })
             foreach (Match m in rx.Matches(text))
                 ids.Add(m.Groups[1].Value.Trim());
         return [.. ids];
@@ -272,7 +274,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         return [.. args.Select(a => a.Replace("{base}", env.GetValueOrDefault("LAND_BASE", ""), StringComparison.Ordinal).Replace("{head}", env.GetValueOrDefault("LAND_HEAD", ""), StringComparison.Ordinal))];
     }
 
-    [GeneratedRegex(@"^FAILED (\S+)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^FAILED ([^\s(]\S*)", RegexOptions.Multiline)]
     private static partial Regex Pytest();
 
     [GeneratedRegex(@"^\s*Failed (\S+) \[", RegexOptions.Multiline)]
@@ -289,6 +291,16 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     private static partial Regex Tap();
 
     // node --test's spec reporter: a failed test or file is a line that starts with the cross, its time in brackets at the end
-    [GeneratedRegex(@"^\s*\u2716 (.+?)(?: \(\d[\d.]*ms\))?\s*$", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*\u2716 (?!failing tests:)(.+?)(?: \(\d[\d.]*ms\))?\s*$", RegexOptions.Multiline)]
     private static partial Regex NodeSpec();
+
+    [GeneratedRegex(@"^(?:FAIL|ERROR): \S+ \(([\w.]+)\)", RegexOptions.Multiline)]
+    private static partial Regex Unittest();
+
+    // the heading over each file whose failure stood when it was run again alone
+    [GeneratedRegex(@"^=== (\S+\.\w+)(?: \[.*\])?\r?$", RegexOptions.Multiline)]
+    private static partial Regex WsTestFile();
+
+    [GeneratedRegex(@"^FAIL +(\S+/\S+\.(?:sh|py|mjs))\b", RegexOptions.Multiline)]
+    private static partial Regex ScriptFile();
 }

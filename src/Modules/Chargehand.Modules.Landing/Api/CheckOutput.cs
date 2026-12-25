@@ -10,7 +10,27 @@ internal sealed partial record CheckOutput(string Files, int? Selected, int? Reu
 {
     public static CheckOutput Unknown { get; } = new("unknown", null, null, null, null);
 
-    public static CheckOutput Read(string text)
+    /// <summary>Whether the check had at least one test to answer for, run now or taken from the store; null when the output does not say.</summary>
+    public bool? TestsRan { get; private init; }
+
+    /// <summary>The check ended at a failure and left tests unrun, as LAND_STOP_EARLY lets it: it says nothing about those.</summary>
+    public bool StoppedEarly { get; private init; }
+
+    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text), StoppedEarly = Stopped().IsMatch(text) };
+
+    [GeneratedRegex(@"^stopped early: ", RegexOptions.Multiline)]
+    private static partial Regex Stopped();
+
+    /// <summary>One check may call the test tool more than once, so one call that selected a test is enough and "none" needs every call to say so.</summary>
+    private static bool? AnyTest(string text)
+    {
+        var selected = Counts().Matches(text).Select(m => Number(m, 1)).Concat(PassLine().Matches(text).Select(m => Number(m, 2))).ToList();
+        if (selected.Any(n => n > 0))
+            return true;
+        return selected.Count > 0 || NoTest().IsMatch(text) ? false : null;
+    }
+
+    private static CheckOutput Numbers(string text)
     {
         var gate = Last(Gate(), text) is { } g ? Number(g, 1) : null;
         if (Last(Counts(), text) is { } c)     // the one line made for this: it stands alone
@@ -38,6 +58,9 @@ internal sealed partial record CheckOutput(string Files, int? Selected, int? Reu
 
     [GeneratedRegex(@"^([0-9]+) of ([0-9]+) test files pass", RegexOptions.Multiline)]
     private static partial Regex PassLine();
+
+    [GeneratedRegex(@"\bno test file is affected\b|^No test files found", RegexOptions.Multiline)]
+    private static partial Regex NoTest();
 
     [GeneratedRegex(@"^cached ([0-9]+) of ([0-9]+) test files from the store", RegexOptions.Multiline)]
     private static partial Regex Cached();
