@@ -1,6 +1,21 @@
 # Changelog
 
 
+## v0.27.0 (2026-12-25)
+
+### Features
+- **pool:** The pool answers the session that put a job, and keeps a finished branch whose tests fail (#1435)
+- **lease:** A session drops to an equal share of the cores while others wait (#1438)
+- **landing:** Skip a landing's checks only when every affected unit has a passing record
+
+### Fixes
+- **landing:** Keep a landing's statuses across a service restart and its run count on a refused push (#1434)
+- **landing:** A forced landing does not wait behind a running one
+- **landing:** A change that only deletes or renames a covered file runs its checks
+- **landing:** A call to GitHub has a time limit (#1437)
+
+
+
 ## v0.26.0 (2026-12-25)
 
 ### Features
