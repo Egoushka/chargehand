@@ -205,13 +205,26 @@ public sealed partial class LandingServiceTests
     public async Task What_a_check_says_on_stderr_is_a_finding_too(string more, bool lands)
     {
         var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
-        var check = new LandingCheck("unit", $"sh -c 'echo \"load-gate: admitted after $$s\" >&2; echo \"ok  ports\"; echo \"ghgate render is stale\" >&2; {more} echo \"FAIL policy\"; echo; echo \"9 passed, 1 failed, 0 skipped\"; exit 1'");
+        const string Warn = "for i in $(ls); do echo \"time=$(date +%FT%T.%NZ) level=WARN msg=\\\"yq: merge anchors\\\"\" >&2; done;";   // one line more with the change's new file, and never the same time
+        var check = new LandingCheck("unit", $"sh -c 'echo \"load-gate: admitted after $$s\" >&2; echo \"ok  ports\"; echo \"$(date +%FT%T.%NZ) ghgate render is stale\" >&2; {Warn} {more} echo \"FAIL policy\"; echo; echo \"9 passed, 1 failed, 0 skipped\"; exit 1'");
 
         var result = await svc.SubmitAsync(Change("render", ("new.sh", "x\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(lands ? LandOutcome.Landed : LandOutcome.Rejected, result.Outcome);
         if (!lands)
             Assert.Contains("events render is stale", result.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>A count line on stderr is a tool's own: it neither hides what stderr said before it nor says how many checks failed.</summary>
+    [Fact]
+    public void The_runners_summary_is_the_one_on_stdout()
+    {
+        const string Out = "ok  ports\nFAIL policy\n\n9 passed, 1 failed, 0 skipped\n";
+
+        var ids = ProcessCheckRunner.FailedIds(Out + "\nrender of 12a is stale\n3 passed, 0 failed, 0 skipped\nlevel=ERROR msg=x\n", Out.Length);
+
+        Assert.Equal(["check policy | after the summary: # passed, # failed, # skipped", "check policy | after the summary: level=ERROR msg=x",
+            "check policy | after the summary: render of #a is stale", "check policy | ok  ports"], ids);
     }
 
     [Theory]

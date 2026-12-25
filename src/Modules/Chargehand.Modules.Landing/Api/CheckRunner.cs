@@ -148,10 +148,11 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             // A read that does not honour the cancel must not hold the verdict: what was read by now stands.
             await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
             string text;
+            int own;
             lock (stdout)
                 lock (stderr)
-                    text = stdout + "\n" + stderr;
-            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed) with { Output = CheckOutput.Read(text) });
+                    (text, own) = (stdout + "\n" + stderr, stdout.Length);
+            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed, own) with { Output = CheckOutput.Read(text) });
         }
         catch (Win32Exception e)
         {
@@ -201,12 +202,12 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         }
     }
 
-    internal static CheckRun Judge(int exit, string text, TimeSpan elapsed)
+    internal static CheckRun Judge(int exit, string text, TimeSpan elapsed, int? stdout = null)
     {
         var tail = Tail(text);
         if (exit == 0)
             return new CheckRun(true, [], tail, null, elapsed);
-        var failed = FailedIds(text);
+        var failed = FailedIds(text, stdout);
         var infra = InfraOf(exit, text, failed.Count > 0);
         return new CheckRun(false, infra is null ? failed : [], tail, infra, elapsed);
     }
@@ -234,15 +235,16 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
     /// <summary>Failing test ids from the formats the owner's repos print: pytest, unittest, dotnet test, cargo test, node:test / TAP, and the files <c>ws test</c>
     /// and a repo's own <c>tests/run.sh</c> name. Only a test's own name counts: "(failures=1)" was one until 2026-12-25, so a change that broke one test was let
     /// through on any main where one other test was red.</summary>
-    internal static IReadOnlyList<string> FailedIds(string text)
+    /// <param name="stdout">How much of the text is standard output (null: all of it). The runner's own summary is only looked for there.</param>
+    internal static IReadOnlyList<string> FailedIds(string text, int? stdout = null)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var rx in new[] { Pytest(), Dotnet(), Cargo(), CargoQuiet(), Tap(), NodeSpec(), Unittest(), WsTestFile(), ScriptFile() })
             foreach (Match m in rx.Matches(text))
                 ids.Add(m.Groups[1].Value.Trim());
         // only when the runner counts more failures than files: a failed script may print such lines of its own
-        if (ScriptSummary().Matches(text).LastOrDefault() is { } sum && int.Parse(sum.Groups[1].Value, CultureInfo.InvariantCulture) > ScriptFile().Matches(text).Select(m => m.Groups[1].Value).Distinct().Count())
-            ids.UnionWith(ScriptFindings(text));
+        if (ScriptSummary().Matches(text[..(stdout ?? text.Length)]).LastOrDefault() is { } sum && int.Parse(sum.Groups[1].Value, CultureInfo.InvariantCulture) > ScriptFile().Matches(text).Select(m => m.Groups[1].Value).Distinct().Count())
+            ids.UnionWith(ScriptFindings(text, sum));
         return [.. ids];
     }
 
@@ -254,11 +256,11 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     /// <summary>One id per line a failed check printed above its FAIL line. Numbers that stand alone are left out, so a finding that only moved is the same
     /// one, and a line printed twice is two ids, so one more of the same is a new one. What follows the runner's summary (stderr, which carries no FAIL line)
-    /// may belong to any failed check, so it counts as a finding of each: homelab's policy check reports a stale render there only.</summary>
-    private static List<string> ScriptFindings(string text)
+    /// may belong to any failed check, so it counts as a finding of each: homelab's policy check reports a stale render there only. A
+    /// logger's own line below error level is no finding, and every digit is left out there: such lines carry a time, which no two runs share.</summary>
+    private static List<string> ScriptFindings(string text, Match end)
     {
         List<string> ids = [], said = [], names = [];
-        var end = ScriptSummary().Matches(text).Last();
         IEnumerable<string> Each(string name, List<string> lines) =>
             lines.GroupBy(l => l, StringComparer.Ordinal).SelectMany(g => g.Select((l, n) => name + Finding + l + (n == 0 ? "" : $" ({n + 1})")));
         foreach (var line in text[..end.Index].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0))
@@ -276,8 +278,8 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             }
             said.Clear();
         }
-        var after = text[(end.Index + end.Length)..].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !SlotLine().IsMatch(l))
-            .Select(l => "after the summary: " + Number().Replace(l, "#")).ToList();
+        var after = text[(end.Index + end.Length)..].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !SlotLine().IsMatch(l) && !QuietLog().IsMatch(l))
+            .Select(l => "after the summary: " + Digits().Replace(l, "#")).ToList();
         foreach (var name in names.Distinct(StringComparer.Ordinal))
             ids.AddRange(after.Count > MostFindings ? [name] : Each(name, after));
         return ids;
@@ -372,4 +374,11 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
 
     [GeneratedRegex(@"\b\d+\b")]
     private static partial Regex Number();
+
+    [GeneratedRegex(@"\d+")]
+    private static partial Regex Digits();
+
+    // logfmt, as yq writes it; a line whose level is error stays a finding
+    [GeneratedRegex(@"^(?:time=\S+ )?level=(?:WARN|INFO|DEBUG) ", RegexOptions.IgnoreCase)]
+    private static partial Regex QuietLog();
 }
