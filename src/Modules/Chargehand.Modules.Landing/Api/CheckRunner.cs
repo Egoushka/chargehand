@@ -8,7 +8,13 @@ namespace Chargehand.Modules.Landing.Api;
 /// <summary>What one check run came to. <see cref="Infra"/> is set when the run could not tell pass from fail (the process was killed, a resource ran
 /// out): the service retries that itself and never hands it to the agent as red.</summary>
 /// <param name="Failed">The failing test ids the output names; empty when the check failed without naming any.</param>
-public sealed record CheckRun(bool Passed, IReadOnlyList<string> Failed, string Tail, string? Infra, TimeSpan Elapsed);
+public sealed record CheckRun(bool Passed, IReadOnlyList<string> Failed, string Tail, string? Infra, TimeSpan Elapsed)
+{
+    /// <summary>What the whole output says about the run's own work; the tail does not always reach it.</summary>
+    internal CheckOutput Output { get; init; } = CheckOutput.Unknown;
+
+    internal DateTimeOffset? Began { get; init; }
+}
 
 public interface ICheckRunner
 {
@@ -144,7 +150,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             lock (stdout)
                 lock (stderr)
                     text = stdout + "\n" + stderr;
-            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed));
+            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed) with { Output = CheckOutput.Read(text) });
         }
         catch (Win32Exception e)
         {

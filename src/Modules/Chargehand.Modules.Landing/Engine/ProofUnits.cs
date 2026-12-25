@@ -70,7 +70,7 @@ internal static partial class ProofUnits
     public static bool GateEnabled(ProofToml doc)
     {
         foreach (var key in doc.Proof.Keys)
-            if (key != "gate")
+            if (key is not ("gate" or "unchecked"))
                 throw new FormatException($"tests/units.toml: unknown [proof] key {key}");
         return ProofToml.Bool(doc.Proof, "gate", false);
     }

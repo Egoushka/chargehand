@@ -9,6 +9,8 @@ public sealed class LandingLedger(string path, TimeProvider? clock = null)
     private readonly JsonLines _file = new(path);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
+    internal DateTimeOffset Now => _clock.GetUtcNow();
+
     public void Append(string kind, string id, string repo, IReadOnlyDictionary<string, string[]>? fields = null)
     {
         var row = new Dictionary<string, string[]>

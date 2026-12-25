@@ -69,6 +69,22 @@ public sealed class LandingForcedLaneTests : IDisposable
     }
 
     [Fact]
+    public async Task A_forced_change_is_not_listed_as_something_a_checked_one_waited_behind()
+    {
+        var slow = _svc.SubmitAsync(Change("slow", "a.txt", "ONE\ntwo\nthree\n"));
+        await _runner.Checking.Task.WaitAsync(Hang);
+        var next = _svc.SubmitAsync(Change("next", "c.txt", "new\n"));
+        await _svc.SubmitAsync(Forced("forced", "b.txt", "alpha\nbeta\nGAMMA\n")).WaitAsync(Hang);
+
+        _runner.PassChecks.SetResult();
+        await slow.WaitAsync(Hang);
+        await next.WaitAsync(Hang);
+
+        var row = Assert.Single(_svc.Ledger.Rows("stage", "next"), r => r["what"][0] == "check");
+        Assert.Equal(["slow"], row["behind"]);
+    }
+
+    [Fact]
     public async Task A_forced_change_that_arrives_during_a_push_waits_for_that_push()
     {
         _mirror.HoldFirstPush = true;

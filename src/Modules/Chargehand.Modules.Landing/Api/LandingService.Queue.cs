@@ -31,6 +31,13 @@ public sealed partial class LandingService
                 Items.AddAfter(after, p);
         }
 
+        /// <summary>Puts it first, whatever its rank: it had its turn when the service stopped.</summary>
+        public void ToFront(string id)
+        {
+            if (Items.FirstOrDefault(p => p.Sub.Id == id) is { } p && Items.Remove(p))
+                Items.AddFirst(p);
+        }
+
         public bool Running { get; set; }
 
         /// <summary>The one taken off the queue last: until it has its merged commit it still counts as waiting for the plan ahead.</summary>

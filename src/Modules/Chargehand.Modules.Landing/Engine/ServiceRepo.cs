@@ -66,6 +66,10 @@ internal sealed class ServiceRepo(string dir, string branch)
     public Task<string> DiffAsync(string from, string to, CancellationToken ct) =>
         GitAsync(ct, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", from, to);
 
+    /// <summary>The content of the file at <paramref name="path"/> in <paramref name="commit"/>; null when the commit has no file there.</summary>
+    public async Task<string?> ContentAsync(string commit, string path, CancellationToken ct) =>
+        await TryAsync(null, ct, "cat-file", "blob", $"{commit}:{path}") is { ExitCode: 0 } found ? found.Stdout : null;
+
     public async Task<IReadOnlyList<string>> ChangedAsync(string from, string to, CancellationToken ct) =>
         (await GitAsync(ct, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 

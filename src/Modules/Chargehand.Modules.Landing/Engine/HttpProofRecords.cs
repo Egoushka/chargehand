@@ -199,7 +199,8 @@ internal sealed class HttpProofRecords : IProofRecords
                 return ProofRecord.Missing;
             if (!root.TryGetProperty("v", out var v) || v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var version) || version != 2)
                 return ProofRecord.Missing;
-            if (!StringIs(root, "kind", "unit") || !StringIs(root, "claimed_repo", repo) || !StringIs(root, "key", key))
+            // GitHub owner and repository names are case-insensitive: the prover signs "Owner/name", a submission may say "owner/name".
+            if (!StringIs(root, "kind", "unit") || !StringIs(root, "claimed_repo", repo, StringComparison.OrdinalIgnoreCase) || !StringIs(root, "key", key))
                 return ProofRecord.Missing;
             if (!root.TryGetProperty("verdict", out var verdict) || verdict.ValueKind != JsonValueKind.String)
                 return ProofRecord.Missing;
@@ -216,8 +217,8 @@ internal sealed class HttpProofRecords : IProofRecords
         }
     }
 
-    private static bool StringIs(JsonElement root, string name, string expected) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && string.Equals(value.GetString(), expected, StringComparison.Ordinal);
+    private static bool StringIs(JsonElement root, string name, string expected, StringComparison comparison = StringComparison.Ordinal) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && string.Equals(value.GetString(), expected, comparison);
 
     private static string? RecordHash(byte[] actionResult)
     {

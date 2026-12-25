@@ -292,19 +292,30 @@ public sealed partial class LandingProofLookupTests : IDisposable
         public Exception? ImageError { get; set; }
         public Exception? LookupError { get; set; }
 
+        /// <summary>When set, the next lookup waits for it, after saying that it began.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
+        public TaskCompletionSource Looking { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Task<ProofImage> ImageAsync(CancellationToken ct)
         {
             ImageCalls++;
             return ImageError is { } e ? throw e : Task.FromResult(Image);
         }
 
-        public Task<ProofRecord> LookupAsync(string key, string repo, byte[] publicKey, CancellationToken ct)
+        public async Task<ProofRecord> LookupAsync(string key, string repo, byte[] publicKey, CancellationToken ct)
         {
+            if (Hold is { } hold)
+            {
+                Hold = null;
+                Looking.TrySetResult();
+                await hold.Task.WaitAsync(ct);
+            }
             LookupCalls++;
             Keys.Add(key);
             Repos.Add(repo);
             PublicKeys.Add(publicKey);
-            return LookupError is { } e ? throw e : Task.FromResult(Result);
+            return LookupError is { } e ? throw e : Result;
         }
     }
 
@@ -312,9 +323,22 @@ public sealed partial class LandingProofLookupTests : IDisposable
     {
         public int Calls { get; private set; }
 
+        public int Derives { get; private set; }
+
+        /// <summary>What a derive command does in the checkout; derives are not counted as checks.</summary>
+        public Action<string>? OnDerive { get; set; }
+
         public Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
         {
-            Calls++;
+            if (check.Command == "derive")
+            {
+                Derives++;
+                OnDerive?.Invoke(dir);
+            }
+            else
+            {
+                Calls++;
+            }
             return Task.FromResult(new CheckRun(true, [], "ok", null, TimeSpan.Zero));
         }
     }

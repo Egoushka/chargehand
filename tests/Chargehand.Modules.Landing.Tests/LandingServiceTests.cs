@@ -9,7 +9,7 @@ namespace Chargehand.Modules.Landing.Tests;
 
 /// <summary>The landing service end to end over real git: a bare "remote" stands for GitHub, the service holds its own main, agents are clones that push
 /// their commit to the service's store and wait for a verdict.</summary>
-public sealed class LandingServiceTests : IDisposable
+public sealed partial class LandingServiceTests : IDisposable
 {
     private const string Repo = "owner/app";
     private static readonly LandingCheck Unit = new("unit", "run-tests");

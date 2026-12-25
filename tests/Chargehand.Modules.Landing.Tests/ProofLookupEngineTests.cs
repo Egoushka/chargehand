@@ -25,9 +25,12 @@ public sealed class ProofLookupEngineTests
         ["v1"] = ("eyJrZXkiOiJrMSIsInZlcmRpY3QiOiJwYXNzIiwibmV0d29ya2VkIjpmYWxzZSwidiI6MSwia2luZCI6InVuaXQiLCJjbGFpbWVkX3JlcG8iOiJvd25lci9hcHAifQ==", "6QzVaMCnaXZXbbJ8kEYwe8aT9mtchhzbC8LfDDuQhZcfsQCH91apUYmMElp8msh6cfy6XJ4bUNGs1DQuoVTrDA=="),
         ["attest"] = ("eyJrZXkiOiJrMSIsInZlcmRpY3QiOiJwYXNzIiwibmV0d29ya2VkIjpmYWxzZSwidiI6Miwia2luZCI6ImF0dGVzdCIsImNsYWltZWRfcmVwbyI6Im93bmVyL2FwcCJ9", "msQnnj75ZNVtTj8Ln3L5FlBcheqjMgH+psYpI+uUZ5u3+rfcL0gcNJpSTXP1MXh9mjlDaZK8+j6E0so41b0SBQ=="),
         ["bad_verdict"] = ("eyJrZXkiOiJrMSIsInZlcmRpY3QiOiJtYXliZSIsIm5ldHdvcmtlZCI6ZmFsc2UsInYiOjIsImtpbmQiOiJ1bml0IiwiY2xhaW1lZF9yZXBvIjoib3duZXIvYXBwIn0=", "8Rd1ToRBK6V/IhQ3VdUyZU3LcaB8+UV2487iGwUbX4J0g/vRLS75oAnA9dfWVfjsCENCOsKhCIXnyXsT8tA0Dw=="),
+        // signed with a second throwaway key (OtherPub): claimed_repo spells the owner as GitHub does, "Egoushka/chargehand"
+        ["owner_case"] = ("eyJrZXkiOiJrMSIsInZlcmRpY3QiOiJwYXNzIiwibmV0d29ya2VkIjpmYWxzZSwidiI6Miwia2luZCI6InVuaXQiLCJjbGFpbWVkX3JlcG8iOiJFZ291c2hrYS9jaGFyZ2VoYW5kIn0=", "9hzsLnZSoDSVTTuWXWaTJTu7rCY1ieMMaipmpf0bPWGIXj95VIQytCAuRy5U3vAA+EzU+qPJXWYmvrhkPGjXCw=="),
     };
 
     private static readonly byte[] Pub = Convert.FromBase64String(PubB64);
+    private static readonly byte[] OtherPub = Convert.FromBase64String("S2d9wvbcm0Ugg8nZ+sk6WFlLKVDZ05eZkL87kSfIA6U=");
 
     [Fact]
     public void Ed25519_verifies_the_rfc8032_vectors()
@@ -372,6 +375,18 @@ public sealed class ProofLookupEngineTests
         Assert.Equal(ProofRecord.Missing, await records.LookupAsync("k1", "owner/app", Pub, CancellationToken.None));
         store.PutRecord("k1", "pass", badProtobuf: true);
         Assert.Equal(ProofRecord.Missing, await records.LookupAsync("k1", "owner/app", Pub, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_record_counts_for_its_repository_however_the_owner_and_name_are_capitalised()
+    {
+        var store = new Store();
+        store.PutRecord("k1", "owner_case");
+        var records = store.Records();
+
+        Assert.Equal(ProofRecord.Pass, await records.LookupAsync("k1", "egoushka/chargehand", OtherPub, CancellationToken.None));
+        Assert.Equal(ProofRecord.Missing, await records.LookupAsync("k1", "egoushka/other", OtherPub, CancellationToken.None));
+        Assert.Equal(ProofRecord.Missing, await records.LookupAsync("k1", "egoushka/chargehand", Pub, CancellationToken.None));
     }
 
     [Fact]

@@ -36,7 +36,8 @@ internal sealed record ProofLookupDecision(ProofGateState State, string Detail)
 
 /// <summary>S3 merge by lookup: after derive and scan, select the units main and the merged tree need for the changed paths, using the rules in
 /// main's committed <c>tests/units.toml</c> (never the submitted tree's rules), and decide whether every affected pure unit has a valid
-/// signed passing record. Anything the lookup cannot establish returns a fallback, never a skip.</summary>
+/// signed passing record. A changed path no unit covers is a fallback too, unless main's rules list it in <c>[proof] unchecked = ["glob", ...]</c>.
+/// Anything the lookup cannot establish returns a fallback, never a skip.</summary>
 internal sealed class ProofLookup(IProofRecords records)
 {
     private sealed class LookupState
@@ -80,7 +81,8 @@ internal sealed class ProofLookup(IProofRecords records)
         if (!units.Any(u => u.Pure))
             return ProofLookupDecision.Fallback("the merged tree has no pure units to prove");
         var before = ProofUnits.LoadUnits(baseFiles, path => blobs.Text(BlobOf(baseFiles, path).Sha), doc);
-        var (affected, unresolved) = ProofUnits.SelectUnits(before, units, baseFiles, files, changedSet);
+        var (affected, unresolved) = ProofUnits.SelectUnits(before, units, baseFiles, files, changedSet,
+            ProofUnits.Unchecked(doc, baseFiles, files));
         if (unresolved is not null)
             return ProofLookupDecision.Fallback(unresolved);
         if (affected.Count == 0)

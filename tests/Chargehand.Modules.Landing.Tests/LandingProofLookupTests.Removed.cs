@@ -117,6 +117,25 @@ public sealed partial class LandingProofLookupTests
     }
 
     [Fact]
+    public async Task A_symlink_pointed_elsewhere_runs_the_checks_even_with_a_record()
+    {
+        PushRemote(wt =>
+        {
+            File.Delete(Path.Combine(wt, "a.txt"));
+            File.CreateSymbolicLink(Path.Combine(wt, "a.txt"), "b.txt");
+        });
+
+        await AssertRunsChecks("retarget", ChangeBy("retarget", wt =>
+        {
+            File.Delete(Path.Combine(wt, "a.txt"));
+            File.CreateSymbolicLink(Path.Combine(wt, "a.txt"), "c.txt");
+            Git(wt, "add", "-A");
+        }));
+
+        Assert.Contains("a.txt is a symlink", Assert.Single(ProofStages("retarget"))["detail"][0]);
+    }
+
+    [Fact]
     public async Task A_mode_change_runs_the_checks()
     {
         await AssertRunsChecks("mode", ChangeBy("mode", wt => Git(wt, "update-index", "--chmod=+x", "a.txt")));
