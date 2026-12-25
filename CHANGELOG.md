@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.29.0 (2026-12-25)
+
+### Features
+- **landing:** Hold lets running checks finish and starts no new one, so a restart loses no work
+
+### Fixes
+- **land:** A landing says whether a check ran a test, and an early stop excuses nothing (#1444)
+- **land:** A failed check that is no test is judged by its own findings (#1445)
+- **runners:** Every container chargehand starts runs under a walled cgroup slice (#1446)
+
+
+
 ## v0.28.0 (2026-12-25)
 
 ### Features
