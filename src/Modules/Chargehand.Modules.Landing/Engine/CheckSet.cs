@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
 
@@ -98,7 +100,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
     private async Task<IReadOnlyList<string>> CountsAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, StoredVerdict mine, CancellationToken ct, bool note = true)
     {
         var failed = mine.Failed.Count > 0 ? mine.Failed : [check.Id];
-        var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, ct);
+        var baseline = await BaselineAsync(repo, sub, check, main, commit, tree, mine.Failed, ct);
         var changed = await repo.ChangedAsync(main, commit, ct);
         // A check that is no test is judged by its findings: one main has as well is main's, one it has not (or a check that shows none) is the change's.
         var excluded = failed.Where(f => baseline.Contains(f) && (f.StartsWith(ProcessCheckRunner.NoTest, StringComparison.Ordinal)
@@ -114,23 +116,37 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>The check run on main with the change's own scope: LAND_HEAD names the change's commit, so a check that picks its tests from the diff between
     /// LAND_BASE and LAND_HEAD runs on main the tests the change selects (with LAND_HEAD = main it would select none and pass, and a test red on main would
-    /// count against the change). The verdict is kept under main's tree and the change's tree together, since another change selects other tests.</summary>
-    private async Task<IReadOnlyList<string>> BaselineAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, CancellationToken ct)
+    /// count against the change). The verdict is kept under main's tree and the change's tree together, since another change selects other tests. The run is told in
+    /// LAND_FAILED which names failed and may run only those; when its output says it did, its verdict is kept under these names too, as it says nothing about others.</summary>
+    private async Task<IReadOnlyList<string>> BaselineAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string main, string commit, string tree, IReadOnlyList<string> failed, CancellationToken ct)
     {
         var mainTree = await repo.TreeAsync(main, ct);
+        var only = OnlyFailed(failed);
         var scoped = $"{mainTree}+{tree}";
-        var known = verdicts.Get(sub.Repo, scoped, check);
+        var named = only is null ? scoped : scoped + "+" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(only)));
+        var known = verdicts.Get(sub.Repo, scoped, check) ?? verdicts.Get(sub.Repo, named, check);
         if (known is null)
         {
             var dir = await repo.CheckoutAsync(options.Root, sub.Repo, main, Lane + "main", ct);
-            var run = await RunStableAsync(dir, check, sub, main, commit, mainTree, ct);
+            var run = await RunStableAsync(dir, check, sub, main, commit, mainTree, ct, onlyFailed: only);
             if (run.Infra is not null)
                 return [];
-            verdicts.Record(sub.Repo, scoped, check, run.Passed, run.Failed);
+            verdicts.Record(sub.Repo, run.Output.OnlyFailedRan ? named : scoped, check, run.Passed, run.Failed);
             known = new StoredVerdict(run.Passed, run.Failed);
         }
         return known.Passed ? [] : known.Failed.Count > 0 ? known.Failed : [check.Id];
     }
+
+    /// <summary>The failed names for LAND_FAILED, one per line; null when there are none or they cannot be passed whole (then all of it runs).</summary>
+    internal static string? OnlyFailed(IReadOnlyList<string> failed)
+    {
+        var names = ProcessCheckRunner.Names(failed).Order(StringComparer.Ordinal).ToList();
+        var text = string.Join('\n', names);
+        return names.Count == 0 || names.Any(n => n.AsSpan().ContainsAny('\0', '\n')) || Encoding.UTF8.GetByteCount(text) > MaxNamesBytes ? null : text;
+    }
+
+    /// <summary>Linux refuses to start a process with one variable of 128 KiB or more (MAX_ARG_STRLEN), its name included.</summary>
+    private const int MaxNamesBytes = 127 * 1024;
 
     private async Task FileAsync(LandSubmission sub, LandingCheck check, IReadOnlyList<string> failed, string main, CancellationToken ct)
     {
@@ -150,11 +166,13 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
-    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false)
+    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false, string? onlyFailed = null)
     {
         var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
         if (mayStop)   // the runner reads from the kept outputs which tests are likeliest to fail, and may end at one that stands
             env["LAND_STOP_EARLY"] = options.Root;
+        if (onlyFailed is not null)
+            env["LAND_FAILED"] = onlyFailed;
         string? last = null;
         for (; ; )
         {

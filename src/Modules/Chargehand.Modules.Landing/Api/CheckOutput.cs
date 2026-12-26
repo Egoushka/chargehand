@@ -16,10 +16,16 @@ internal sealed partial record CheckOutput(string Files, int? Selected, int? Reu
     /// <summary>The check ended at a failure and left tests unrun, as LAND_STOP_EARLY lets it: it says nothing about those.</summary>
     public bool StoppedEarly { get; private init; }
 
-    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text), StoppedEarly = Stopped().IsMatch(text) };
+    /// <summary>The check ran only the names it was given in LAND_FAILED: it says nothing about any other.</summary>
+    public bool OnlyFailedRan { get; private init; }
+
+    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text), StoppedEarly = Stopped().IsMatch(text), OnlyFailedRan = Only().IsMatch(text) };
 
     [GeneratedRegex(@"^stopped early: ", RegexOptions.Multiline)]
     private static partial Regex Stopped();
+
+    [GeneratedRegex(@"^only LAND_FAILED ran: ", RegexOptions.Multiline)]
+    private static partial Regex Only();
 
     /// <summary>One check may call the test tool more than once, so one call that selected a test is enough and "none" needs every call to say so.</summary>
     private static bool? AnyTest(string text)
