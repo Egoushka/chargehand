@@ -14,7 +14,8 @@ public sealed record AdmissionDecision(bool Admit, string? Detail = null, string
 /// <param name="FreeMb">Available memory minus the reserve and the starts of the last minute; null when the host does not report memory.</param>
 /// <param name="Detail">When it does not fit, what is short.</param>
 /// <param name="Known">The host reported something; false: it admits by count.</param>
-public sealed record HostAssessment(bool Fits, long? FreeMb, string? Detail, bool Known);
+/// <param name="Walled">The session slice has less room than the request: the task is never started above its ceiling, running or not.</param>
+public sealed record HostAssessment(bool Fits, long? FreeMb, string? Detail, bool Known, bool Walled = false);
 
 /// <summary>Where a batch's tasks start: one host (<see cref="HostAdmission"/>) or several runners (<see cref="RunnerPool"/>, ADR 0058).</summary>
 public interface IAdmission
@@ -47,6 +48,8 @@ public sealed class HostAdmission(IHostSource host, DrivenAdmission settings, Ti
     /// <summary>Added to a just-started container's request: a session grows past its median while it settles.</summary>
     public const int StartMarginMb = 128;
 
+    private const string SliceMemory = "slice memory";
+
     /// <summary>How often a waiting task looks at the host again.</summary>
     public TimeSpan Interval { get; } = interval ?? TimeSpan.FromSeconds(5);
 
@@ -69,7 +72,7 @@ public sealed class HostAdmission(IHostSource host, DrivenAdmission settings, Ti
             var now = _time.GetUtcNow();
             _recent.RemoveAll(r => now - r.At > Settle);
             var shortfall = snapshot is null ? null : Shortage(snapshot, requestMb);
-            if (shortfall is not null && _running > 0)
+            if (shortfall is not null && (_running > 0 || shortfall.Value.Kind == SliceMemory))
                 return new AdmissionDecision(false, $"waiting for {shortfall.Value.Kind} ({shortfall.Value.Facts})");
             _running++;
             _recent.Add((now, requestMb + StartMarginMb));
@@ -103,8 +106,11 @@ public sealed class HostAdmission(IHostSource host, DrivenAdmission settings, Ti
         {
             _recent.RemoveAll(r => _time.GetUtcNow() - r.At > Settle);
             var shortfall = Shortage(snapshot, requestMb);
-            long? free = snapshot.AvailableMb is { } available ? available - settings.ReserveMb - _recent.Sum(r => r.Mb) : null;
-            return new HostAssessment(shortfall is null, free, shortfall is null ? null : $"waiting for {shortfall.Value.Kind} ({shortfall.Value.Facts})", true);
+            var started = _recent.Sum(r => r.Mb);
+            long? free = snapshot.AvailableMb is { } available ? available - settings.ReserveMb - started : null;
+            if (snapshot.SliceFreeMb is { } room)
+                free = Math.Min(free ?? long.MaxValue, room - started);
+            return new HostAssessment(shortfall is null, free, shortfall is null ? null : $"waiting for {shortfall.Value.Kind} ({shortfall.Value.Facts})", true, shortfall?.Kind == SliceMemory);
         }
     }
 
@@ -155,6 +161,15 @@ public sealed class HostAdmission(IHostSource host, DrivenAdmission settings, Ti
 
     private (string Kind, string Facts)? Shortage(HostSnapshot snapshot, int requestMb)
     {
+        // First: the slice's ceiling holds the sessions however much the host has free (the reserve is the host's, not the slice's), and
+        // unlike the host's figures it is not overridden when nothing runs: the room is taken by others, who give it back.
+        if (snapshot.SliceFreeMb is { } room)
+        {
+            var started = _recent.Sum(r => r.Mb);
+            if (room - started < requestMb)
+                return (SliceMemory, string.Create(CultureInfo.InvariantCulture,
+                    $"{room} MiB left under the slice's memory ceiling{(started > 0 ? $", {started} just started" : "")}, {requestMb} needed"));
+        }
         if (snapshot.AvailableMb is { } available)
         {
             var started = _recent.Sum(r => r.Mb);
