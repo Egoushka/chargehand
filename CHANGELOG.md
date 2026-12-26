@@ -1,6 +1,13 @@
 # Changelog
 
 
+## v0.29.1 (2026-12-26)
+
+### Fixes
+- **admit:** A restarted server takes back the leases of runs that go on (#1448)
+
+
+
 ## v0.29.0 (2026-12-25)
 
 ### Features
