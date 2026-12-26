@@ -157,6 +157,8 @@ public class ProfileTests
     [InlineData("""{"max_memory_pressure":100.5}""")]
     [InlineData("""{"max_landing_cpu_pressure":0}""")]
     [InlineData("""{"max_landing_cpu_pressure":101}""")]
+    [InlineData("""{"restart_grace_seconds":-1}""")]
+    [InlineData("""{"restart_grace_seconds":601}""")]
     public void A_driven_admission_setting_that_cannot_work_is_refused(string admission)
     {
         using var dir = new TempDir();

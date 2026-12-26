@@ -19,7 +19,8 @@ internal sealed record AdmitLease(string Id, string Class, string? Holder, int C
 }
 
 /// <summary>The claims behind <c>POST /v1/admit/leases</c>: one count for every agent launcher on the box. A lease lives until its holder releases it or stays silent past its expiry, so a caller that
-/// died decays by itself. Held in memory: a restart of the server forgets them, and a holder that then renews or releases an unknown id is told so and asks again.</summary>
+/// died decays by itself. Held in memory: a restart of the server forgets them, while the runs they stand for go on. A holder that then renews an unknown id restores it (<see cref="Restore"/>), and until the
+/// holders have had time to, no new heavy run is admitted (<see cref="HoldHeavyFor"/>).</summary>
 internal sealed class AdmitLeases(TimeProvider? clock = null)
 {
     // derive: the host's load figure is a one-minute average, so a process started now is not fully seen by it for that long; a lease must cover at least that gap.
@@ -151,6 +152,24 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
         lock (_lock)
             _held[lease.Id] = lease;
         return lease;
+    }
+
+    private DateTimeOffset _heavyFrom = DateTimeOffset.MinValue;
+
+    /// <summary>For a server that has just started: it holds no lease, yet what it admitted before is still running.</summary>
+    public void HoldHeavyFor(TimeSpan grace) => _heavyFrom = Now + grace;
+
+    /// <summary>Whole seconds until a new heavy run may be admitted; 0 when none is held back.</summary>
+    public int HeldSeconds => (int)Math.Ceiling(Math.Max(0, (_heavyFrom - Now).TotalSeconds));
+
+    /// <summary>Takes back the lease of a run that is already running, under the id it had, so the leases inside it still name their parent. No room is asked: its cores are in use whether they are counted or not.</summary>
+    public AdmitLease Restore(AdmitLease lease)
+    {
+        lock (_lock)
+        {
+            Sweep();
+            return _held.TryGetValue(lease.Id, out var held) ? held : _held[lease.Id] = lease;
+        }
     }
 
     /// <summary>A sign of life (and a fresh measurement when the holder has one). Null when the lease is not held: released, expired, or lost with a restart.</summary>
