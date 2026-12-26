@@ -155,27 +155,87 @@ public sealed class SeatbeltBoundaryTests : IDisposable
         }
     }
 
-    /// <summary>With the network allowed the certificate service is reachable; the keychain folder of the home stays unreadable.</summary>
+    /// <summary>With the network allowed the certificate and keychain service is reachable. An unlocked keychain in the home's keychain
+    /// folder, on the search list, stays closed to a run: no read, no write, no delete.</summary>
     [MacOsFact]
-    public async Task A_keychain_in_the_home_is_not_readable_with_the_network()
+    public async Task A_keychain_in_the_home_stays_closed_with_the_network()
     {
+        if (Environment.GetEnvironmentVariable("CI") is null)
+        {
+            return; // it sets a keychain search list, so it runs on a throwaway CI machine only
+        }
+
         var folder = Directory.CreateDirectory(Path.Combine(_home, "Library", "Keychains")).FullName;
+        Directory.CreateDirectory(Path.Combine(_home, "Library", "Preferences"));
         var keychain = Path.Combine(folder, "probe.keychain-db");
+        var saved = (await Outside("/usr/bin/security", "list-keychains", "-d", "user")).OutputTail
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.Trim('"')).ToArray();
         try
         {
-            Assert.Equal(0, (await Outside("/usr/bin/security", "create-keychain", "-p", "planted", keychain)).ExitCode);
-            Assert.Equal(0, (await Outside("/usr/bin/security", "add-generic-password", "-a", "probe", "-s", _id, "-w", "planted-item", keychain)).ExitCode);
-            var outside = await Outside("/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
-            Assert.Contains("planted-item", outside.OutputTail, StringComparison.Ordinal);
+            await Ok("create-keychain", "-p", "planted", keychain);
+            await Ok("unlock-keychain", "-p", "planted", keychain);
+            await Ok("list-keychains", "-d", "user", "-s", keychain);
+            await Ok("default-keychain", "-d", "user", "-s", keychain);
+            await Ok("add-generic-password", "-a", "probe", "-s", _id, "-w", "planted-item", keychain);
+            string[] byPath = ["/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain];
+            string[] bySearchList = ["/usr/bin/security", "find-generic-password", "-s", _id, "-w"];
+            Assert.Contains("planted-item", (await OutsideAtHome(byPath)).OutputTail, StringComparison.Ordinal);
+            Assert.Contains("planted-item", (await OutsideAtHome(bySearchList)).OutputTail, StringComparison.Ordinal);
+            Assert.Contains("probe.keychain", (await InsideAtHome("/usr/bin/security", "list-keychains", "-d", "user")).OutputTail, StringComparison.Ordinal);
 
-            var inside = await Inside(true, "/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
+            var opened = new List<string>();
+            if ((await InsideAtHome(byPath)).OutputTail.Contains("planted-item", StringComparison.Ordinal))
+                opened.Add("read by path");
+            if ((await InsideAtHome(bySearchList)).OutputTail.Contains("planted-item", StringComparison.Ordinal))
+                opened.Add("read by search list");
+            await InsideAtHome("/usr/bin/security", "add-generic-password", "-a", "probe", "-s", _id + "-added", "-w", "added-item");
+            if ((await OutsideAtHome("/usr/bin/security", "find-generic-password", "-s", _id + "-added", keychain)).ExitCode == 0)
+                opened.Add("add");
+            await InsideAtHome("/usr/bin/security", "delete-generic-password", "-s", _id);
+            if ((await OutsideAtHome("/usr/bin/security", "find-generic-password", "-s", _id, keychain)).ExitCode != 0)
+                opened.Add("delete");
 
-            Assert.DoesNotContain("planted-item", inside.OutputTail, StringComparison.Ordinal);
+            Assert.Empty(opened);
         }
         finally
         {
-            await Outside("/usr/bin/security", "delete-keychain", keychain);
+            await OutsideAtHome("/usr/bin/security", "delete-keychain", keychain);
+            await Outside(["/usr/bin/security", "list-keychains", "-d", "user", "-s", .. saved]);
         }
+
+        async Task Ok(params string[] args)
+        {
+            var result = await OutsideAtHome(["/usr/bin/security", .. args]);
+            Assert.True(result.ExitCode == 0, args[0] + ": " + result.OutputTail);
+        }
+    }
+
+    /// <summary>Temporary: why the certificate service is in the list. A restore without that one rule must fail.</summary>
+    [MacOsFact]
+    public async Task A_restore_without_the_certificate_service_fails()
+    {
+        var result = await RestoreWithoutTheService([]);
+
+        Assert.True(result.ExitCode != 0, result.OutputTail);
+    }
+
+    /// <summary>Temporary: whether the runtime's other TLS stack restores without that rule.</summary>
+    [MacOsFact]
+    public async Task A_restore_without_the_certificate_service_works_on_the_other_tls_stack()
+    {
+        var result = await RestoreWithoutTheService([("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK", "1")]);
+
+        Assert.True(result.ExitCode == 0, result.OutputTail);
+    }
+
+    private async Task<SandboxResult> RestoreWithoutTheService((string Name, string Value)[] extra)
+    {
+        Project(package: "Newtonsoft.Json");
+        using var launch = new SeatbeltSandbox(_home).Wrap(Spec(true, ["/bin/sh", "-c", "dotnet restore -p:UseSharedCompilation=false"], extra));
+        var arguments = launch.Arguments.ToArray();
+        arguments[1] = arguments[1].Replace(" (global-name \"com.apple.SecurityServer\")", "", StringComparison.Ordinal);
+        Assert.DoesNotContain("com.apple.SecurityServer", arguments[1], StringComparison.Ordinal);
+        return await ProcessRunner.RunAsync(launch.FileName, arguments, launch.Environment, launch.WorkingDirectory, TimeSpan.FromMinutes(5), default);
     }
 
     [MacOsFact]
@@ -262,13 +322,24 @@ public sealed class SeatbeltBoundaryTests : IDisposable
         File.WriteAllText(Path.Combine(_work, "Program.cs"), "System.Console.WriteLine(\"built-and-ran\");");
     }
 
-    private Task<SandboxResult> Inside(bool network, params string[] argv) => new SeatbeltSandbox(_home).RunAsync(
-        new SandboxSpec(argv, _work, TimeSpan.FromMinutes(5), network, ["DOTNET_ROOT"],
-            new Dictionary<string, string> { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1", ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0" }),
-        default);
+    private Task<SandboxResult> Inside(bool network, params string[] argv) => new SeatbeltSandbox(_home).RunAsync(Spec(network, argv, []), default);
+
+    private Task<SandboxResult> InsideAtHome(params string[] argv) =>
+        new SeatbeltSandbox(_home).RunAsync(Spec(true, argv, [("HOME", _home)]), default);
+
+    private SandboxSpec Spec(bool network, string[] argv, (string Name, string Value)[] extra)
+    {
+        var env = new Dictionary<string, string> { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1", ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0" };
+        foreach (var (name, value) in extra)
+            env[name] = value;
+        return new SandboxSpec(argv, _work, TimeSpan.FromMinutes(5), network, ["DOTNET_ROOT"], env);
+    }
 
     private Task<SandboxResult> Outside(params string[] argv) => new NoSandbox().RunAsync(
         new SandboxSpec(argv, _work, TimeSpan.FromSeconds(60), true, []), default);
+
+    private Task<SandboxResult> OutsideAtHome(params string[] argv) => new NoSandbox().RunAsync(
+        new SandboxSpec(argv, _work, TimeSpan.FromSeconds(60), true, [], new Dictionary<string, string> { ["HOME"] = _home }), default);
 
     private static Process Start(string[] argv, params (string Name, string Value)[] env)
     {
