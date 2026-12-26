@@ -10,7 +10,7 @@ COPY web/console/ ./
 RUN npm run build
 
 # The Rust build of DiffScan (ADR 0108), called from .NET over P/Invoke. The server loads it from beside the assemblies; without it DiffScan runs its C# code.
-FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS diffscan
+FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS diffscan
 WORKDIR /native/diffscan
 COPY native/diffscan/Cargo.toml native/diffscan/Cargo.lock ./
 COPY native/diffscan/src src/
