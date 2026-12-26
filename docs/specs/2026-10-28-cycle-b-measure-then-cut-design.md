@@ -154,7 +154,7 @@ in the pull request with ids scrubbed.
 - `JudgeCheckTests` (fake judge): unchanged hashes pass without a model call; a changed model that drops kappa from 0.80
   to 0.65 fails (baseline − 0.10 is 0.70); a drop to 0.72 passes; a baseline with fewer than 100 labels reports and never
   fails.
-- `evals/judge-labels.example.jsonl` is synthetic and `scripts/check-private-terms.sh` stays green.
+- `evals/judge-labels.example.jsonl` is synthetic and `scripts/ci-part private-terms` stays green.
 - **Live:** 100 labels per judge exist; `judge report` prints kappa, its interval and per-class agreement; the baseline
   file is committed by the follow-up pull request.
 

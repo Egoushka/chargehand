@@ -1,9 +1,9 @@
 #!/bin/sh
-# 1. Denylist: blocks the commit if any staged file matches a term in .private-terms (scripts/check-private-terms.sh).
+# 1. Denylist: blocks the commit if any staged file matches a term in .private-terms (Egoushka/ci bin/private-terms).
 # 2. Secret scan: betterleaks over the staged changes.
 set -eu
 
-"$(git rev-parse --show-toplevel)/scripts/check-private-terms.sh" --cached
+"$(git rev-parse --show-toplevel)/scripts/ci-part" private-terms --cached
 
 if ! command -v betterleaks >/dev/null 2>&1; then
   echo "pre-commit: betterleaks is not installed (brew install betterleaks)." >&2

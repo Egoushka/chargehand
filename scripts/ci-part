@@ -1,0 +1,43 @@
+#!/bin/sh
+# ci-part NAME [ARGS...] | ci-part --path NAME
+# Runs a shared check of Egoushka/ci (bin/NAME) at the commit pinned in `ref`; copy this file to scripts/ci-part and
+# move `ref` to take a newer version. The commit is fetched once into the cache. Exit 4: NOT RUN, never a pass.
+set -eu
+ref=1e6cab9367491dc1bb458f810490f83d487d10a4
+path=
+if [ "${1:-}" = --path ]; then path=1; shift; fi
+name=${1:?usage: ci-part [--path] NAME [ARGS...]}
+shift
+if [ "${#ref}" -ne 40 ] || [ -n "$(printf %s "$ref" | tr -d 0-9a-f)" ]; then
+  echo "ci-part: NOT RUN, bad ref '$ref'" >&2
+  exit 4
+fi
+kit=${XDG_CACHE_HOME:-$HOME/.cache}/ci-kit/$ref
+if [ ! -d "$kit" ]; then
+  mkdir -p "${kit%/*}"
+  tmp=$(mktemp -d "$kit.XXXXXX")
+  # In a subshell: a git hook sets GIT_DIR and friends, which would point these commands at the calling repo. The
+  # GIT_CONFIG_* pairs stay: a machine may carry its proxy and CA file there.
+  (
+    # shellcheck disable=SC2046 # one variable name per word
+    unset $(git rev-parse --local-env-vars | grep -vxE 'GIT_CONFIG_(COUNT|PARAMETERS)')
+    git -C "$tmp" init -q &&
+      git -C "$tmp" fetch -q --depth 1 "${CI_KIT_URL:-https://github.com/Egoushka/ci}" "$ref" &&
+      git -C "$tmp" -c core.hooksPath=/dev/null checkout -q FETCH_HEAD
+  ) || {
+    rm -rf "$tmp"
+    echo "ci-part: NOT RUN, cannot fetch ci at $ref" >&2
+    exit 4
+  }
+  # Another run may have put the same commit there first; keep theirs.
+  if [ -d "$kit" ]; then rm -rf "$tmp"; else mv "$tmp" "$kit"; fi
+fi
+[ -x "$kit/bin/$name" ] || {
+  echo "ci-part: NOT RUN, no bin/$name in $kit" >&2
+  exit 4
+}
+if [ -n "$path" ]; then
+  echo "$kit/bin/$name"
+else
+  exec "$kit/bin/$name" "$@"
+fi

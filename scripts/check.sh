@@ -20,7 +20,7 @@ mkdir -p "$TMPDIR"
 export TMPDIR
 
 # One model price table (ADR 0110): a second one anywhere in the repo fails here.
-python3 scripts/price-guard.py .
+scripts/ci-part price-guard .
 python3 scripts/tests/test_price_guard.py
 # A git repository made per test case was most of the processes a test run started: tests take a copy of a template (tests/GitTemplate.cs).
 python3 scripts/test-git-guard.py .
