@@ -52,8 +52,8 @@ internal static class ConsoleAdmit
         var leases = live.Where(l => l.ParentId is null).ToList();
         var (leasedCores, leasedMb) = (leases.Sum(l => l.Cores), leases.Sum(l => l.PendingMb));
         // A run that asks for cores goes by what the CPU does now, not by the load average: that counts every thread that waits, stays above two per processor long after cores are free, and held test runs and
-        // landings back while the box had room. A host that cannot say its CPU time and pressure holds the ask by the load rule. A landing's check (byCores) has rules of its own on top.
-        var byCpu = ask is not null && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
+        // landings back while the box had room. A session start (class interactive), and a host that cannot say its CPU time and pressure, keep the load rule. A landing's check (byCores) has rules of its own on top.
+        var byCpu = ask is not null && kind != "interactive" && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
         var byCores = byCpu && ask!.Landing;
         var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
         var checks = leases.Count(l => l.Landing);

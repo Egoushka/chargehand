@@ -277,7 +277,6 @@ public class ConsoleLeaseHeavyTests
     }
 
     [Theory]
-    [InlineData("interactive")]
     [InlineData("build")]
     [InlineData("test")]
     [InlineData("heavy")]
@@ -291,6 +290,19 @@ public class ConsoleLeaseHeavyTests
         Assert.False(body.GetProperty("admit").GetBoolean());
         Assert.Equal("cpu", body.GetProperty("limit").GetString());
         Assert.Equal("CPU pressure 50 % of the last minute, a run waits at 50 %", body.GetProperty("detail").GetString());
+    }
+
+    [Theory]
+    [InlineData(2.5 * Cores, 5, false)]
+    [InlineData(0.1, 90, true)]
+    public async Task A_session_start_goes_by_the_load_average_and_not_by_cpu_pressure(double load, double pressure, bool admitted)
+    {
+        var host = new IdleHost { Load = load, CpuPressure = pressure };
+        await using var rig = await RigAsync(host);
+
+        var (_, body) = await TakeAsync(rig, new { @class = "interactive", width_cores = 1, min_cores = 1, request_mb = 10 });
+
+        Assert.Equal(admitted, body.GetProperty("admit").GetBoolean());
     }
 
     [Fact]
