@@ -22,6 +22,9 @@ export TMPDIR
 # One model price table (ADR 0110): a second one anywhere in the repo fails here.
 python3 scripts/price-guard.py .
 python3 scripts/tests/test_price_guard.py
+# A git repository made per test case was most of the processes a test run started: tests take a copy of a template (tests/GitTemplate.cs).
+python3 scripts/test-git-guard.py .
+python3 scripts/tests/test_git_guard.py
 
 # The console goes first: the server embeds its build, so the .NET tests then check what the server serves (ADR 0056).
 # Without Node the web steps are skipped, said out loud, and the server serves a "console not built" page.

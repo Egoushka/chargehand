@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Automation;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -68,7 +69,7 @@ public class ClaimsCliTests
         dir.Write("src/A.cs", "class Alpha {}\n");
         dir.Write("src/B.cs", "class Bravo {}\n");
         dir.Write("docs/guide/x.md", "a <!-- cites: src/A.cs#Alpha -->\nb <!-- cites: src/B.cs#Bravo -->\n");
-        Git(dir.Path, "init", "-q");
+        GitTemplate.Init(dir.Path, branch: null);
         Git(dir.Path, "add", ".");
         Git(dir.Path, "commit", "-q", "-m", "one");
         dir.Write("src/A.cs", "class Renamed {}\n");
@@ -96,7 +97,7 @@ public class ClaimsCliTests
         using var dir = new TempDir();
         dir.Write("src/A.cs", "class Alpha {}\n");
         dir.Write("docs/guide/x.md", "a <!-- cites: src/A.cs#Alpha -->\n");
-        Git(dir.Path, "init", "-q");
+        GitTemplate.Init(dir.Path, branch: null);
         Git(dir.Path, "add", ".");
         Git(dir.Path, "commit", "-q", "-m", "one");
         Git(dir.Path, "mv", "src/A.cs", "src/Z.cs");

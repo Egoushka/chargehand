@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.ReleaseNotes;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -33,8 +35,14 @@ public class ReleaseNotesTests
     /// <summary>A repository with a tagged first commit and, after the tag, a feature, a fix, a merge of a branch named like a pull request, and a chore.</summary>
     private static (string Dir, string First, string Feature, string Fix, string Merge, string Chore) History(TempDir root)
     {
-        var dir = Directory.CreateDirectory(Path.Combine(root.Path, "repo")).FullName;
-        Git(dir, "init", "-q", "-b", "main");
+        var dir = Path.Combine(root.Path, "repo");
+        var h = GitTemplate.Copy("release-notes-history", dir, BuildHistory);
+        return (dir, h.First, h.Feature, h.Fix, h.Merge, h.Chore);
+    }
+
+    private static (string First, string Feature, string Fix, string Merge, string Chore) BuildHistory(string dir)
+    {
+        GitTemplate.Init(dir);
         var first = Commit(dir, "chore: start");
         Git(dir, "tag", "v1.0.0");
         var feature = Commit(dir, "feat(api): add the export route");
@@ -45,7 +53,25 @@ public class ReleaseNotesTests
         Git(dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "side", "-m", "Merge pull request #7 from x/side", "-m", "Speed up the export");
         var merge = Git(dir, "rev-parse", "HEAD");
         var chore = Commit(dir, "chore: bump");
-        return (dir, first, feature, fix, merge, chore);
+        return (first, feature, fix, merge, chore);
+    }
+
+    /// <summary>`git fast-import` input for a first commit tagged v0 and <paramref name="changes"/> commits after it, each adding its message to log.txt.</summary>
+    private static string LongHistory(int changes)
+    {
+        var when = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var stream = new StringBuilder();
+        var log = new StringBuilder();
+        for (var i = 0; i <= changes; i++)
+        {
+            var message = (i == 0 ? "first" : $"change {i}") + "\n";
+            log.Append(message);
+            stream.Append("commit refs/heads/main\nmark :").Append(i + 1).Append("\ncommitter t <t@example.com> ").Append(when).Append(" +0000\ndata ").Append(message.Length).Append('\n').Append(message);
+            stream.Append("M 100644 inline log.txt\ndata ").Append(log.Length).Append('\n').Append(log);
+            if (i == 0)
+                stream.Append("reset refs/tags/v0\nfrom :1\n");
+        }
+        return stream.ToString();
     }
 
     [Fact]
@@ -72,12 +98,9 @@ public class ReleaseNotesTests
     public async Task A_long_range_lists_the_newest_commits_and_says_how_many_it_left_out()
     {
         using var root = new TempDir();
-        var dir = Directory.CreateDirectory(Path.Combine(root.Path, "repo")).FullName;
-        Git(dir, "init", "-q", "-b", "main");
-        Commit(dir, "first");
-        Git(dir, "tag", "v0");
-        for (var i = 1; i <= ReleaseNotesCli.MaxCommits + 5; i++)
-            Commit(dir, $"change {i}");
+        var dir = GitTemplate.Init(Path.Combine(root.Path, "repo"));
+        GitTemplate.Import(dir, LongHistory(ReleaseNotesCli.MaxCommits + 5));
+        Git(dir, "reset", "-q", "--hard");
 
         var (request, _) = await ReleaseNotesCli.BuildAsync(dir, "v0", "HEAD", default);
 

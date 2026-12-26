@@ -7,6 +7,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Server;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -106,7 +107,7 @@ public sealed class RemoteWorkspaceTests : IDisposable
     {
         _source = Path.Combine(_dir.Path, "checkout");
         Directory.CreateDirectory(_source);
-        TestGit.Run(_source, "init", "-q", "-b", "main");
+        GitTemplate.Init(_source);
         File.WriteAllText(Path.Combine(_source, "a.txt"), "one\n");
         TestGit.Run(_source, "add", "-A");
         TestGit.Run(_source, "commit", "-q", "-m", "one");
@@ -291,7 +292,7 @@ public sealed class RemoteWorkspaceTests : IDisposable
         var work = Path.Combine(_dir.Path, "session");
         Directory.CreateDirectory(work);
         File.WriteAllText(Path.Combine(work, "c.txt"), "three\n");
-        TestGit.Run(work, "init", "-q", "-b", "main");
+        GitTemplate.Init(work);
         TestGit.Run(work, "add", "-A");
         TestGit.Run(work, "commit", "-q", "-m", "three");
         var resultBundle = Path.Combine(_dir.Path, "result.bundle");

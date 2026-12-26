@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Chargehand.Hosts.Session;
 using Chargehand.Modules.Handover.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Hosts.Session.Tests;
 
@@ -30,26 +31,54 @@ public class VerifyBranchCliTests
 
         public Fixture(bool bundleBranch = true, Action<string>? shapeSession = null)
         {
-            var source = Directory.CreateDirectory(Path.Combine(Dir.Path, "source")).FullName;
-            G(source, "init", "-q", "-b", "main");
+            var shape = GitTemplate.KeyOf(shapeSession);
+            if (shape is not null)
+                GitTemplate.Copy($"verify-branch:{bundleBranch}:{shape}", Dir.Path, root =>
+                {
+                    Start(root);
+                    Session(root, bundleBranch, shapeSession);
+                    return true;
+                });
+            else
+            {
+                // The step captures a value only this case knows: it starts from the template and writes the session on its own copy.
+                GitTemplate.Copy("verify-branch-start", Dir.Path, root =>
+                {
+                    Start(root);
+                    return true;
+                });
+                Session(Dir.Path, bundleBranch, shapeSession);
+            }
+        }
+
+        /// <summary>The source, chargehand's checkout of it and the session's clone, both on the task's branch at the base.</summary>
+        private static void Start(string root)
+        {
+            var source = GitTemplate.Init(Path.Combine(root, "source"));
+            var work = Path.Combine(root, "work");
             File.WriteAllText(Path.Combine(source, "a.txt"), "a");
             G(source, "add", "-A");
             G(source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
-            G(Dir.Path, "clone", "-q", "--template=", source, Work);
+            G(root, "clone", "-q", "--template=", source, work);
             // The command under test fetches into this clone; git then starts auto maintenance in the background, which can still be writing objects/pack when the test's cleanup deletes the directory
             // ("Directory not empty", the flaky failure of ci run 49173738021). No background work, so nothing outlives the test.
-            G(Work, "config", "gc.auto", "0");
-            G(Work, "config", "maintenance.auto", "false");
-            G(Work, "checkout", "-q", "-b", "chargehand/run1");                       // the workspace helper's branch, at the base
-            var session = Path.Combine(Dir.Path, "session");
-            G(Dir.Path, "clone", "-q", "--template=", source, session);
+            G(work, "config", "gc.auto", "0");
+            G(work, "config", "maintenance.auto", "false");
+            G(work, "checkout", "-q", "-b", "chargehand/run1");                       // the workspace helper's branch, at the base
+            var session = Path.Combine(root, "session");
+            G(root, "clone", "-q", "--template=", source, session);
             G(session, "checkout", "-q", "-b", "chargehand/run1");
+        }
+
+        private static void Session(string root, bool bundleBranch, Action<string>? shapeSession)
+        {
+            var session = Path.Combine(root, "session");
             File.WriteAllText(Path.Combine(session, "retry.txt"), "retry");
             shapeSession?.Invoke(session);
             G(session, "add", "-A");
             G(session, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "feat: retry");
             if (bundleBranch)
-                G(session, "bundle", "create", Bundle, "chargehand/run1", "--not", "--remotes");
+                G(session, "bundle", "create", Path.Combine(root, "chargehand.bundle"), "chargehand/run1", "--not", "--remotes");
         }
 
         /// <summary>A bundle of a branch off the same base that adds blind.txt, as a blind task's tests-only branch does; the argument for <c>--tests-bundle</c>.</summary>

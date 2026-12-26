@@ -5,6 +5,7 @@ using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Intake.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -461,7 +462,7 @@ public class PullReviewTests
     {
         using var origin = new TempDir();
         using var clone = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         File.WriteAllText(Path.Combine(origin.Path, "a.txt"), "one");
         Git(origin.Path, "add", ".");
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");
@@ -486,7 +487,7 @@ public class PullReviewTests
         // The server mounts its checkouts read-only and a host job fetches them, refs/pull/* included: a fetch here fails on FETCH_HEAD.
         using var origin = new TempDir();
         using var clone = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         File.WriteAllText(Path.Combine(origin.Path, "a.txt"), "one");
         Git(origin.Path, "add", ".");
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");

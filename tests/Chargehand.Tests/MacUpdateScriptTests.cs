@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -51,7 +52,7 @@ public sealed class MacUpdateScriptTests : IDisposable
     [Fact]
     public void A_dry_run_on_a_clean_main_checkout_prints_the_publish_swap_restart_and_probe_in_order_and_changes_nothing()
     {
-        G(_checkout.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(_checkout.Path);
         Commit();
 
         var (exit, output) = Run("--dry-run");
@@ -69,7 +70,7 @@ public sealed class MacUpdateScriptTests : IDisposable
     [Fact]
     public void A_dirty_checkout_is_refused_before_anything_is_built()
     {
-        G(_checkout.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(_checkout.Path);
         Commit();
         File.AppendAllText(Path.Combine(_checkout.Path, "file.txt"), "\nmore");
 
@@ -83,7 +84,7 @@ public sealed class MacUpdateScriptTests : IDisposable
     [Fact]
     public void A_checkout_not_on_main_is_refused_before_anything_is_built()
     {
-        G(_checkout.Path, "init", "-q", "-b", "feature");
+        GitTemplate.Init(_checkout.Path, "feature");
         Commit();
 
         var (exit, output) = Run("--dry-run");

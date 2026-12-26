@@ -1,6 +1,7 @@
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Runners.Tests;
@@ -19,7 +20,7 @@ public sealed class RepositoryBundlesTests : IDisposable
         _source = Path.Combine(_dir.Path, "checkout");
         _bundles = Path.Combine(_dir.Path, "bundles");
         Directory.CreateDirectory(_source);
-        TestGit.Run(_source, "init", "-q", "-b", "main");
+        GitTemplate.Init(_source);
         File.WriteAllText(Path.Combine(_source, "a.txt"), "one\n");
         TestGit.Run(_source, "add", "-A");
         TestGit.Run(_source, "commit", "-q", "-m", "one");

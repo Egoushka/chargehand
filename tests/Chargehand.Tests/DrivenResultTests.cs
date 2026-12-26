@@ -12,6 +12,7 @@ using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
 using Chargehand.Results;
+using Chargehand.TestEnvironment;
 using Chargehand.Verification;
 
 namespace Chargehand.Tests;
@@ -42,15 +43,20 @@ public class DrivenResultTests
 
         public Repo()
         {
-            G(Dir.Path, "init", "-q", "-b", "main");
-            File.WriteAllText(Path.Combine(Dir.Path, "README.md"), "one\ntwo\nthree\nfour\nfive\n");
-            G(Dir.Path, "add", "-A");
-            G(Dir.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
-            Base = G(Dir.Path, "rev-parse", "HEAD").Trim();
-            File.WriteAllText(Path.Combine(Dir.Path, "Retry.cs"), "class Retry { }\n// retries twice\n");
-            G(Dir.Path, "add", "-A");
-            G(Dir.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "feat: retry");
-            Commit = G(Dir.Path, "rev-parse", "HEAD").Trim();
+            (Base, Commit) = GitTemplate.Copy("driven-result", Dir.Path, History);
+        }
+
+        private static (string Base, string Commit) History(string root)
+        {
+            GitTemplate.Init(root);
+            File.WriteAllText(Path.Combine(root, "README.md"), "one\ntwo\nthree\nfour\nfive\n");
+            G(root, "add", "-A");
+            G(root, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
+            var baseCommit = G(root, "rev-parse", "HEAD").Trim();
+            File.WriteAllText(Path.Combine(root, "Retry.cs"), "class Retry { }\n// retries twice\n");
+            G(root, "add", "-A");
+            G(root, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "feat: retry");
+            return (baseCommit, G(root, "rev-parse", "HEAD").Trim());
         }
 
         public void Dispose() => Dir.Dispose();

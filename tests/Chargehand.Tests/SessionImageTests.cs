@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -69,7 +70,7 @@ public class SessionImageTests
         using var dir = new TempDir();
         var source = Path.Combine(dir.Path, "checkout");
         Directory.CreateDirectory(source);
-        TestGit.Run(source, "init", "-q", "-b", "main");
+        GitTemplate.Init(source);
         File.WriteAllText(Path.Combine(source, "a.txt"), "one\n");
         TestGit.Run(source, "add", "-A");
         TestGit.Run(source, "commit", "-q", "-m", "one");

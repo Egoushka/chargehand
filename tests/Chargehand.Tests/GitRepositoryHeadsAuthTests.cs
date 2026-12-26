@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using Chargehand.Automation;
 using Chargehand.Modules.Intake.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -129,7 +130,7 @@ public sealed class GitRepositoryHeadsAuthTests
     {
         var origin = new TempDir();
         var checkout = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         File.WriteAllText(Path.Combine(origin.Path, "a.txt"), "one");
         Git(origin.Path, "add", ".");
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");

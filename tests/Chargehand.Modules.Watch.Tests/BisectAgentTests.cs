@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Modules.Watch.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Watch.Tests;
 
@@ -14,9 +15,11 @@ public sealed class BisectAgentTests : IDisposable
 
     public void Dispose() => _dir.Delete(recursive: true);
 
-    private string Git(params string[] args)
+    private string Git(params string[] args) => GitIn(Repo, args);
+
+    private static string GitIn(string dir, params string[] args)
     {
-        var psi = new ProcessStartInfo("git") { WorkingDirectory = Repo, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in (string[])["-c", "user.name=writer", "-c", "user.email=writer@example.invalid", "-c", "commit.gpgsign=false", .. args])
             psi.ArgumentList.Add(a);
         psi.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
@@ -28,29 +31,32 @@ public sealed class BisectAgentTests : IDisposable
         return stdout.Trim();
     }
 
-    private string Commit(string file, string content, string message)
+    private static string Commit(string dir, string file, string content, string message)
     {
-        File.WriteAllText(Path.Combine(Repo, file), content);
-        Git("add", "-A");
-        Git("commit", "-q", "-m", message);
-        return Git("rev-parse", "HEAD");
+        File.WriteAllText(Path.Combine(dir, file), content);
+        GitIn(dir, "add", "-A");
+        GitIn(dir, "commit", "-q", "-m", message);
+        return GitIn(dir, "rev-parse", "HEAD");
     }
 
     /// <summary>Twelve commits: sum.sh prints 5 until the seeded one makes it print 6; notes before and after it touch other files.</summary>
-    private (string Good, string Regression, string Bad) Fixture(int seededAt = 7)
+    private (string Good, string Regression, string Bad) Fixture(int seededAt = 7) =>
+        GitTemplate.Copy($"bisect:{seededAt}", Repo, root => History(root, seededAt));
+
+    private static (string Good, string Regression, string Bad) History(string dir, int seededAt)
     {
-        Git("init", "-q", "-b", "main");
-        var good = Commit("sum.sh", "echo $((2 + 3))\n", "feat: add sum");
+        GitTemplate.Init(dir);
+        var good = Commit(dir, "sum.sh", "echo $((2 + 3))\n", "feat: add sum");
         string? regression = null;
         for (var i = 1; i < 12; i++)
         {
             var sha = i == seededAt
-                ? Commit("sum.sh", "echo $((2 + 4))\n", "refactor: tidy sum")
-                : Commit($"note{i}.txt", $"note {i}\n", $"docs: note {i}");
+                ? Commit(dir, "sum.sh", "echo $((2 + 4))\n", "refactor: tidy sum")
+                : Commit(dir, $"note{i}.txt", $"note {i}\n", $"docs: note {i}");
             if (i == seededAt)
                 regression = sha;
         }
-        return (good, regression!, Git("rev-parse", "HEAD"));
+        return (good, regression!, GitIn(dir, "rev-parse", "HEAD"));
     }
 
     private sealed class RecordingTracker : IIssueTracker

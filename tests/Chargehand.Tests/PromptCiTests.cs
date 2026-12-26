@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -16,8 +17,8 @@ public sealed class PromptCiTests : IDisposable
         var origin = Path.Combine(_dir.Path, "origin.git");
         _work = Path.Combine(_dir.Path, "work");
         Directory.CreateDirectory(_work);
-        Git(_dir.Path, "init", "-q", "--bare", origin);
-        Git(_work, "init", "-q");
+        GitTemplate.Init(origin, branch: null, bare: true);
+        GitTemplate.Init(_work, branch: null);
         Git(_work, "remote", "add", "origin", origin);
         Commit("README.md", "base\n");
         Git(_work, "push", "-q", "origin", "HEAD:main");

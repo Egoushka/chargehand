@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Automation;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -60,7 +61,7 @@ public class IntakeClaimTests
             return;
         using var origin = new TempDir();
         using var checkout = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "one");
         Git(checkout.Path, "clone", "-q", origin.Path, ".");
         var claim = Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "claim 5\n\nholder: run-77\nexpires: 2026-10-15T14:00:00Z\n");

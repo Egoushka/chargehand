@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Chargehand.Contracts;
 using Chargehand.Modules.Research.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Verification;
 
 namespace Chargehand.Tests;
@@ -12,19 +13,25 @@ public sealed class EvidenceResolverTests : IDisposable
 
     public EvidenceResolverTests()
     {
-        _repo.Write("src/calc.py", "def add(a, b):\n    return a + b\n\n\ndef divide(a, b):\n    return a / b\n");
-        Git("init", "-q");
-        Git("add", "-A");
-        Git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init");
-        _head = Git("rev-parse", "HEAD").Trim();
+        _head = GitTemplate.Copy("evidence-resolver", _repo.Path, root =>
+        {
+            GitTemplate.Init(root, branch: null);
+            Directory.CreateDirectory(Path.Combine(root, "src"));
+            File.WriteAllText(Path.Combine(root, "src", "calc.py"), "def add(a, b):\n    return a + b\n\n\ndef divide(a, b):\n    return a / b\n");
+            GitIn(root, "add", "-A");
+            GitIn(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init");
+            return GitIn(root, "rev-parse", "HEAD").Trim();
+        });
         _repo.Write("src/calc.py", "changed after the commit\n");
     }
 
     public void Dispose() => _repo.Dispose();
 
-    private string Git(params string[] args)
+    private string Git(params string[] args) => GitIn(_repo.Path, args);
+
+    private static string GitIn(string dir, params string[] args)
     {
-        var psi = new ProcessStartInfo("git") { WorkingDirectory = _repo.Path, RedirectStandardOutput = true };
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true };
         foreach (var a in args)
             psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;

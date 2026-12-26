@@ -3,6 +3,7 @@ using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Modules.Batches.Api;
 using Chargehand.Modules.Ledger.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Batches.Tests;
 
@@ -40,20 +41,19 @@ public sealed class TakeoverCliTests : IDisposable
     }
 
     /// <summary>A remote with <c>main</c> and a task branch two commits ahead of it, and a clone that has only <c>main</c>. Returns the base commit.</summary>
-    private string Fixture(string branch)
+    private string Fixture(string branch) => GitTemplate.Copy($"takeover:{branch}", _dir.FullName, root => History(root, branch));
+
+    private static string History(string root, string branch)
     {
-        Directory.CreateDirectory(Remote);
-        Git(Remote, "init", "-q", "--bare", "-b", "main");
-        var work = Path.Combine(_dir.FullName, "work");
-        Directory.CreateDirectory(work);
-        Git(work, "init", "-q", "-b", "main");
+        var remote = GitTemplate.Init(Path.Combine(root, "remote.git"), bare: true);
+        var work = GitTemplate.Init(Path.Combine(root, "work"));
         File.WriteAllText(Path.Combine(work, "a.txt"), "one\n");
         Git(work, "add", "-A");
         Git(work, "commit", "-q", "-m", "chore: start");
         var baseCommit = Git(work, "rev-parse", "HEAD");
-        Git(work, "remote", "add", "origin", Remote);
+        Git(work, "remote", "add", "origin", remote);
         Git(work, "push", "-q", "origin", "main");
-        Git(_dir.FullName, "clone", "-q", Remote, Clone);
+        Git(root, "clone", "-q", remote, "clone");
         Git(work, "checkout", "-q", "-b", branch);
         File.WriteAllText(Path.Combine(work, "a.txt"), "one\ntwo\n");
         Git(work, "commit", "-q", "-am", "feat: second line");

@@ -1,4 +1,5 @@
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Sessions.Tests;
@@ -202,7 +203,7 @@ public class ContainerTemplateTests
         var (source, work, home) = (Path.Combine(dir.Path, "src"), Path.Combine(dir.Path, "work"), Path.Combine(dir.Path, "home"));
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(home);
-        RunIn(home, source, "git", "init", "-q", "-b", "main");
+        GitTemplate.Init(source);
         File.WriteAllText(Path.Combine(source, "a.txt"), "a");
         RunIn(home, source, "git", "add", "-A");
         RunIn(home, source, "git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
@@ -352,7 +353,7 @@ public class ContainerTemplateTests
             Assert.True(p.ExitCode == 0, error);
             return output;
         }
-        Run(source, "git", "init", "-q", "-b", "main");
+        GitTemplate.Init(source);
         File.WriteAllText(Path.Combine(source, "a.txt"), "a");
         Run(source, "git", "add", "-A");
         Run(source, "git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");

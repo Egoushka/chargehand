@@ -6,6 +6,7 @@ using Chargehand.Driven;
 using Chargehand.Modules.Journal.Api;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
@@ -64,7 +65,7 @@ public sealed class KillAtEveryStepTests
             _lab = lab;
             Disk = Path.Combine(_dir.Path, "life-0");
             World = new KillWorld(BundleFor) { Killed = Freeze };
-            G(_dir.Path, "init", "-q", "--bare", "-b", "main", Remote);
+            GitTemplate.Init(Remote, bare: true);
             _profile = Runs.Profile(_dir.Path) with
             {
                 ClaudeCode = new ClaudeCodeSettings("2.1.283", OauthTokenSecret: "claude-code-oauth-token"),
@@ -180,7 +181,7 @@ public sealed class KillAtEveryStepTests
         public Lab()
         {
             Directory.CreateDirectory(Source);
-            G(Source, "init", "-q", "-b", "main");
+            GitTemplate.Init(Source);
             File.WriteAllText(Path.Combine(Source, "README.md"), "hello\n");
             File.WriteAllText(Path.Combine(Source, "package.json"), """{"scripts":{"test":"echo ok"}}""");
             G(Source, "add", "-A");

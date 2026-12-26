@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Bench;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -17,7 +18,7 @@ public sealed class BenchWorkspaceTests : IDisposable
     {
         _upstream = Path.Combine(_dir.Path, "upstream");
         Directory.CreateDirectory(_upstream);
-        Git(_upstream, "init", "-q", "-b", "main");
+        GitTemplate.Init(_upstream);
         File.WriteAllText(Path.Combine(_upstream, "a.txt"), "one\n");
         Git(_upstream, "add", "-A");
         Git(_upstream, "commit", "-q", "-m", "first");

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Contracts;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Intake.Tests;
 
@@ -11,12 +12,15 @@ internal sealed class TempRoot : IDisposable
     /// <summary>A checkout under the root with one committed README.</summary>
     public RepositoryRef GitRepo()
     {
-        var path = Directory.CreateDirectory(System.IO.Path.Combine(Path, "repo")).FullName;
-        File.WriteAllText(System.IO.Path.Combine(path, "README.md"), "hello\n");
-        Run(path, "init", "-q");
-        Run(path, "add", "README.md");
-        Run(path, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init");
-        return new RepositoryRef(path, Run(path, "rev-parse", "HEAD").Trim());
+        var path = System.IO.Path.Combine(Path, "repo");
+        return new RepositoryRef(path, GitTemplate.Copy("intake-repo", path, root =>
+        {
+            GitTemplate.Init(root, branch: null);
+            File.WriteAllText(System.IO.Path.Combine(root, "README.md"), "hello\n");
+            Run(root, "add", "README.md");
+            Run(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init");
+            return Run(root, "rev-parse", "HEAD").Trim();
+        }));
     }
 
     public static string Run(string dir, params string[] args)

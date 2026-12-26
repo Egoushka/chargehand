@@ -6,6 +6,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Research.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -131,7 +132,7 @@ public class LocalDeliveryTests
     {
         using var s = Make(p => p with { Delivery = new DeliverySettings(PushRemote: "origin") });
         var bare = Path.Combine(s.Root.Path, "remote.git");
-        Git(s.Root.Path, "init", "-q", "--bare", bare);
+        GitTemplate.Init(bare, branch: null, bare: true);
         Runs.SetOrigin(s.Source, bare);
         var (before, refsBefore) = (Untouched(s.Source.Path), Refs(s.Source.Path));
 
@@ -154,7 +155,7 @@ public class LocalDeliveryTests
     {
         using var s = Make(p => p with { Delivery = new DeliverySettings(PushRemote: "origin") });
         var bare = Path.Combine(s.Root.Path, "remote.git");
-        Git(s.Root.Path, "init", "-q", "--bare", bare);
+        GitTemplate.Init(bare, branch: null, bare: true);
         Runs.SetOrigin(s.Source, bare);
         Git(s.Source.Path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "side");
         Git(s.Source.Path, "push", "-q", bare, "HEAD:refs/heads/chargehand/run-pushed/writer");
@@ -174,7 +175,7 @@ public class LocalDeliveryTests
     {
         using var s = Make(p => p with { Delivery = new DeliverySettings(PushRemote: "origin") });
         var bare = Path.Combine(s.Root.Path, "remote.git");
-        Git(s.Root.Path, "init", "-q", "--bare", bare);
+        GitTemplate.Init(bare, branch: null, bare: true);
         Runs.SetOrigin(s.Source, bare);
 
         var r = await s.Orchestrator.RunAsync(Request(s.Source, "local"), CancellationToken.None);

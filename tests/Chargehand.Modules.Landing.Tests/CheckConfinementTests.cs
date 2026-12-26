@@ -17,13 +17,7 @@ public sealed class CheckConfinementTests : IDisposable
     public CheckConfinementTests()
     {
         _remote = Path.Combine(_dir.Path, "remote.git");
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        var seed = Path.Combine(_dir.Path, "seed");
-        Git(_dir.Path, "clone", "-q", _remote, seed);
-        File.WriteAllText(Path.Combine(seed, "a.txt"), "one\n");
-        Git(seed, "add", "-A");
-        Git(seed, "commit", "-q", "-m", "base");
-        Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+        SeededRemote.Copy(_dir.Path, "seed", ("a.txt", "one\n"));
         // Stands for `land confine`: takes the --rw pairs and runs the command, without the kernel rules.
         _launcher = Path.Combine(_dir.Path, "launcher.sh");
         File.WriteAllText(_launcher, "while [ \"$1\" = --rw ]; do shift 2; done\nshift\nexec \"$@\"\n");

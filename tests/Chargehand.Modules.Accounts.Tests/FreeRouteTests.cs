@@ -1,4 +1,5 @@
 using Chargehand.Modules.Accounts.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Accounts.Tests;
 
@@ -328,7 +329,7 @@ public class FreeRouteTests
     {
         using var root = new TempDir();
         var repo = Directory.CreateDirectory(Path.Combine(root.Path, "repos", "r")).FullName;
-        Git(repo, "init", "-q");
+        GitTemplate.Init(repo, branch: null);
         File.WriteAllText(Path.Combine(repo, "a.txt"), "a");
         File.CreateSymbolicLink(Path.Combine(repo, "out"), "/somewhere/else");
         File.CreateSymbolicLink(Path.Combine(repo, "in"), "a.txt");

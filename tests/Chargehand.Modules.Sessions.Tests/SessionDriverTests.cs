@@ -5,6 +5,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.Sessions.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Sessions.Tests;
@@ -28,26 +29,33 @@ public class SessionDriverTests
 
         public Workspace(bool commit = true)
         {
-            Directory.CreateDirectory(Work);
             Directory.CreateDirectory(Out);
-            Git("init", "-q", "-b", "main");
-            Git("config", "user.email", "t@example.test");
-            Git("config", "user.name", "t");
-            File.WriteAllText(Path.Combine(Work, "a.txt"), "a");
-            Git("add", "-A");
-            Git("commit", "-q", "-m", "base");
-            if (commit)
-            {
-                Git("checkout", "-q", "-b", "chargehand/run1");
-                File.WriteAllText(Path.Combine(Work, "b.txt"), "b");
-                Git("add", "-A");
-                Git("commit", "-q", "-m", "feat: the change");
-            }
+            GitTemplate.Copy($"session-workspace:{commit}", Work, root => History(root, commit));
         }
 
-        public string Git(params string[] args)
+        private static bool History(string work, bool commit)
         {
-            var psi = new ProcessStartInfo("git") { WorkingDirectory = Work, RedirectStandardOutput = true, RedirectStandardError = true };
+            GitTemplate.Init(work);
+            GitIn(work, "config", "user.email", "t@example.test");
+            GitIn(work, "config", "user.name", "t");
+            File.WriteAllText(Path.Combine(work, "a.txt"), "a");
+            GitIn(work, "add", "-A");
+            GitIn(work, "commit", "-q", "-m", "base");
+            if (commit)
+            {
+                GitIn(work, "checkout", "-q", "-b", "chargehand/run1");
+                File.WriteAllText(Path.Combine(work, "b.txt"), "b");
+                GitIn(work, "add", "-A");
+                GitIn(work, "commit", "-q", "-m", "feat: the change");
+            }
+            return true;
+        }
+
+        public string Git(params string[] args) => GitIn(Work, args);
+
+        private static string GitIn(string dir, params string[] args)
+        {
+            var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args)
                 psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
@@ -261,7 +269,7 @@ public class SessionDriverTests
         var nested = Path.Combine(w.Work, ".basecheck");
         Directory.CreateDirectory(nested);
         File.WriteAllText(Path.Combine(nested, "base.txt"), "b");
-        w.Git("-C", ".basecheck", "init", "--quiet");
+        GitTemplate.Init(nested, branch: null);
         w.Git("-C", ".basecheck", "add", "-A");
         w.Git("-C", ".basecheck", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "--quiet", "-m", "base");
         File.WriteAllText(Path.Combine(w.Work, "small.txt"), "kept");

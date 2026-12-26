@@ -6,6 +6,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.OpenCode.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -184,12 +185,15 @@ internal static class Runs
     /// <summary>A checkout under the worker root with one committed README.</summary>
     public static RepositoryRef GitRepo(string workerRoot)
     {
-        var path = Directory.CreateDirectory(Path.Combine(workerRoot, "repo")).FullName;
-        File.WriteAllText(Path.Combine(path, "README.md"), "hello\n");
-        Git(path, "init", "-q");
-        Git(path, "add", "README.md");
-        Git(path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-        return new RepositoryRef(path, Git(path, "rev-parse", "HEAD").Trim());
+        var path = Path.Combine(workerRoot, "repo");
+        return new RepositoryRef(path, GitTemplate.Copy("runs-repo", path, root =>
+        {
+            GitTemplate.Init(root, branch: null);
+            File.WriteAllText(Path.Combine(root, "README.md"), "hello\n");
+            Git(root, "add", "README.md");
+            Git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+            return Git(root, "rev-parse", "HEAD").Trim();
+        }));
     }
 
     /// <summary>Gives the repository an <c>origin</c> remote; nothing is fetched from it.</summary>

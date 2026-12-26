@@ -3,6 +3,7 @@ using Chargehand.Automation;
 using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Modules.Intake.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -28,7 +29,7 @@ public class ReadOnlyCheckoutTests
         using var origin = new TempDir();
         using var checkout = new TempDir();
         using var dir = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         File.WriteAllText(Path.Combine(origin.Path, "a.txt"), "one");
         Git(origin.Path, "add", ".");
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");
@@ -112,7 +113,7 @@ public class ReadOnlyCheckoutTests
         using var origin = new TempDir();
         using var checkout = new TempDir();
         using var dir = new TempDir();
-        Git(origin.Path, "init", "-q", "-b", "main");
+        GitTemplate.Init(origin.Path);
         File.WriteAllText(Path.Combine(origin.Path, "a.txt"), "one");
         Git(origin.Path, "add", ".");
         Git(origin.Path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "one");

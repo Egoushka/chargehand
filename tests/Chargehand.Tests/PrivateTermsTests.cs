@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -14,11 +15,14 @@ public sealed class PrivateTermsTests : IDisposable
 
     public PrivateTermsTests()
     {
-        Git("init", "-q");
-        Git("config", "user.name", "Pat Private");
-        Git("config", "user.email", "pat@example.invalid");
-        _repo.Write(".private-terms", "# one extended regex per line\nprivate\nsecret-host\\.example\n");
-        Stage("notes.md", "nothing to see\n");
+        GitTemplate.Copy("private-terms", _repo.Path, root =>
+        {
+            GitTemplate.Init(root, branch: null);
+            GitIn(root, "config", "user.name", "Pat Private");
+            GitIn(root, "config", "user.email", "pat@example.invalid");
+            Write(root, ".private-terms", "# one extended regex per line\nprivate\nsecret-host\\.example\n");
+            return Stage(root, "notes.md", "nothing to see\n").Length;
+        });
     }
 
     public void Dispose()

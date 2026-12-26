@@ -6,6 +6,7 @@ using Chargehand.Driven;
 using Chargehand.Kernel;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -23,22 +24,28 @@ public sealed class BenchAcceptanceTests : IDisposable
     public BenchAcceptanceTests()
     {
         _repo = _dir.Path;
-        Git("init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(_repo, "a.txt"), "one\n");
-        Git("add", "-A");
-        Git("commit", "-q", "-m", "base");
-        _base = Git("rev-parse", "HEAD").Trim();
-        Git("checkout", "-q", "-b", "chargehand/run-1");
-        File.WriteAllText(Path.Combine(_repo, "b.txt"), "two\n");
-        Git("add", "-A");
-        Git("commit", "-q", "-m", "work");
+        _base = GitTemplate.Copy("bench-acceptance", _repo, root =>
+        {
+            GitTemplate.Init(root);
+            File.WriteAllText(Path.Combine(root, "a.txt"), "one\n");
+            GitIn(root, "add", "-A");
+            GitIn(root, "commit", "-q", "-m", "base");
+            var baseCommit = GitIn(root, "rev-parse", "HEAD").Trim();
+            GitIn(root, "checkout", "-q", "-b", "chargehand/run-1");
+            File.WriteAllText(Path.Combine(root, "b.txt"), "two\n");
+            GitIn(root, "add", "-A");
+            GitIn(root, "commit", "-q", "-m", "work");
+            return baseCommit;
+        });
     }
 
     public void Dispose() => _dir.Dispose();
 
-    private string Git(params string[] args)
+    private string Git(params string[] args) => GitIn(_repo, args);
+
+    private static string GitIn(string dir, params string[] args)
     {
-        var psi = new ProcessStartInfo("git") { WorkingDirectory = _repo, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in Identity.Concat(args))
             psi.ArgumentList.Add(a);
         psi.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";

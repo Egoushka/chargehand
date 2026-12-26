@@ -1,4 +1,5 @@
 using Chargehand.Modules.Research.Api;
+using Chargehand.TestEnvironment;
 using static Chargehand.Tests.AcpTestSupport;
 
 namespace Chargehand.Tests;
@@ -93,7 +94,7 @@ public class AcpRuntimeReadOnlyTests
     public async Task An_edit_that_slips_past_every_guard_shows_in_the_diff()
     {
         await using var agent = new AcpFixture();
-        Git(agent.Dir.Path, "init", "-q");
+        GitTemplate.Init(agent.Dir.Path, branch: null);
         Git(agent.Dir.Path, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
         var session = await agent.Runtime.CreateAsync(Spec(agent.Dir.Path), default);
         File.WriteAllText(Path.Combine(agent.Dir.Path, "new.txt"), "x\n");

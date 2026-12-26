@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Bench;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Tests;
 
@@ -21,7 +22,7 @@ public sealed class ReplayImportTests : IDisposable
     {
         _repo = Path.Combine(_dir.Path, "repo");
         Directory.CreateDirectory(_repo);
-        Git(_repo, "init", "-q", "-b", "main");
+        GitTemplate.Init(_repo);
         Put("src/Lib/Calc.cs", "class Calc { int Add(int a, int b) => a; }\n");
         Put("tests/Lib.Tests/Lib.Tests.csproj", "<Project />\n");
         Put("tests/Lib.Tests/OldTests.cs", "class OldTests { }\n");

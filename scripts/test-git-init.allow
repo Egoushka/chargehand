@@ -1,0 +1,7 @@
+# Test files that still run `git init` themselves, as "count path". scripts/test-git-guard.py reads this; the list only shrinks.
+# GitRunnerTests: GitRunner running `git init` is what the case asserts on.
+1 tests/Chargehand.Kernel.Tests/GitRunnerTests.cs
+# SeatbeltBoundaryTests: `git init` runs inside the sandbox the case tests (macOS only).
+1 tests/Chargehand.Modules.Research.Tests/SeatbeltBoundaryTests.cs
+# CheckConfinementTests: the check script under test plants a repository of its own.
+1 tests/Chargehand.Modules.Landing.Tests/CheckConfinementTests.cs

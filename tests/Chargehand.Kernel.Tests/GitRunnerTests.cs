@@ -1,4 +1,5 @@
 using Chargehand.Kernel;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Kernel.Tests;
 
@@ -28,7 +29,7 @@ public sealed class GitRunnerTests : IDisposable
     [Fact]
     public async Task Non_zero_exit_carries_stderr()
     {
-        await GitRunner.RunAsync(_dir, ["init", "--quiet"], CancellationToken.None);
+        GitTemplate.Init(_dir, branch: null);
         var r = await GitRunner.RunAsync(_dir, ["rev-parse", "--verify", "refs/heads/nope"], CancellationToken.None);
         Assert.NotEqual(0, r.ExitCode);
         Assert.False(r.TimedOut);
@@ -37,7 +38,7 @@ public sealed class GitRunnerTests : IDisposable
     [Fact]
     public async Task Big_stdout_does_not_deadlock()
     {
-        await GitRunner.RunAsync(_dir, ["init", "--quiet"], CancellationToken.None);
+        GitTemplate.Init(_dir, branch: null);
         var big = string.Join('\n', Enumerable.Range(0, 60_000).Select(i => $"line {i} of padding text"));
         await File.WriteAllTextAsync(Path.Combine(_dir, "big.txt"), big);
         await GitRunner.RunAsync(_dir, ["add", "big.txt"], CancellationToken.None);

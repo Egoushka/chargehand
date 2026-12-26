@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Runners.Tests;
@@ -68,7 +69,7 @@ public class WorkspaceEngineTests
     {
         using var dir = new TempDir();
         var source = Directory.CreateDirectory(System.IO.Path.Combine(dir.Path, "src")).FullName;
-        Git(source, "init", "-q", "-b", "main");
+        GitTemplate.Init(source);
         File.WriteAllText(System.IO.Path.Combine(source, "a.txt"), "a");
         Git(source, "add", "-A");
         Git(source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");

@@ -7,6 +7,7 @@ using Chargehand.Kernel;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Nodes;
+using Chargehand.TestEnvironment;
 using Chargehand.Verification;
 
 namespace Chargehand.Tests;
@@ -182,7 +183,7 @@ public sealed class ClaudeCodeRuntimeTests : IDisposable
     {
         var repo = _dir.Write("repo/a.txt", "one\n");
         var repoDir = Path.GetDirectoryName(repo)!;
-        Git(repoDir, "init", "-q");
+        GitTemplate.Init(repoDir, branch: null);
         Git(repoDir, "add", "-A");
         Git(repoDir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init");
         var claude = FakeClaude("""

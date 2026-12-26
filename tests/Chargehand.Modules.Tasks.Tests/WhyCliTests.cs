@@ -4,6 +4,7 @@ using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Tasks.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Tasks.Tests;
 
@@ -36,7 +37,7 @@ public sealed class WhyCliTests : IDisposable
     {
         Directory.CreateDirectory(Repo);
         if (!Directory.Exists(Path.Combine(Repo, ".git")))
-            Git("init", "-q", "-b", "main");
+            GitTemplate.Init(Repo);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Repo, file))!);
         File.WriteAllText(Path.Combine(Repo, file), content);
         Git("add", "-A");
