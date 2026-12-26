@@ -28,9 +28,22 @@ internal sealed class DeriveStep(LandingOptions options, ICheckRunner runner, La
             ["GIT_COMMITTER_NAME"] = options.CommitterName,
             ["GIT_COMMITTER_EMAIL"] = options.CommitterEmail,
         };
+        // A derive step runs the change's own code, like a check, and commits: it also writes the checkout's git directory and the store's objects.
+        var sandbox = new CheckSandbox(options);
+        var admin = repo.AdminDirOf(dir) ?? throw new InvalidOperationException("the derive checkout is not one the store made");
         foreach (var step in sub.Derive)
         {
-            var run = await runner.RunAsync(dir, step, env, ct);
+            var (confined, stage) = sandbox.Enter(step, sub.Id, merged.Tree!, env, dir, admin, Path.Combine(repo.Dir, "objects"));
+            CheckRun run;
+            try
+            {
+                run = await runner.RunAsync(dir, confined, env, ct);
+            }
+            finally
+            {
+                if (stage is not null)
+                    CheckStores.Close(stage, passed: false);   // nothing a derive step records counts
+            }
             if (!run.Passed)
             {
                 var held = run.Infra is not null;
@@ -38,7 +51,9 @@ internal sealed class DeriveStep(LandingOptions options, ICheckRunner runner, La
                     $"derive {step.Id} failed" + (run.Tail.Length > 0 ? "\n" + run.Tail : ""), 0, "none"));
             }
         }
-        var head = (await GitRunner.RunAsync(dir, ["rev-parse", "HEAD"], ct)).Stdout.Trim();
+        if (repo.AdminDirOf(dir) != admin)
+            return new DeriveOutcome(merged, new LandResult(sub.Id, LandOutcome.Rejected, "derive", null, [], "", [], [], "a derive step changed the checkout's git files", 0, "none"));
+        var head = (await ServiceRepo.InCheckoutAsync(admin, dir, ct, "rev-parse", "HEAD")).Stdout.Trim();
         if (head == merged.Commit)
             return new DeriveOutcome(merged, null);
         if (!label.StartsWith("ahead-", StringComparison.Ordinal))    // an early run of the same commands is not this landing's derive stage

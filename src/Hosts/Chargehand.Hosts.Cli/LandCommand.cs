@@ -12,6 +12,8 @@ internal static class LandCommand
     {
         var verb = args.FirstOrDefault() ?? "";
         var rest = args.Skip(1).ToArray();
+        if (verb == "confine")
+            return CheckConfine.Run(rest);   // one check's launcher, started by the server: it takes no store
         var root = Option(rest, "--root");
         if (root is null)
         {
@@ -27,6 +29,20 @@ internal static class LandCommand
         };
     }
 
+    /// <summary>LAND_CONFINE=1: every check and derive step runs through <c>land confine</c>. The stores live beside <c>WS_WARM_DIR</c>, and
+    /// LAND_CONFINE_RW lists (colon separated) what every check may write besides its own folders.</summary>
+    private static CheckConfinement? Confinement()
+    {
+        if (Environment.GetEnvironmentVariable("LAND_CONFINE") != "1")
+            return null;
+        var warm = Environment.GetEnvironmentVariable("WS_WARM_DIR") ?? throw new InvalidOperationException("LAND_CONFINE needs WS_WARM_DIR");
+        var self = Environment.ProcessPath ?? throw new InvalidOperationException("LAND_CONFINE: the server's own binary is unknown");
+        List<string> launcher = Path.GetFileNameWithoutExtension(self) == "dotnet" ? [self, Environment.GetCommandLineArgs()[0]] : [self];
+        launcher.AddRange(["land", "confine"]);
+        var writable = (Environment.GetEnvironmentVariable("LAND_CONFINE_RW") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries);
+        return new CheckConfinement(Path.GetDirectoryName(Path.GetFullPath(warm))!, launcher, writable);
+    }
+
     private static async Task<int> ServeAsync(string root, string socket, string? termsFile)
     {
         var literals = new[] { Environment.GetEnvironmentVariable("GH_TOKEN"), Environment.GetEnvironmentVariable("GITHUB_TOKEN") }.Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
@@ -37,6 +53,7 @@ internal static class LandCommand
             ProofProver: Environment.GetEnvironmentVariable("TCACHE_PROVER"))
         {
             Statuses = new GhCommitStatuses(),
+            Confinement = Confinement(),
             CheckAhead = 3,     // a starting value: `ws land flow` shows how long a queue still waits
         };
         var service = new LandingService(options, new GitMirror(), runner, new KeptBoardReporter(root), boardPoster: new WhBoardPoster());

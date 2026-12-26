@@ -1,3 +1,4 @@
+using Chargehand.Modules.Landing.Engine;
 namespace Chargehand.Modules.Landing.Api;
 
 public sealed partial class LandingService
@@ -8,6 +9,7 @@ public sealed partial class LandingService
     /// Returns how many were put back.</summary>
     public int Recover()
     {
+        new CheckSandbox(_options).Start();
         var back = Unfinished(Ledger.Rows());
         lock (_lock)    // no queue starts before all are back: the first one added would else take the turn
         {

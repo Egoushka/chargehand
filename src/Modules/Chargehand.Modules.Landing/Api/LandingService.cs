@@ -292,6 +292,7 @@ public sealed partial class LandingService
         }
         if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
             await TidyAsync(repo, sub);
+        await SettleStoresAsync(repo, sub, result);
         Ledger.Append("verdict", sub.Id, sub.Repo, LandingRows.Fields(result));
         if (sub.BoardItemId is not null && _board is not null)
             await PostBoardStatusAsync(sub, result, CancellationToken.None);

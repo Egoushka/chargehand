@@ -1,4 +1,5 @@
 using Chargehand.Kernel;
+using Chargehand.Modules.Landing.Api;
 
 namespace Chargehand.Modules.Landing.Engine;
 
@@ -91,25 +92,38 @@ internal sealed class ServiceRepo(string dir, string branch)
     }
 
     /// <summary>A checkout of <paramref name="commit"/> at a path that stays the same for a repository and a label (<c>merged</c> or <c>main</c>, with the
-    /// lane's prefix): the landings of one lane are serialized, so the directory is free, and untracked build output (<c>target/</c>, <c>obj/</c>) survives between landings, which is what makes
-    /// the second check of a repository incremental. Tracked files are reset and untracked, non-ignored files removed.</summary>
+    /// lane's prefix): the landings of one lane are serialized, so the directory is free. It is made again each time and no git command runs inside the
+    /// old one: what a run left there (build output, a replaced <c>.git</c> naming its own configuration) reaches neither the next run nor the service.</summary>
     public async Task<string> CheckoutAsync(string root, string repoName, string commit, string label, CancellationToken ct)
     {
         var dir = Path.Combine(root, "work", repoName.Replace('/', '_'), label);
-        if (File.Exists(Path.Combine(dir, ".git")))
-        {
-            var moved = await GitRunner.RunAsync(dir, ["checkout", "-q", "--detach", "-f", commit], ct);
-            await GitRunner.RunAsync(dir, ["clean", "-fdq"], ct);
-            if (moved.ExitCode == 0 && (await GitRunner.RunAsync(dir, ["rev-parse", "HEAD"], ct)).Stdout.Trim() == await GitAsync(ct, "rev-parse", commit + "^{commit}"))
-                return dir;
-        }
-        // A git killed in the middle leaves its lock, and then every later checkout here fails with the old files in place: a check would pass on another
-        // change's tree. The directory is only ever used by one run at a time, so it is made again.
+        // Removing also clears what a git killed in the middle left (a lock, a locked entry): every later checkout here would fail with the old files in place.
         await WorktreeRemoveAsync(dir, ct);
         Directory.CreateDirectory(Path.GetDirectoryName(dir)!);
         await WorktreeAddAsync(dir, commit, ct);
         return dir;
     }
+
+    /// <summary>Git in a checkout that a run of the change's code could write: told where its git directory and files are, so nothing in the checkout
+    /// is read to find them, and with no hook or file watcher it could have named.</summary>
+    internal static Task<GitRunResult> InCheckoutAsync(string admin, string dir, CancellationToken ct, params string[] args) =>
+        GitRunner.RunAsync(dir, ["--git-dir=" + admin, "--work-tree=" + dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", .. args], ct);
+
+    /// <summary>The git directory this store keeps for the checkout at <paramref name="dir"/>. Null when there is none, or when the checkout's <c>.git</c>
+    /// file or the directory it names no longer say what git wrote: git would then read configuration that a run in the checkout may have chosen.</summary>
+    internal string? AdminDirOf(string dir)
+    {
+        var link = Path.Combine(dir, ".git");
+        if (!File.Exists(link) || new FileInfo(link).LinkTarget is not null || File.ReadAllText(link).Trim() is not ['g', 'i', 't', 'd', 'i', 'r', ':', ' ', .. var named])
+            return null;
+        var admin = Path.Combine(Dir, "worktrees", Path.GetFileName(named));
+        string back = Path.Combine(admin, "gitdir"), common = Path.Combine(admin, "commondir");
+        if (!File.Exists(back) || !File.Exists(common) || File.ReadAllText(common).Trim() != "../..")
+            return null;
+        return SameDirectory(Path.GetDirectoryName(File.ReadAllText(back).Trim())!, dir) && SameDirectory(named, admin) ? admin : null;
+    }
+
+    private static bool SameDirectory(string a, string b) => LinuxCalls.RealPath(a) is { } real && real == LinuxCalls.RealPath(b);
 
     public Task WorktreeAddAsync(string path, string commit, CancellationToken ct) => GitAsync(ct, "worktree", "add", "-q", "--detach", path, commit);
 

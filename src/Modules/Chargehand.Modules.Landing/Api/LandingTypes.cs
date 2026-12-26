@@ -97,6 +97,10 @@ public sealed record LandingOptions(
     /// <summary>Who posts the statuses a submission asks for. Without one, such a submission is held.</summary>
     public ILandingStatuses? Statuses { get; init; }
 
+    /// <summary>Set: every check and derive step can write only its own folders, and only what was checked on the tree that lands is believed by a later
+    /// run. Null: they run as the service does.</summary>
+    public CheckConfinement? Confinement { get; init; }
+
     /// <summary>How many waiting changes of a repository are checked while the one in front still is. 0 checks one at a time.</summary>
     public int CheckAhead { get; init; }
 }

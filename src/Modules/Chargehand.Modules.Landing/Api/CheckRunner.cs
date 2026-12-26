@@ -105,6 +105,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         var clock = Stopwatch.StartNew();
         if (args.Count == 0)
             return new CheckRun(false, [], "empty command", null, clock.Elapsed);
+        args = [.. check.Under, .. args];
         // Its own session (setsid execs in place when it is not a group leader, so the pid is the session id): ending the check ends
         // everything it started, and nothing it left behind keeps the pipes or the service's lock (chargehand#1274, a check hung 50 minutes).
         var grouped = OperatingSystem.IsLinux() && File.Exists(Setsid);
@@ -148,6 +149,8 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
                 await linked.CancelAsync();   // stops the watch
                 await watch;
             }
+            if (check.Under.Count > 0)
+                EndGroup(p, mark, grouped);   // nothing it left behind may write its records once they are read
             // The check has exited, so what it wrote is already in the pipes. A child it left behind (a build server, a gradle daemon) holds the
             // pipes open and the end of the stream never comes: read on only while chunks still arrive, then stop reading. Not a deadline on the check.
             for (var before = -1L; !readers.IsCompleted && before != Interlocked.Read(ref seen);)
@@ -163,7 +166,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             lock (stdout)
                 lock (stderr)
                     (text, own) = (stdout + "\n" + stderr, stdout.Length);
-            return Kept(env, check, text, Judge(p.ExitCode, text, clock.Elapsed, own) with { Output = CheckOutput.Read(text) });
+            return Kept(env, check, text, CheckConfine.Judged(check, p.ExitCode, text, Judge(p.ExitCode, text, clock.Elapsed, own)) with { Output = CheckOutput.Read(text) });
         }
         catch (Win32Exception e)
         {

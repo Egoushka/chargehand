@@ -180,7 +180,18 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         {
             _runs++;
             var began = ledger.Now;
-            var run = (await runner.RunAsync(dir, check, env, ct)) with { Began = began };
+            var sandbox = new CheckSandbox(options);
+            var (confined, stage) = sandbox.Enter(check, sub.Id, tree, env, dir);
+            CheckRun? run = null;
+            try
+            {
+                run = (await runner.RunAsync(dir, confined, env, ct)) with { Began = began };
+            }
+            finally
+            {
+                if (stage is not null)
+                    CheckStores.Close(stage, run is { Passed: true, Infra: null });
+            }
             if (run.Infra is null || run.Infra == last)
                 return run;
             ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["infra-retry"], ["detail"] = [check.Id + ": " + run.Infra], ["tail"] = [run.Tail] });   // the output is the only way to tell why
