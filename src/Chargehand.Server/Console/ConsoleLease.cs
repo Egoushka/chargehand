@@ -11,7 +11,9 @@ namespace Chargehand.Server;
 /// <summary>The claim behind admission. <c>GET /v1/admit</c> only peeks, so several callers asking at once were all told yes. <c>POST /v1/admit/leases</c> asks and, when the answer is yes, takes the claim in
 /// the same step: cores (a width the caller is pinned to) and memory, counted for the next asker until <c>DELETE /v1/admit/leases/{id}</c> or until the lease expires without a sign of its holder
 /// (<c>POST /v1/admit/leases/{id}/renew</c> is that sign, and carries a fresh <c>rss_mb</c>). Owner only. Answers <c>201</c> with the lease when admitted and <c>200</c> with <c>admit: false</c>, the limit and the
-/// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart: ask again).
+/// room when not; an unknown lease is a <c>404</c> (released, expired or lost with a restart).
+/// A holder whose renewal gets that <c>404</c> while its run goes on restores the lease: <c>PUT /v1/admit/leases/{id}</c> with the fields of its ask, the granted width and <c>running_seconds</c>. It is taken back
+/// and counted even on a full box. For a short time after a start, so that holders come back first, a new <c>heavy</c> ask is refused (limit <c>restart</c>); a lease inside a held one is not.
 /// A <c>heavy</c> ask with <c>lane: "landing"</c> and the landing key (<c>lane_key</c>) goes first: while one refused for cores still asks, other heavy asks outside a lease are refused.
 /// A heavy ask may name its <c>session</c>: the session gets the whole box while no other waits and an equal share while one does (<see cref="LeaseShare"/>, limit <c>share</c>).</summary>
 internal static class ConsoleLease
@@ -38,6 +40,10 @@ internal static class ConsoleLease
                 return Json(ChargehandServer.Problem(read.Problem), StatusCodes.Status400BadRequest);
             var lease = context(ctx).Runs.Leases.Renew(id, read.Value?.RssMb);
             return lease is null ? HttpResults.NotFound() : Json(Shown(lease), StatusCodes.Status200OK);
+        });
+        app.MapPut("/v1/admit/leases/{id}", async (HttpContext ctx, string id) =>
+        {
+            return ChargehandServer.OwnerOnly(ctx) ?? await RestoreAsync(context(ctx), ctx, id);
         });
         app.MapDelete("/v1/admit/leases/{id}", (HttpContext ctx, string id) =>
         {
@@ -77,6 +83,13 @@ internal static class ConsoleLease
             var ignored = claims ? LaneRefusal(c, ask.LaneKey) : null;
             var landing = claims && ignored is null ? ask.Holder ?? LandingLane : null;
             var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup, landing is not null, ask.Session));
+            if (ask.Class == ConsoleAdmit.HeavyClass && store.HeldSeconds is > 0 and var held)
+            {
+                // A landing held by the start of the server keeps its place: it still goes first when the hold ends.
+                if (landing is not null && !(ask.MinCores > answer.Host?.Cpus))
+                    store.LandingWaits(landing);
+                return Json(answer with { Admit = false, Limit = "restart", Detail = Restarted(held), GrantedCores = null }, StatusCodes.Status200OK);
+            }
             var waiter = ask.Class == ConsoleAdmit.HeavyClass && landing is null ? ask.Session : null;
             if (ignored is not null)
             {
@@ -119,6 +132,34 @@ internal static class ConsoleLease
         }
     }
 
+    private static async Task<IResult> RestoreAsync(ConsoleContext c, HttpContext ctx, string id)
+    {
+        var read = await ReadAsync(ctx);
+        if (read.Problem is not null || read.Value is not { } ask)
+            return Json(ChargehandServer.Problem(read.Problem ?? "the body must be a JSON object"), StatusCodes.Status400BadRequest);
+        if (id.Length != 16 || !id.All(char.IsAsciiHexDigitLower))
+            return Json(ChargehandServer.Problem("a restored lease keeps its id: 16 lowercase hex characters"), StatusCodes.Status400BadRequest);
+        if (ask.RunningSeconds is not { } running)
+            return Json(ChargehandServer.Problem("running_seconds says how long the run has held its lease"), StatusCodes.Status400BadRequest);
+        var store = c.Runs.Leases;
+        await store.Claiming.WaitAsync(ctx.RequestAborted);
+        try
+        {
+            var landing = ask is { Class: ConsoleAdmit.HeavyClass, Lane: LandingLane } && LaneRefusal(c, ask.LaneKey) is null;
+            var requestMb = ask.RequestMb ?? (ask.ParentId is null ? (c.Profile?.Driven?.Admission ?? new()).DefaultRequestMb : 0);
+            var now = store.Now;
+            // The start it had, not this moment: a young lease is charged in full beside the CPU time it already shows.
+            return Json(Shown(store.Restore(new AdmitLease(id, ask.Class, ask.Holder, ask.Cores, requestMb, ask.RssMb, ask.Pid, now - TimeSpan.FromSeconds(running), now,
+                store.TtlFor(ask.Class, ask.Ttl), ask.ParentId, ask.Cgroup is not null, landing, ask.Session))), StatusCodes.Status200OK);
+        }
+        finally
+        {
+            store.Claiming.Release();
+        }
+    }
+
+    private static string Restarted(int seconds) => $"the server has just started: running holders restore their leases first, {seconds} s left";
+
     /// <summary>A lease inside another: it runs on cores the parent already holds, so the box is not asked again. It gets what is left of the parent's width after the leases already taken inside it, and is refused
     /// (<c>cpu</c>, with the parent's figures) when that is less than its minimum. An unknown parent (released, expired, lost with a restart) is a <c>404</c>: the caller asks the box again.</summary>
     private static IResult TakeInside(ConsoleContext c, Ask ask)
@@ -126,7 +167,9 @@ internal static class ConsoleLease
         var store = c.Runs.Leases;
         var live = store.Live();
         if (live.FirstOrDefault(l => l.Id == ask.ParentId) is not { } parent)
-            return Json(ChargehandServer.Problem($"parent lease {ask.ParentId} is not held: released, expired, or lost with a restart"), StatusCodes.Status404NotFound);
+            return ask.Class == ConsoleAdmit.HeavyClass && store.HeldSeconds is > 0 and var wait
+                ? Json(new { admit = false, limit = "restart", detail = Restarted(wait), retry_after_seconds = wait }, StatusCodes.Status200OK)
+                : Json(ChargehandServer.Problem($"parent lease {ask.ParentId} is not held: released, expired, or lost with a restart"), StatusCodes.Status404NotFound);
         var siblings = live.Where(l => l.ParentId == parent.Id).ToList();
         var held = siblings.Sum(l => l.Cores);
         var room = Math.Max(0, parent.Cores - held);
@@ -180,7 +223,7 @@ internal static class ConsoleLease
         return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(offered), Encoding.UTF8.GetBytes(held)) ? null : Ignored + "the lane_key does not match";
     }
 
-    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null, string? Lane = null, string? LaneKey = null, string? Session = null);
+    private sealed record Ask(string Class, string? Holder, int Cores, int MinCores, int? RequestMb, int? RssMb, long? Pid, TimeSpan? Ttl, string? ParentId = null, CgroupReading? Cgroup = null, string? Lane = null, string? LaneKey = null, string? Session = null, int? RunningSeconds = null);
 
     private sealed record Read(Ask? Value, string? Problem, bool Present);
 
@@ -203,6 +246,7 @@ internal static class ConsoleLease
             var request = Whole(root, "request_mb", problems);
             var rss = Whole(root, "rss_mb", problems);
             var ttl = Whole(root, "ttl_seconds", problems);
+            var running = Whole(root, "running_seconds", problems);
             long? pid = root.TryGetProperty("pid", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out var id) && id > 0 ? id : null;
             if (cores < 1 || min < 1 || min > cores)
                 problems.Add("width_cores and min_cores must be at least 1, and min_cores no more than width_cores");
@@ -212,7 +256,7 @@ internal static class ConsoleLease
                 problems.Add("session must be at most 128 characters");
             var cgroup = CgroupReading.Read(root, problems);
             return problems.Count > 0 ? new(null, string.Join("; ", problems), true)
-                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane"), Text(root, "lane_key"), Text(root, "session") is { Length: > 0 } session ? session : null), null, true);
+                : new(new Ask(kind, Text(root, "holder"), cores, min, request, rss, pid, ttl is { } t ? TimeSpan.FromSeconds(t) : null, Text(root, "parent_lease_id"), cgroup, Text(root, "lane"), Text(root, "lane_key"), Text(root, "session") is { Length: > 0 } session ? session : null, running), null, true);
         }
         catch (JsonException)
         {

@@ -409,6 +409,7 @@
             "default_request_mb": { "type": "integer", "minimum": 512, "description": "The memory request of a task while fewer than 10 session peaks are recorded for its repository and for all repositories. Clamped to the container's memory limit. Default 1536." },
             "max_memory_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "New starts wait while the host's memory pressure (Linux PSI, some avg10 of /proc/pressure/memory, in percent) is above this. A host without PSI skips the rule; 100 turns it off. Default 10." },
             "max_landing_cpu_pressure": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "A landing's check (a heavy lease with lane landing) waits, while another one runs, as long as the host's CPU pressure (Linux PSI, some avg60 of /proc/pressure/cpu, in percent) is at or above this. A host without that reading holds the check by the rules of every other ask. Default 50." },
+            "restart_grace_seconds": { "type": "integer", "minimum": 0, "maximum": 600, "description": "For this long after a start the lease door refuses a new heavy run, so that the runs already going restore their leases first; 0 turns it off. Default 30." },
             "landing_key_file": { "type": "string", "minLength": 1, "description": "A file holding the key a lease must carry (lane_key) to be of the landing lane. Mount it only where the landing service runs. Default: unset, no lease is of that lane." }
           }
         },

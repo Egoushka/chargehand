@@ -61,6 +61,7 @@ namespace Chargehand.Server;
 /// <param name="Signals">Checks each thread that closes against the owner's signals (P06); null: none is.</param>
 /// <param name="Warmer">Restores each checkout the event log announces (ADR 0090); null: none is warmed.</param>
 /// <param name="Pool">The profile's <c>http.pool</c> with its database path (ADR 0099); null: the pool is off and the <c>enqueue</c> tool refuses.</param>
+/// <param name="RestartGrace">How long after this start the lease door holds new heavy runs (<c>driven.admission.restart_grace_seconds</c>); null: not at all.</param>
 /// <param name="PriceRefresh">Where the live price datasheet is read and its last good copy kept (ADR 0110); null: only the shipped seed prices apply.</param>
 public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirectory, string Listen = "127.0.0.1",
     IReadOnlyList<string>? AllowedHosts = null, int? MaxConcurrentRuns = null, int? MaxSessionCalls = null, string? StateDirectory = null,
@@ -70,7 +71,7 @@ public sealed record ServerSettings(int Port, string ApiKey, string PresetsDirec
     ProxySignInSettings? ProxySignIn = null, Func<string, CancellationToken, Task<System.Net.IPAddress[]>>? ProxyResolver = null,
     IReadOnlyList<DependencyProbe>? Probes = null, ConversationSettings? Conversations = null, string? ConversationsDirectory = null, IConversationRuntime? ConversationRuntime = null,
     EventService? Events = null, CacheWarmer? Warmer = null, TaskPoolSettings? Pool = null, SignalWatcher? Signals = null,
-    PriceRefreshSettings? PriceRefresh = null, ManagedClones? PoolClones = null)
+    PriceRefreshSettings? PriceRefresh = null, ManagedClones? PoolClones = null, TimeSpan? RestartGrace = null)
 {
     /// <summary>False: the server settles the pool on start but never runs its loop (ticks, waiter checks, job events); for tests that drive the pool themselves.</summary>
     internal bool PoolLoop { get; init; } = true;
@@ -192,6 +193,9 @@ public static partial class ChargehandServer
             builder.Services.AddHostedService(sp => new BoardIntakeService(board, sp.GetRequiredService<RunService>(), automationAccount));
         SweepRegistration.AddSweep(builder.Services, settings, sweep, intake, log, automationAccount);
         var app = builder.Build();
+        // From the moment it listens: before that no holder can reach it, and taking interrupted batches up may outlast the grace.
+        if (settings.RestartGrace is { } grace)
+            app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<RunService>().Leases.HoldHeavyFor(grace));
         app.UseHostFiltering();
         // Count each request by the route that served it, so the cpu-sample line says which poller drives the work of a window.
         app.Use(async (ctx, next) =>
