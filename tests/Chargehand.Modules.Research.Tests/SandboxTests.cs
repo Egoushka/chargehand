@@ -44,6 +44,19 @@ public class SandboxTests
     }
 
     [Fact]
+    public void Seatbelt_profile_allows_kernel_names_and_services_one_by_one()
+    {
+        var off = SeatbeltSandbox.Profile(Spec("/w", false, "true"), "/h", "/t");
+        var on = SeatbeltSandbox.Profile(Spec("/w", true, "true"), "/h", "/t");
+
+        Assert.DoesNotContain("(allow sysctl-read)", on, StringComparison.Ordinal);
+        Assert.DoesNotContain("(allow mach-lookup)", on, StringComparison.Ordinal);
+        Assert.Contains("(deny process-info*)", off, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.apple.trustd", off, StringComparison.Ordinal);
+        Assert.Contains("(global-name \"com.apple.trustd.agent\")", on, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Writable_paths_are_bound_writable_in_bubblewrap_and_allowed_in_seatbelt_and_default_to_none()
     {
         var env = new Dictionary<string, string> { ["PATH"] = "/usr/bin" };

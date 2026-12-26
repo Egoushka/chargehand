@@ -1,0 +1,41 @@
+name: macos-sandbox
+
+# The macOS sandbox exists only on macOS, so the Linux jobs skip its tests. They run here: a standard runner, no secrets,
+# a read-only token, and only when a file that shapes or uses the sandbox changes.
+on:
+  pull_request:
+    paths:
+      - src/Modules/Chargehand.Modules.Research/**
+      - tests/Chargehand.Modules.Research.Tests/**
+      - src/Chargehand.Acp/AcpSandboxLauncher.cs
+      - src/Chargehand/Warming/SandboxedStepRunner.cs
+      - .github/workflows/macos-sandbox.yml
+  push:
+    branches: [main]
+    paths:
+      - src/Modules/Chargehand.Modules.Research/**
+      - tests/Chargehand.Modules.Research.Tests/**
+      - src/Chargehand.Acp/AcpSandboxLauncher.cs
+      - src/Chargehand/Warming/SandboxedStepRunner.cs
+      - .github/workflows/macos-sandbox.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-sandbox-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
+      - run: dotnet test tests/Chargehand.Modules.Research.Tests -c Release
