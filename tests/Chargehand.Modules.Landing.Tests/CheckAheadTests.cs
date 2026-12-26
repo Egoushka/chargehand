@@ -1,5 +1,6 @@
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Landing.Tests;
@@ -27,10 +28,14 @@ public sealed partial class CheckAheadTests : IDisposable
     {
         _remote = Path.Combine(_dir.Path, "remote.git");
         _work = Path.Combine(_dir.Path, "work");
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        Git(_dir.Path, "clone", "-q", _remote, _work);
-        Git(_work, "commit", "-q", "--allow-empty", "-m", "base");
-        Git(_work, "push", "-q", "origin", "HEAD:refs/heads/main");
+        GitTemplate.Copy("check-ahead", _dir.Path, root =>
+        {
+            var remote = GitTemplate.Init(Path.Combine(root, "remote.git"), bare: true);
+            var work = Path.Combine(root, "work");
+            Git(root, "clone", "-q", remote, work);
+            Git(work, "commit", "-q", "--allow-empty", "-m", "base");
+            return Git(work, "push", "-q", "origin", "HEAD:refs/heads/main");
+        });
     }
 
     public void Dispose() => _dir.Dispose();

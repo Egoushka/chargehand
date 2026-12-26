@@ -1,5 +1,6 @@
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Landing.Tests;
@@ -12,13 +13,16 @@ public sealed class LandingTests : IDisposable
     public LandingTests()
     {
         _repo = Path.Combine(_dir.Path, "repo");
-        Directory.CreateDirectory(_repo);
-        Git(_repo, "init", "-q", "-b", "main");
-        _dir.Write("repo/a.txt", "one\ntwo\nthree\n");
-        _dir.Write("repo/b.txt", "alpha\n");
-        _dir.Write("repo/.gitignore", "ignored.log\n");
-        Git(_repo, "add", "-A");
-        Commit(_repo, "base");
+        GitTemplate.Copy("landing-three-files", _repo, root =>
+        {
+            GitTemplate.Init(root);
+            File.WriteAllText(Path.Combine(root, "a.txt"), "one\ntwo\nthree\n");
+            File.WriteAllText(Path.Combine(root, "b.txt"), "alpha\n");
+            File.WriteAllText(Path.Combine(root, ".gitignore"), "ignored.log\n");
+            Git(root, "add", "-A");
+            Commit(root, "base");
+            return true;
+        });
     }
 
     public void Dispose() => _dir.Dispose();

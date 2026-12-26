@@ -1,5 +1,6 @@
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Landing.Tests;
@@ -10,7 +11,7 @@ public sealed class GitMirrorTests
     public async Task A_remote_that_never_answers_ends_at_the_limit_as_unreachable()
     {
         using var dir = new TempDir();
-        await GitRunner.RunAsync(dir.Path, ["init", "-q", "-b", "main"], CancellationToken.None);
+        GitTemplate.Init(dir.Path);
         await GitRunner.RunAsync(dir.Path, ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "one"], CancellationToken.None);
         var mirror = new GitMirror("ext::sleep 120", new Dictionary<string, string> { ["GIT_ALLOW_PROTOCOL"] = "ext" }, TimeSpan.FromSeconds(1));
 

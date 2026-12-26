@@ -22,13 +22,8 @@ public sealed class LandingBoardPostTests : IDisposable
     public LandingBoardPostTests()
     {
         _remote = Path.Combine(_dir.Path, "remote.git");
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        var seed = Clone();
-        File.WriteAllText(Path.Combine(seed, "a.txt"), "one\ntwo\nthree\n");
-        File.WriteAllText(Path.Combine(seed, "b.txt"), "alpha\nbeta\ngamma\n");
-        Git(seed, "add", "-A");
-        Git(seed, "commit", "-q", "-m", "base");
-        Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+        SeededRemote.Copy(_dir.Path, "agent-0", ("a.txt", "one\ntwo\nthree\n"), ("b.txt", "alpha\nbeta\ngamma\n"));
+        _agents = 1;
         _svc = NewService(new GitMirror(), _board);
         _svc.InitRepoAsync(Repo, _remote).GetAwaiter().GetResult();
     }

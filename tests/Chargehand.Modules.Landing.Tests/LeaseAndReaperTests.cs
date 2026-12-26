@@ -1,5 +1,6 @@
 using Chargehand.Kernel;
 using Chargehand.Modules.Landing.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Landing.Tests;
@@ -92,13 +93,16 @@ public sealed class ReaperTests : IDisposable
     public ReaperTests()
     {
         _repo = Path.Combine(_dir.Path, "repo");
-        Directory.CreateDirectory(_repo);
-        Git(_repo, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(_repo, "a.txt"), "one\n");
-        Git(_repo, "add", "-A");
-        Git(_repo, "commit", "-q", "-m", "base");
         _wt = Path.Combine(_dir.Path, "wt");
-        Git(_repo, "worktree", "add", "-q", "-b", "work", _wt);
+        GitTemplate.Copy("reaper-worktree", _dir.Path, root =>
+        {
+            var repo = GitTemplate.Init(Path.Combine(root, "repo"));
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "one\n");
+            Git(repo, "add", "-A");
+            Git(repo, "commit", "-q", "-m", "base");
+            Git(repo, "worktree", "add", "-q", "-b", "work", Path.Combine(root, "wt"));
+            return true;
+        });
     }
 
     public void Dispose() => _dir.Dispose();

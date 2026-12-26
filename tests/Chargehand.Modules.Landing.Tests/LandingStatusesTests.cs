@@ -27,12 +27,8 @@ public sealed class LandingStatusesTests : IDisposable
     public LandingStatusesTests()
     {
         _remote = Path.Combine(_dir.Path, "remote.git");
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        var seed = Clone();
-        File.WriteAllText(Path.Combine(seed, "a.txt"), "one\n");
-        Git(seed, "add", "-A");
-        Git(seed, "commit", "-q", "-m", "base");
-        Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+        SeededRemote.Copy(_dir.Path, "clone-0", ("a.txt", "one\n"));
+        _clones = 1;
         var hook = Path.Combine(_remote, "hooks", "update");
         Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
         File.WriteAllText(hook, "#!/bin/sh\n[ \"$1\" != refs/heads/main ] || [ -f \"$GIT_DIR/statuses/$3\" ] || { echo 'GH013: Required status check is expected' >&2; exit 1; }\n");

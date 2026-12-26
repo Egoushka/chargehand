@@ -52,18 +52,9 @@ public sealed partial class LandingProofLookupTests : IDisposable
     public LandingProofLookupTests()
     {
         _remote = Path.Combine(_dir.Path, "remote.git");
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        var seed = Clone();
-        Write(seed, "a.txt", "one\ntwo\n");
-        Write(seed, "b.txt", "alpha\n");
-        Write(seed, "c.txt", "cee\n");
-        Write(seed, "tests/units.toml", Rules);
-        Write(seed, "tests/check-a.sh", CheckA);
-        Write(seed, "tests/check-b.sh", CheckB);
-        Write(seed, "tests/check-c.sh", CheckC);
-        Git(seed, "add", "-A");
-        Git(seed, "commit", "-q", "-m", "base");
-        Git(seed, "push", "-q", "origin", "HEAD:refs/heads/main");
+        SeededRemote.Copy(_dir.Path, "agent-0", ("a.txt", "one\ntwo\n"), ("b.txt", "alpha\n"), ("c.txt", "cee\n"), ("tests/units.toml", Rules),
+            ("tests/check-a.sh", CheckA), ("tests/check-b.sh", CheckB), ("tests/check-c.sh", CheckC));
+        _agents = 1;
         _svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), _runner,
             null, null, null, _proof);
         _svc.InitRepoAsync(Repo, _remote).GetAwaiter().GetResult();
