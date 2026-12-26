@@ -84,7 +84,12 @@ internal static class ConsoleLease
             var landing = claims && ignored is null ? ask.Holder ?? LandingLane : null;
             var answer = await ConsoleAdmit.BuildAsync(c, ask.Class, null, ctx.RequestAborted, new LeaseAsk(ask.Cores, ask.MinCores, ask.RequestMb, ask.Cgroup, landing is not null, ask.Session));
             if (ask.Class == ConsoleAdmit.HeavyClass && store.HeldSeconds is > 0 and var held)
+            {
+                // A landing held by the start of the server keeps its place: it still goes first when the hold ends.
+                if (landing is not null && !(ask.MinCores > answer.Host?.Cpus))
+                    store.LandingWaits(landing);
                 return Json(answer with { Admit = false, Limit = "restart", Detail = Restarted(held), GrantedCores = null }, StatusCodes.Status200OK);
+            }
             var waiter = ask.Class == ConsoleAdmit.HeavyClass && landing is null ? ask.Session : null;
             if (ignored is not null)
             {

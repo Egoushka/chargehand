@@ -61,7 +61,7 @@ public class ConsoleLeaseRestartTests
             Assert.Equal(HttpStatusCode.OK, (await RestoreAsync(rig, id, width, parent)).Status);
 
         var held = await LeasesAsync(rig);
-        Assert.Equal(14, held.Where(l => l.GetProperty("parent_lease_id").ValueKind == JsonValueKind.Null).Sum(l => l.GetProperty("granted_cores").GetInt32()));
+        Assert.Equal(14, held.Where(l => !l.TryGetProperty("parent_lease_id", out var p) || p.ValueKind == JsonValueKind.Null).Sum(l => l.GetProperty("granted_cores").GetInt32()));
         Assert.Equal(Outer, held.Single(l => l.GetProperty("lease_id").GetString() == Inner).GetProperty("parent_lease_id").GetString());
         Assert.All(held, l => Assert.Equal(rig.Clock.GetUtcNow() - TimeSpan.FromSeconds(500), l.GetProperty("acquired_at").GetDateTimeOffset()));
         Assert.Equal("restart", (await TakeAsync(rig, ask)).Body.GetProperty("limit").GetString());
@@ -74,6 +74,30 @@ public class ConsoleLeaseRestartTests
 
         Assert.False(late.Body.GetProperty("admit").GetBoolean());
         Assert.Equal("cpu", late.Body.GetProperty("limit").GetString());
+    }
+
+    [Fact]
+    public async Task A_landing_held_by_the_start_still_goes_first_when_the_hold_ends()
+    {
+        const string key = "only-the-landing-service-reads-this";
+        await using var rig = await ConsoleRig.StartAsync(restartGrace: Grace, profile: root =>
+        {
+            var file = Path.Combine(root, "landing.key");
+            File.WriteAllText(file, key + "\n");
+            return Runs.Profile(root) with { Driven = new DrivenSettings(true, Images: ["registry.test/loose:latest"], Admission: new DrivenAdmission(LandingKeyFile: file)) };
+        }, services: _ => new(new DrivenFakes.FakeEngine(), new DrivenFakes.FakeEngine(), new DrivenFakes.FakeVolumes(_ => SessionStatus.Completed), _ => throw new NotSupportedException(), null,
+            (_, _, _) => Task.FromResult(new DrivenCheckout("/srv/checkouts/repo", ConsoleRig.Commit, "https://github.com/o/r.git", "main")), new DrivenRunTests.NoEvidenceProblems(),
+            name => $"value-of-{name}", Host: new FixedHost()));
+        var landing = new { @class = "heavy", lane = "landing", lane_key = key, holder = "land:1", width_cores = 4, min_cores = 1 };
+
+        rig.Clock.Advance(Grace - TimeSpan.FromSeconds(10));
+        Assert.Equal("restart", (await TakeAsync(rig, landing)).Body.GetProperty("limit").GetString());
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        var other = await TakeAsync(rig, new { @class = "heavy", width_cores = 4 });
+
+        Assert.False(other.Body.GetProperty("admit").GetBoolean());
+        Assert.Contains("landing", other.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Created, (await TakeAsync(rig, landing)).Status);
     }
 
     [Fact]

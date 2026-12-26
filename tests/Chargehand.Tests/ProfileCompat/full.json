@@ -226,7 +226,8 @@
       "default_request_mb": 1536,
       "max_memory_pressure": 10,
       "max_landing_cpu_pressure": 50,
-      "landing_key_file": null
+      "landing_key_file": null,
+      "restart_grace_seconds": 30
     },
     "integrator": null,
     "services": null,
