@@ -1,6 +1,19 @@
 # Changelog
 
 
+## v0.29.2 (2026-12-26)
+
+### Features
+- **land:** The run on main is told which names failed with the change
+
+### Fixes
+- **admission:** The lease door goes by free cores and CPU pressure, and a front landing check goes first (#1452)
+
+### Other
+- **tests:** Order the usings in LandingServiceTests.Numbers (#1451)
+
+
+
 ## v0.29.1 (2026-12-26)
 
 ### Fixes
