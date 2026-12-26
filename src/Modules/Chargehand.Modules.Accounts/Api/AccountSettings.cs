@@ -8,8 +8,9 @@ namespace Chargehand.Modules.Accounts.Api;
 
 /// <summary>A caller of the server besides the owner (ADR 0050). It sees and cancels only its own runs. Every cap left out is no cap; a window is a UTC calendar day or month.</summary>
 /// <param name="Name">Lowercase letters, digits and hyphens; <c>owner</c> is the implicit account of <c>api_key_secret</c> and cannot be declared.</param>
-/// <param name="MaxPctPerDay7d">Points of the subscription's seven-day window the account's runs may use in a UTC day (ADR 0100); null: no cap on that window.</param>
-/// <param name="MaxPctPerDay5h">The same for the five-hour window, summed over the day's windows; null: no cap.</param>
+/// <param name="MaxPctPerDay7d">Deprecated (ADR 0111): points of the subscription's seven-day window the account's runs used in a UTC day (ADR 0100). Advisory only now: a
+/// profile that still sets it loads, and every start it would have refused instead starts and raises an advisory event; null: no share tracked.</param>
+/// <param name="MaxPctPerDay5h">The same for the five-hour window, summed over the day's windows; null: no share tracked.</param>
 /// <param name="MaxUsdPerDay">Dollars the account's runs may cost in a UTC day, by the results' usage (priced runs only; a subscription run counts tokens).</param>
 /// <param name="MaxConcurrentRuns">Runs of this account that are unfinished at once (queued or running).</param>
 /// <param name="Driven">Whether the account may start a batch (a request with a <c>driven</c> block): a batch pushes branches and opens pull requests with the server's credential.</param>
@@ -39,6 +40,18 @@ public sealed record AccountSettings(string Name, decimal? MaxUsdPerDay = null, 
     ];
 
     IEnumerable<ValidationResult> IValidatableObject.Validate(ValidationContext validationContext) => SettingsValidation.Results(Problems());
+
+    /// <summary>The percent shares a profile still sets, each a warning that it is ignored (ADR 0111): a subscription's daily share only advises now, it never blocks a
+    /// start, and only the API dollar caps do.</summary>
+    public static IEnumerable<string> Deprecations(IEnumerable<AccountSettings> accounts)
+    {
+        const string why = "is ignored (ADR 0111): a subscription share is advisory, never blocks a start";
+        foreach (var account in accounts)
+        {
+            if (account.MaxPctPerDay7d is not null) yield return $"accounts.{account.Name}.max_pct_per_day_7d {why}";
+            if (account.MaxPctPerDay5h is not null) yield return $"accounts.{account.Name}.max_pct_per_day_5h {why}";
+        }
+    }
 
     private IEnumerable<string> PctProblems() =>
         (MaxConcurrentRuns is < 1 ? ["max_concurrent_runs must be at least 1"] : (IEnumerable<string>)[])

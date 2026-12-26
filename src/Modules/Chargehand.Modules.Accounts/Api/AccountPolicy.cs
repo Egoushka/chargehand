@@ -66,7 +66,7 @@ public static class AccountPolicy
     }
 
     public static AccountRefusal? Refusal(AccountSettings account, RunRequest request, int unfinished, ActorSpend day, ActorSpend month, DateTimeOffset now,
-        decimal reservedUsd = 0, SubscriptionStanding? subscription = null)
+        decimal reservedUsd = 0)
     {
         if (CredentialRefusal(account) is { } noCredential)
             return new("model_credential_missing", noCredential, AccountRefusal.Forbidden);
@@ -78,11 +78,11 @@ public static class AccountPolicy
             return hostRefusal;
         if (account.MaxConcurrentRuns is { } most && unfinished >= most)
             return new("concurrency_exceeded", $"account '{account.Name}' has {unfinished} unfinished runs, its limit; retry when one ends", AccountRefusal.TooManyRequests);
+        // Only the dollar caps block a start (ADR 0111); a subscription's daily share only advises (SubscriptionCap.Advisory).
         return Exceeded("day", "usd", account.MaxUsdPerDay, day.Usd, NextDay(now), reservedUsd)
             ?? Exceeded("month", "usd", account.MaxUsdPerMonth, month.Usd, NextMonth(now), reservedUsd)
             ?? Exceeded("day", "tokens", account.MaxTokensPerDay, day.Tokens, NextDay(now))
-            ?? Exceeded("month", "tokens", account.MaxTokensPerMonth, month.Tokens, NextMonth(now))
-            ?? SubscriptionCap.Refusal(account, subscription, now);
+            ?? Exceeded("month", "tokens", account.MaxTokensPerMonth, month.Tokens, NextMonth(now));
     }
 
     /// <summary>Spend counts runs that finished in the window and the calls of those still going; a cap is met once the spend reaches it.</summary>
