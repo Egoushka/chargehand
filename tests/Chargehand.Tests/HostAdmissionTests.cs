@@ -71,12 +71,12 @@ public class HostAdmissionTests
         Assert.Equal((2355L, 0.52, 7.5), (snapshot.AvailableMb, snapshot.Load1, snapshot.MemoryPressureAvg10));
     }
 
-    private static void Cgroup(TempDir dir, string slice, string max, long currentMb, long inactiveMb = 0)
+    private static void Cgroup(TempDir dir, string slice, string max, long currentMb, long inactiveMb = 0, long activeMb = 0)
     {
         Directory.CreateDirectory(Path.Combine(dir.Path, slice));
         dir.Write($"{slice}/memory.max", max + "\n");
         dir.Write($"{slice}/memory.current", $"{currentMb << 20}\n");
-        dir.Write($"{slice}/memory.stat", $"anon 0\ninactive_file {inactiveMb << 20}\n");
+        dir.Write($"{slice}/memory.stat", $"anon 0\ninactive_file {inactiveMb << 20}\nactive_file {activeMb << 20}\n");
     }
 
     [Fact]
@@ -99,6 +99,11 @@ public class HostAdmissionTests
         Assert.Equal(1024, (await probe.ReadAsync(default))!.SliceFreeMb);   // past memory.high the kernel slows the slice: the lower ceiling counts
         dir.Write("sessionload.slice/memory.high", "max\n");
         Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);
+
+        // an idle slice still full of a finished run's cache: nothing reclaims it until a task starts, so the active pages are room too
+        Cgroup(dir, "sessionload.slice", "max", 0);
+        Cgroup(dir, "sessionload.slice/sessionload-runs.slice", $"{12288L << 20}", 12000, inactiveMb: 1100, activeMb: 9000);
+        Assert.Equal(10388, (await probe.ReadAsync(default))!.SliceFreeMb);
     }
 
     [Fact]
