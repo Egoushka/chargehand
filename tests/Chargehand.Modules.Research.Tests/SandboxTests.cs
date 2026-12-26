@@ -53,6 +53,7 @@ public class SandboxTests
         Assert.DoesNotContain("(allow mach-lookup)", on, StringComparison.Ordinal);
         Assert.Contains("(deny process-info*)", off, StringComparison.Ordinal);
         Assert.DoesNotContain("com.apple.trustd", off, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.apple.SecurityServer", off, StringComparison.Ordinal);
         Assert.Contains("(global-name \"com.apple.trustd.agent\")", on, StringComparison.Ordinal);
     }
 

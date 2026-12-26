@@ -25,7 +25,7 @@ internal static class MacOsAllowList
     /// <summary>Added only when the run may use the network: certificate trust and the system's network settings.</summary>
     internal static readonly string[] NetworkServices =
     [
-        "com.apple.trustd", "com.apple.trustd.agent", "com.apple.networkd",
+        "com.apple.trustd", "com.apple.trustd.agent", "com.apple.networkd", "com.apple.SecurityServer",
         "com.apple.SystemConfiguration.configd", "com.apple.SystemConfiguration.DNSConfiguration",
     ];
 

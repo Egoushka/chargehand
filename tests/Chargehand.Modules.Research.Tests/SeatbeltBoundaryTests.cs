@@ -155,6 +155,29 @@ public sealed class SeatbeltBoundaryTests : IDisposable
         }
     }
 
+    /// <summary>With the network allowed the certificate service is reachable; the keychain folder of the home stays unreadable.</summary>
+    [MacOsFact]
+    public async Task A_keychain_in_the_home_is_not_readable_with_the_network()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_home, "Library", "Keychains")).FullName;
+        var keychain = Path.Combine(folder, "probe.keychain-db");
+        try
+        {
+            Assert.Equal(0, (await Outside("/usr/bin/security", "create-keychain", "-p", "planted", keychain)).ExitCode);
+            Assert.Equal(0, (await Outside("/usr/bin/security", "add-generic-password", "-a", "probe", "-s", _id, "-w", "planted-item", keychain)).ExitCode);
+            var outside = await Outside("/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
+            Assert.Contains("planted-item", outside.OutputTail, StringComparison.Ordinal);
+
+            var inside = await Inside(true, "/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
+
+            Assert.DoesNotContain("planted-item", inside.OutputTail, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await Outside("/usr/bin/security", "delete-keychain", keychain);
+        }
+    }
+
     [MacOsFact]
     public async Task The_clipboard_is_not_readable()
     {
