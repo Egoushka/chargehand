@@ -51,7 +51,7 @@ public sealed record DrivenServices(IContainerEngine Engine, IWorkspaceEngine Wo
 /// (<c>environment</c>).</summary>
 /// <param name="learning">Where each finished task's record is written and pull request outcomes are read back (ADR 0045); null: nothing is recorded.</param>
 /// <param name="records">Where a batch's events and its tasks' sessions, governor decisions, checks and CI fix attempts are kept for the console (CHARGEHAND-214); null: they are not.</param>
-public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null, ILoadGovernor? tasks = null) : IDisposable
+public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootDirectory, DrivenServices? services, string? stateDirectory = null, ILearningStore? learning = null, BatchRecords? records = null, ApiFallback? fallback = null, PoolRouting? routing = null, ILoadGovernor? tasks = null, string? contextPolicyDirectory = null) : IDisposable
 {
     private readonly PoolRouting _routing = routing ?? new PoolRouting(profile.Pools, log, warn: message => Console.Error.WriteLine($"chargehand: {message}"));
 
@@ -454,6 +454,7 @@ public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootD
     {
         CheckArm(c.Request.Driven!);
         var s = services ?? throw new ChargehandException(ErrorCode.ContainerUnavailable, "driven sessions are on, but no container engine is set up for them", "Check driven.runner in the profile, or install Docker.");
+        var contextPolicy = LoadContextPolicy();
         if (CodexBatch.Runs(profile))
             return CodexSetupOf(c, s, settings, options, gate, sessions);
         var claude = profile.ClaudeCode ?? throw new ChargehandException(ErrorCode.InvalidRequest, "driven sessions need a claude_code block in the profile", "Add claude_code with an api_key_secret or an oauth_token_secret.");
@@ -472,7 +473,20 @@ public sealed partial class DrivenRun(Profile profile, IRunLog log, string rootD
         var modelEnvironment = ModelEnvironment(priced, Resolve(s, credential));
         var fallbackSetup = FallbackSetup.Of(claude, kind.Model, profile.PriceOf, priced, fallback, name => Resolve(s, name), c.RunId, HoldPercentOverride);
         // The session names its model (ADR 0095): an unresolved placeholder would leave the CLI to pick one, and the batch would price a model that did not run.
-        return new BatchSetup(s, settings, claude, image, drivenPreset, routed ?? profile.ResolveModel(kind.Model) ?? kind.Model, own, priced, limits, push, modelEnvironment, SitesOf(s), fallbackSetup, sessions);
+        return new BatchSetup(s, settings, claude, image, drivenPreset, routed ?? profile.ResolveModel(kind.Model) ?? kind.Model, own, priced, limits, push, modelEnvironment, SitesOf(s), fallbackSetup, sessions,
+            ContextPolicy: contextPolicy);
+    }
+
+    /// <summary>CE-1: <c>context-policy.d/*.toml</c> beside the profile, re-read for each batch so an edit applies without a restart. An invalid file refuses the batch rather than running with no policy.</summary>
+    private ContextPolicySet? LoadContextPolicy()
+    {
+        if (contextPolicyDirectory is null)
+            return null;
+        var loaded = ContextPolicyFiles.Load(contextPolicyDirectory);
+        if (loaded.Errors.Count == 0)
+            return loaded.Set;
+        throw new ChargehandException(ErrorCode.InvalidRequest, $"context-policy.d is not valid: {loaded.Errors[0]}",
+            "Fix the file or remove it; a policy names matches and knobs, never token thresholds.");
     }
 
     private static string ImageOf(DrivenSettings settings) => settings.Images is { Count: > 0 } images ? images[0] : throw new ChargehandException(ErrorCode.InvalidRequest, "driven.images is empty", "List the session image by digest in driven.images.");

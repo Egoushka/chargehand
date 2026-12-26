@@ -10,8 +10,11 @@ namespace Chargehand.Modules.Gateway.Api;
 /// <param name="Fallback">True for a call made on the fallback key (ADR 0088); <paramref name="Usd"/> is what its usage cost at the fallback's prices.</param>
 /// <param name="TotalUsd">On a fallback call: the dollars every fallback call of this gateway has cost, this one included. With <paramref name="Calls"/>, <paramref name="Closed"/> and
 /// <paramref name="LimitedUntil"/> it makes the last fallback line a summary of the batch, so a log read from its tail still gives the total.</param>
+/// <param name="AppliedEdits">Edits applied to this call: the response's <c>context_management.applied_edits</c> count, or one for a gateway-side clearing.</param>
+/// <param name="ClearedTokens">Input tokens the response says the applied edits cleared (<c>cleared_input_tokens</c>); zero when unknown.</param>
+/// <param name="ClearedToolUses">Tool results cleared, from the response's <c>cleared_tool_uses</c> or the gateway's own rewrite count.</param>
 public sealed record GatewayEvent(DateTimeOffset At, string? RunId, int Status, long Tokens, string Reason, bool Fallback = false, decimal Usd = 0, decimal TotalUsd = 0, int Calls = 0, bool Closed = false,
-    DateTimeOffset? LimitedUntil = null, string? Context = null);
+    DateTimeOffset? LimitedUntil = null, string? Context = null, int AppliedEdits = 0, long ClearedTokens = 0, int ClearedToolUses = 0);
 
 /// <summary>The model endpoint of a batch's egress container (ADR 0039, decision 9): plain HTTP on the internal network, for a session whose <c>ANTHROPIC_BASE_URL</c> points here. It
 /// accepts only a request carrying a per-run token (<see cref="ModelTokens"/>), replaces that token with the real credential, which only this process holds, and forwards the request over
@@ -249,7 +252,8 @@ public sealed partial class ModelGateway : IAsyncDisposable
     }
 
     /// <summary>Streams the upstream answer back and counts its tokens against the run as they pass.</summary>
-    private async Task Relay(HttpResponseMessage answer, HttpListenerResponse response, string runId, CancellationToken ct, bool onFallback = false, string? context = null)
+    private async Task Relay(HttpResponseMessage answer, HttpListenerResponse response, string runId, CancellationToken ct, bool onFallback = false, string? context = null,
+        ContextApplication? applied = null)
     {
         CopyResponseHead(answer, response);
         response.SendChunked = true;
@@ -284,10 +288,15 @@ public sealed partial class ModelGateway : IAsyncDisposable
         {
             if (scanner.ContextTokens > 0)
                 _contextUsage[runId] = new ContextUsage(scanner.Input, scanner.CacheRead, scanner.CacheWrite);
+            var edits = scanner.AppliedEdits;
+            var clearedTokens = scanner.ClearedTokens;
+            var clearedTools = Math.Max(scanner.ClearedToolUses, applied?.ClearedToolUses ?? 0);
+            if (edits == 0 && applied is { Mode: ContextEditingMode.Gateway, ClearedToolUses: > 0 })
+                edits = 1;
             if (onFallback)
-                SettleFallbackCall(runId, answer, scanner, counted, context);
+                SettleFallbackCall(runId, answer, scanner, counted, context, edits, clearedTokens, clearedTools);
             else
-                Record(runId, (int)answer.StatusCode, counted, "", context: context);
+                Record(runId, (int)answer.StatusCode, counted, "", context: context, appliedEdits: edits, clearedTokens: clearedTokens, clearedToolUses: clearedTools);
         }
     }
 
@@ -325,8 +334,8 @@ public sealed partial class ModelGateway : IAsyncDisposable
     private void Add(string runId, long tokens) => _used.AddOrUpdate(runId, tokens, (_, total) => total + tokens);
 
     private void Record(string? runId, int status, long tokens, string reason, bool fallback = false, decimal usd = 0, decimal totalUsd = 0, int calls = 0, bool closed = false,
-        DateTimeOffset? limitedUntil = null, string? context = null) =>
-        _log?.Invoke(new GatewayEvent(_clock(), runId, status, tokens, reason, fallback, usd, totalUsd, calls, closed, limitedUntil, context));
+        DateTimeOffset? limitedUntil = null, string? context = null, int appliedEdits = 0, long clearedTokens = 0, int clearedToolUses = 0) =>
+        _log?.Invoke(new GatewayEvent(_clock(), runId, status, tokens, reason, fallback, usd, totalUsd, calls, closed, limitedUntil, context, appliedEdits, clearedTokens, clearedToolUses));
 
     /// <summary>Merges one value into a request header, keeping the client's own comma-separated values and adding ours only when absent.</summary>
     private static void MergeHeader(HttpRequestMessage upstream, string name, string value)

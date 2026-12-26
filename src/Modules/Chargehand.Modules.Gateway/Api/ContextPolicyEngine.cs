@@ -4,13 +4,22 @@ namespace Chargehand.Modules.Gateway.Api;
 public sealed class ContextPolicySet
 {
     private readonly IReadOnlyList<ContextPolicy> _policies;
+    private readonly IReadOnlyList<ModelCapabilities> _models;
     private readonly IReadOnlyDictionary<string, ModelCapabilities> _capabilities;
 
     public ContextPolicySet(IEnumerable<ContextPolicy> policies, IEnumerable<ModelCapabilities> capabilities)
     {
         _policies = [.. policies];
-        _capabilities = capabilities.ToDictionary(c => c.Model, StringComparer.Ordinal);
+        _models = [.. capabilities];
+        _capabilities = _models.ToDictionary(c => c.Model, StringComparer.Ordinal);
     }
+
+    public IReadOnlyList<ContextPolicy> Policies => _policies;
+
+    public IReadOnlyList<ModelCapabilities> Models => _models;
+
+    /// <summary>The set as the data that made it, so it can travel to the egress container and be rebuilt there.</summary>
+    public ContextPolicyDocument Document => new(_models, _policies);
 
     public ModelCapabilities? CapabilitiesFor(string model) => _capabilities.GetValueOrDefault(model);
 

@@ -554,7 +554,8 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
     // What the operator console reads about a batch (events, sessions, governor decisions, checks) sits there too, one directory per batch.
     var records = new BatchRecords(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "records"));
     if (profile.Driven is not { Enabled: true } driven)
-        return new Chargehand.Driven.DrivenRun(profile, runLog, root, null, learning: learning, records: records, routing: orchestrator.Routing);
+        return new Chargehand.Driven.DrivenRun(profile, runLog, root, null, learning: learning, records: records, routing: orchestrator.Routing,
+            contextPolicyDirectory: Chargehand.Modules.Gateway.Api.ContextPolicyFiles.DirectoryFor(profilePath));
     Chargehand.Modules.Runners.Api.IContainerEngine engine;
     Chargehand.Modules.Runners.Api.IWorkspaceEngine workspace;
     Chargehand.Modules.Runners.Api.IHostSource hostSource;
@@ -605,7 +606,8 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
         AppToken: AppTokens(driven) is { } appTokens ? (remote, token) => appTokens.GetAsync(remote.Owner, remote.Name, token) : null),
         stateDirectory, learning, records,
         profile.ClaudeCode is { ApiFallbackKeySecret: not null, ApiFallbackDailyUsd: { } fallbackUsd }
-            ? ApiFallback.For(fallbackUsd, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "api-fallback.json")) : null, orchestrator.Routing);
+            ? ApiFallback.For(fallbackUsd, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(runLogPath))!, "api-fallback.json")) : null, orchestrator.Routing,
+        contextPolicyDirectory: Chargehand.Modules.Gateway.Api.ContextPolicyFiles.DirectoryFor(profilePath));
 }
 
 // GitHub's API root: api.github.com, or the Enterprise host the profile's driven.forge names. The E2E switch exists for scripts/driven-e2e.sh only.

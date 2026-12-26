@@ -29,6 +29,9 @@ public static class EgressCli
     public const string FallbackUsdVariable = "CHARGEHAND_EGRESS_FALLBACK_USD";
     public const string FallbackPriceVariable = "CHARGEHAND_EGRESS_FALLBACK_PRICE";
 
+    /// <summary>CE-1: the context-policy document as one JSON line in the env file; unset means context editing is off.</summary>
+    public const string ContextPolicyVariable = "CHARGEHAND_EGRESS_CONTEXT_POLICY";
+
     public static EgressOptions? Parse(IReadOnlyList<string> args, TextWriter error)
     {
         IPEndPoint? listen = null;
@@ -118,13 +121,32 @@ public static class EgressCli
         }
         var fallback = FallbackFromEnvironment(Environment.GetEnvironmentVariable, error, out var fallbackValid);
         Environment.SetEnvironmentVariable(FallbackCredentialVariable, null);
-        if (!fallbackValid)
+        var contextPolicy = ContextPolicyFromEnvironment(Environment.GetEnvironmentVariable, error, out var policyValid);
+        Environment.SetEnvironmentVariable(ContextPolicyVariable, null);
+        if (!fallbackValid || !policyValid)
             return null;
         var gateway = new ModelGateway(key, credential, options.ModelHost, log: e =>
-            error.WriteLine(JsonSerializer.Serialize(new GatewayLogLine(e.At, e.RunId, e.Status, e.Tokens, e.Reason, e.Fallback, e.Usd, e.TotalUsd, e.Calls, e.Closed, e.LimitedUntil, e.Context), GatewayJsonContext.Default.GatewayLogLine)), fallback: fallback);
+            error.WriteLine(JsonSerializer.Serialize(new GatewayLogLine(e.At, e.RunId, e.Status, e.Tokens, e.Reason, e.Fallback, e.Usd, e.TotalUsd, e.Calls, e.Closed, e.LimitedUntil, e.Context,
+                e.AppliedEdits, e.ClearedTokens, e.ClearedToolUses), GatewayJsonContext.Default.GatewayLogLine)), fallback: fallback, contextPolicy: contextPolicy);
         gateway.Start(listen.Address.Equals(IPAddress.Any) ? $"http://+:{listen.Port}/" : $"http://{listen.Address}:{listen.Port}/");
         error.WriteLine($"model endpoint listening on {listen}, forwarding to {options.ModelHost}");
         return gateway;
+    }
+
+    /// <returns>The policy set the environment describes; null with <paramref name="valid"/> true when the variable is unset, null with false (and a line on <paramref name="error"/>) when it is invalid.</returns>
+    public static ContextPolicySet? ContextPolicyFromEnvironment(Func<string, string?> env, TextWriter error, out bool valid)
+    {
+        var json = env(ContextPolicyVariable);
+        valid = true;
+        if (string.IsNullOrEmpty(json))
+            return null;
+        var loaded = ContextPolicyFiles.FromJson(json);
+        if (loaded.Errors.Count == 0 && loaded.Set is not null)
+            return loaded.Set;
+        foreach (var message in loaded.Errors)
+            error.WriteLine($"{ContextPolicyVariable}: {message}");
+        valid = false;
+        return null;
     }
 
     /// <returns>The fallback the environment describes; null with <paramref name="valid"/> true when none is set, null with false (and a line on <paramref name="error"/>) when it is partly set or wrong. Never prints a value.</returns>

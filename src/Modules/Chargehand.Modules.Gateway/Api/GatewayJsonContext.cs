@@ -14,7 +14,10 @@ internal sealed record GatewayLogLine(DateTimeOffset At, string? ModelRun, int S
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Calls = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Closed = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LimitedUntil = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int AppliedEdits = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long ClearedTokens = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ClearedToolUses = 0);
 
 /// <summary>The body of a refused model call, in the API's own error shape.</summary>
 internal sealed record GatewayError(string Type, GatewayErrorDetail Error);
@@ -22,9 +25,10 @@ internal sealed record GatewayError(string Type, GatewayErrorDetail Error);
 internal sealed record GatewayErrorDetail(string Type, string Message);
 
 /// <summary>The gateway's JSON without reflection (ADR 0060). The names are the ones the anonymous types wrote, so each line is byte-identical.</summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(EgressLogLine))]
 [JsonSerializable(typeof(GatewayLogLine))]
 [JsonSerializable(typeof(GatewayError))]
 [JsonSerializable(typeof(Dictionary<string, List<LearnedHost>>))]
+[JsonSerializable(typeof(ContextPolicyDocument))]
 internal sealed partial class GatewayJsonContext : JsonSerializerContext;

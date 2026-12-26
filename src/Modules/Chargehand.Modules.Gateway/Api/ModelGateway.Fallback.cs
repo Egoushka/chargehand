@@ -91,7 +91,7 @@ public sealed partial class ModelGateway
             straightToFallback = _clock() < _limitedUntil;
         if (straightToFallback && FallbackOpen())
         {
-            await SendOnFallback(request, response, grant, path, body, ct, headers, context);
+            await SendOnFallback(request, response, grant, path, body, ct, headers, context, applied);
             return;
         }
 
@@ -112,7 +112,7 @@ public sealed partial class ModelGateway
             if (answer.StatusCode != HttpStatusCode.TooManyRequests)
             {
                 HoldOnUsage(answer, grant.RunId);
-                await Relay(answer, response, grant.RunId, ct, context: context);
+                await Relay(answer, response, grant.RunId, ct, context: context, applied: applied);
                 return;
             }
             var text = await ReadLimitBody(answer, ct);
@@ -121,7 +121,7 @@ public sealed partial class ModelGateway
             {
                 lock (_fallbackState)
                     _limitedUntil = until;
-                await SendOnFallback(request, response, grant, path, body, ct, headers, context);
+                await SendOnFallback(request, response, grant, path, body, ct, headers, context, applied);
                 return;
             }
             await RelayBuffered(answer, response, text);
@@ -160,7 +160,7 @@ public sealed partial class ModelGateway
     }
 
     private async Task SendOnFallback(HttpListenerRequest request, HttpListenerResponse response, ModelGrant grant, string path, byte[] body, CancellationToken ct,
-        IReadOnlyDictionary<string, string>? headers = null, string? context = null)
+        IReadOnlyDictionary<string, string>? headers = null, string? context = null, ContextApplication? applied = null)
     {
         HttpResponseMessage answer;
         try
@@ -175,7 +175,7 @@ public sealed partial class ModelGateway
             return;
         }
         using (answer)
-            await Relay(answer, response, grant.RunId, ct, onFallback: true, context: context);
+            await Relay(answer, response, grant.RunId, ct, onFallback: true, context: context, applied: applied);
     }
 
     /// <summary>When the client should start trying the subscription again, or null when this 429 is not one to replay: a budget refusal, a limit that lifts within minutes, a limit that
@@ -245,7 +245,8 @@ public sealed partial class ModelGateway
         Record(runId, (int)answer.StatusCode, 0, $"subscription limit; headers: {string.Join(",", names)}");
     }
 
-    private void SettleFallbackCall(string runId, HttpResponseMessage answer, UsageScanner scanner, long counted, string? context = null)
+    private void SettleFallbackCall(string runId, HttpResponseMessage answer, UsageScanner scanner, long counted, string? context = null,
+        int appliedEdits = 0, long clearedTokens = 0, int clearedToolUses = 0)
     {
         var usd = _fallback!.Price.Usd(scanner.Input, scanner.Output, scanner.CacheRead, scanner.CacheWrite);
         decimal total;
@@ -260,7 +261,8 @@ public sealed partial class ModelGateway
                 _closed = true;
             (total, calls, closed, limitedUntil) = (_spent, _calls, _closed, _limitedUntil == DateTimeOffset.MinValue ? null : _limitedUntil);
         }
-        Record(runId, (int)answer.StatusCode, counted, "", fallback: true, usd: usd, totalUsd: total, calls: calls, closed: closed, limitedUntil: limitedUntil, context: context);
+        Record(runId, (int)answer.StatusCode, counted, "", fallback: true, usd: usd, totalUsd: total, calls: calls, closed: closed, limitedUntil: limitedUntil, context: context,
+            appliedEdits: appliedEdits, clearedTokens: clearedTokens, clearedToolUses: clearedToolUses);
     }
 
     /// <summary>Copies a header onto the replayed request. On the fallback, the one value only an OAuth token is accepted with is dropped from <c>anthropic-beta</c>.</summary>
