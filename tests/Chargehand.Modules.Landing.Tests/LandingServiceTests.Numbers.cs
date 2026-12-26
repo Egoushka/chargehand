@@ -1,3 +1,4 @@
+using Chargehand.Modules.Landing.Engine;
 using Chargehand.Modules.Landing.Api;
 
 namespace Chargehand.Modules.Landing.Tests;
@@ -196,6 +197,71 @@ public sealed partial class LandingServiceTests
         Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
         Assert.Equal(["check shellcheck"], result.FailedTests);
         Assert.Contains(why, result.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>main is red on t_old. The check runs on main only what LAND_FAILED names, and writes down what it was given.</summary>
+    [Theory]
+    [InlineData("", "t_old")]
+    [InlineData("echo \"FAILED t_new\";", "t_new t_old")]
+    public async Task The_run_on_main_is_told_which_names_failed(string more, string told)
+    {
+        var log = Path.Combine(_dir.Path, "told.log");
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        var check = new LandingCheck("unit", $"sh -c 'if [ -f c.txt ]; then echo \"FAILED t_old\"; {more} exit 1; fi; echo $LAND_FAILED >> {log}; echo \"only LAND_FAILED ran: 1\"; case \"$LAND_FAILED\" in *t_old*) echo \"FAILED t_old\"; exit 1;; esac'");
+
+        var result = await svc.SubmitAsync(Change("named", ("c.txt", "c\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(more.Length == 0 ? LandOutcome.Landed : LandOutcome.Rejected, result.Outcome);
+        Assert.Equal(more.Length == 0 ? [] : ["t_new"], result.FailedTests);
+        Assert.Equal([told], File.ReadAllLines(log));
+    }
+
+    /// <summary>The run that stopped early names one failure, the whole run two, both red on main. What main said about the one serves for the two only when
+    /// main ran everything.</summary>
+    [Theory]
+    [InlineData("echo \"only LAND_FAILED ran: 1\"; for n in $LAND_FAILED; do echo \"FAILED $n\"; done;", new[] { "t_a", "t_a t_b" })]
+    [InlineData("echo \"FAILED t_a\"; echo \"FAILED t_b\";", new[] { "t_a" })]
+    public async Task What_main_said_about_some_names_does_not_answer_for_others(string onMain, string[] told)
+    {
+        var log = Path.Combine(_dir.Path, "told.log");
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+        var check = new LandingCheck("unit", "sh -c 'if [ -f c.txt ]; then echo \"FAILED t_a\"; if [ -n \"$LAND_STOP_EARLY\" ]; then echo \"stopped early: a failure stands, so 1 test file(s) did not run: test_b.py\"; exit 1; fi; "
+            + $"echo \"FAILED t_b\"; exit 1; fi; echo $LAND_FAILED >> {log}; {onMain} exit 1'");
+
+        var result = await svc.SubmitAsync(Change("two", ("c.txt", "c\n")) with { Checks = [check] }).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(told, File.ReadAllLines(log));
+    }
+
+    /// <summary>A landing of this repo runs these tests inside a check: what the service told that check is not for the checks the tests start.</summary>
+    [Fact]
+    public async Task A_check_hears_only_what_this_service_tells_it()
+    {
+        var log = Path.Combine(_dir.Path, "heard.log");
+        var check = new LandingCheck("unit", $"sh -c 'echo \"[$LAND_STOP_EARLY][$LAND_FAILED]\" >> {log}'");
+        foreach (var name in new[] { "LAND_STOP_EARLY", "LAND_FAILED" })
+            Environment.SetEnvironmentVariable(name, "outer");
+        try
+        {
+            await new ProcessCheckRunner().RunAsync(_dir.Path, check, new Dictionary<string, string>(), CancellationToken.None);
+            await new ProcessCheckRunner().RunAsync(_dir.Path, check, new Dictionary<string, string> { ["LAND_FAILED"] = "t_a" }, CancellationToken.None);
+        }
+        finally
+        {
+            foreach (var name in new[] { "LAND_STOP_EARLY", "LAND_FAILED" })
+                Environment.SetEnvironmentVariable(name, null);
+        }
+
+        Assert.Equal(["[][]", "[][t_a]"], File.ReadAllLines(log));
+    }
+
+    [Fact]
+    public void Failed_names_are_passed_whole_or_not_at_all()
+    {
+        Assert.Equal("check policy\nt_a", CheckSet.OnlyFailed(["t_a", "check policy | one", "check policy | two"]));
+        Assert.Null(CheckSet.OnlyFailed([]));
+        Assert.Null(CheckSet.OnlyFailed(["t_a", new string('x', 128 * 1024)]));
     }
 
     /// <summary>homelab's policy check: `ok` rows on stdout, and a stale render reported on stderr, after the runner's summary.</summary>

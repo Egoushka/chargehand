@@ -19,7 +19,9 @@ public sealed record CheckRun(bool Passed, IReadOnlyList<string> Failed, string 
 
 public interface ICheckRunner
 {
-    /// <param name="env">LAND_REPO, LAND_BASE (service main before the landing), LAND_HEAD (the merged commit) and LAND_TREE.</param>
+    /// <param name="env">LAND_REPO, LAND_BASE (service main before the landing), LAND_HEAD (the merged commit) and LAND_TREE. On a rerun on main also LAND_FAILED: the names that
+    /// failed with the change, one per line. They come from the change's own output, so a script must treat them as data. A command that runs only those prints
+    /// a line that starts with "only LAND_FAILED ran: "; one that cannot tell what a name means runs everything.</param>
     Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct);
 }
 
@@ -82,6 +84,21 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         }
     }
 
+    /// <summary>The check's process: its command, and this service's environment with the landing's own variables in place of any inherited ones.</summary>
+    private static ProcessStartInfo StartInfo(string dir, List<string> args, bool grouped, IReadOnlyDictionary<string, string> env)
+    {
+        var psi = new ProcessStartInfo(grouped ? Setsid : args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        if (grouped)
+            psi.ArgumentList.Add(args[0]);
+        foreach (var a in args.Skip(1))
+            psi.ArgumentList.Add(a);
+        foreach (var told in (string[])["LAND_STOP_EARLY", "LAND_FAILED"])   // a service that runs inside a landing check (this repo's own tests) has the outer one's
+            psi.Environment.Remove(told);
+        foreach (var (k, v) in env)
+            psi.Environment[k] = v;
+        return psi;
+    }
+
     public async Task<CheckRun> RunAsync(string dir, LandingCheck check, IReadOnlyDictionary<string, string> env, CancellationToken ct)
     {
         var args = Split(check.Command, env);
@@ -91,13 +108,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         // Its own session (setsid execs in place when it is not a group leader, so the pid is the session id): ending the check ends
         // everything it started, and nothing it left behind keeps the pipes or the service's lock (chargehand#1274, a check hung 50 minutes).
         var grouped = OperatingSystem.IsLinux() && File.Exists(Setsid);
-        var psi = new ProcessStartInfo(grouped ? Setsid : args[0]) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        if (grouped)
-            psi.ArgumentList.Add(args[0]);
-        foreach (var a in args.Skip(1))
-            psi.ArgumentList.Add(a);
-        foreach (var (k, v) in env)
-            psi.Environment[k] = v;
+        var psi = StartInfo(dir, args, grouped, env);
         var mark = CheckProcesses.Mark(psi.Environment);
         try
         {
