@@ -25,7 +25,11 @@ public sealed class SeatbeltSandbox(string? home = null) : ISandbox
         var temp = Directory.CreateTempSubdirectory("chargehand-sbx-");
         var work = CredentialPaths.Real(spec.WorkDirectory);
         var profile = Profile(spec with { WorkDirectory = work, WritablePaths = spec.WritablePaths?.Select(CredentialPaths.Real).ToList() }, _home, CredentialPaths.Real(temp.FullName));
-        return new SandboxLaunch("/usr/bin/sandbox-exec", ["-p", profile, "--", .. spec.Argv], ProcessRunner.Environment(temp.FullName, spec.PassEnv, spec.Env), work, temp.FullName);
+        var environment = ProcessRunner.Environment(temp.FullName, spec.PassEnv, spec.Env);
+        // The profile does not grant the legacy certificate service; .NET 10 can use the system's Network framework for TLS instead.
+        if (spec.Network)
+            environment.TryAdd("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK", "1");
+        return new SandboxLaunch("/usr/bin/sandbox-exec", ["-p", profile, "--", .. spec.Argv], environment, work, temp.FullName);
     }
 
     /// <summary>The profile text. Paths must already be real paths.</summary>

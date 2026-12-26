@@ -86,6 +86,10 @@ A command may write only in its directory and a private temp directory, may not 
 A build that restores packages needs the network (or `sandbox.env` naming a package cache such as `NUGET_PACKAGES`
 that points at a restored one); without either it fails in the sandbox, and the output tells the worker so.
 
+On macOS, a run with network access sets `DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1`, so .NET 10 makes TLS
+connections through the system's Network framework. Earlier .NET versions ignore the variable, and their HTTPS calls may
+fail in this sandbox (`src/Modules/Chargehand.Modules.Research/Api/SeatbeltSandbox.cs`).
+
 ## What it does not do
 
 - **It does not stop the worker from editing the tests.** A green branch means the command passed, not that the

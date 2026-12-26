@@ -145,9 +145,12 @@ public sealed class SeatbeltBoundaryTests : IDisposable
             var outside = await Outside("/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
             Assert.Contains("planted-item", outside.OutputTail, StringComparison.Ordinal);
 
-            var inside = await Inside(false, "/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
+            foreach (var network in new[] { false, true })
+            {
+                var inside = await Inside(network, "/usr/bin/security", "find-generic-password", "-s", _id, "-w", keychain);
 
-            Assert.DoesNotContain("planted-item", inside.OutputTail, StringComparison.Ordinal);
+                Assert.DoesNotContain("planted-item", inside.OutputTail, StringComparison.Ordinal);
+            }
         }
         finally
         {
@@ -155,8 +158,8 @@ public sealed class SeatbeltBoundaryTests : IDisposable
         }
     }
 
-    /// <summary>With the network allowed the certificate and keychain service is reachable. An unlocked keychain in the home's keychain
-    /// folder, on the search list, stays closed to a run: no read, no write, no delete.</summary>
+    /// <summary>An unlocked keychain in the home's keychain folder, on the search list, stays closed to a networked run:
+    /// no read, no write, no delete.</summary>
     [MacOsFact]
     public async Task A_keychain_in_the_home_stays_closed_with_the_network()
     {
@@ -208,34 +211,6 @@ public sealed class SeatbeltBoundaryTests : IDisposable
             var result = await OutsideAtHome(["/usr/bin/security", .. args]);
             Assert.True(result.ExitCode == 0, args[0] + ": " + result.OutputTail);
         }
-    }
-
-    /// <summary>Temporary: why the certificate service is in the list. A restore without that one rule must fail.</summary>
-    [MacOsFact]
-    public async Task A_restore_without_the_certificate_service_fails()
-    {
-        var result = await RestoreWithoutTheService([]);
-
-        Assert.True(result.ExitCode != 0, result.OutputTail);
-    }
-
-    /// <summary>Temporary: whether the runtime's other TLS stack restores without that rule.</summary>
-    [MacOsFact]
-    public async Task A_restore_without_the_certificate_service_works_on_the_other_tls_stack()
-    {
-        var result = await RestoreWithoutTheService([("DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK", "1")]);
-
-        Assert.True(result.ExitCode == 0, result.OutputTail);
-    }
-
-    private async Task<SandboxResult> RestoreWithoutTheService((string Name, string Value)[] extra)
-    {
-        Project(package: "Newtonsoft.Json");
-        using var launch = new SeatbeltSandbox(_home).Wrap(Spec(true, ["/bin/sh", "-c", "dotnet restore -p:UseSharedCompilation=false"], extra));
-        var arguments = launch.Arguments.ToArray();
-        arguments[1] = arguments[1].Replace(" (global-name \"com.apple.SecurityServer\")", "", StringComparison.Ordinal);
-        Assert.DoesNotContain("com.apple.SecurityServer", arguments[1], StringComparison.Ordinal);
-        return await ProcessRunner.RunAsync(launch.FileName, arguments, launch.Environment, launch.WorkingDirectory, TimeSpan.FromMinutes(5), default);
     }
 
     [MacOsFact]
@@ -309,7 +284,8 @@ public sealed class SeatbeltBoundaryTests : IDisposable
         Project(package: "Newtonsoft.Json");
 
         var result = await Inside(true, "/bin/sh", "-c",
-            "curl -sSfo /dev/null https://api.nuget.org/v3/index.json && dotnet restore -p:UseSharedCompilation=false");
+            "curl -sSfo /dev/null https://api.nuget.org/v3/index.json && git ls-remote -q https://github.com/Egoushka/chargehand HEAD "
+            + "&& dotnet restore -p:UseSharedCompilation=false");
 
         Assert.True(result.ExitCode == 0, result.OutputTail);
     }

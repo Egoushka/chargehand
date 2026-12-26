@@ -39,6 +39,3 @@ jobs:
           dotnet-version: 10.0.x
           global-json-file: global.json
       - run: dotnet test tests/Chargehand.Modules.Research.Tests -c Release
-      - name: What the sandbox refused the build tools
-        if: failure()
-        run: log show --last 8m --style compact --predicate 'sender == "Sandbox" AND eventMessage CONTAINS "deny"' | grep -oE '(dotnet|MSBuild)\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort | uniq -c | sort -rn | head -60
