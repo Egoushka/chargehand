@@ -94,6 +94,11 @@ public class HostAdmissionTests
 
         Cgroup(dir, "sessionload.slice/sessionload-runs.slice", "max", 1536);
         Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);
+
+        dir.Write("sessionload.slice/memory.high", $"{2048L << 20}\n");
+        Assert.Equal(1024, (await probe.ReadAsync(default))!.SliceFreeMb);   // past memory.high the kernel slows the slice: the lower ceiling counts
+        dir.Write("sessionload.slice/memory.high", "max\n");
+        Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);
     }
 
     [Fact]
