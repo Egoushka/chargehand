@@ -219,6 +219,9 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     /// <summary>Runs the main governor counts as started and not yet ended.</summary>
     public int Running => _gate.Running;
 
+    /// <summary>What a run is refused with while the operator's ceiling on runs at once is reached; null below it, or with none.</summary>
+    public string? CeilingReached => maxConcurrentRuns is { } cap && Running >= cap ? $"{Running} running, the operator's ceiling" : null;
+
     /// <summary>Whether the box has room for one more run now, from the same live probes that gate a start; nothing is counted or started (<c>GET /v1/admit</c>).</summary>
     public Task<LoadVerdict> PeekAsync(CancellationToken ct) => _gate.PeekAsync(false, ct);
 

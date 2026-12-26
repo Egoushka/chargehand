@@ -81,13 +81,21 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     // derive: runlease.py asks again every 3 to 4.5 s, so three missed asks mean the landing is gone or was admitted elsewhere.
     internal static readonly TimeSpan LandingSilence = TimeSpan.FromSeconds(15);
 
-    private readonly Dictionary<string, DateTimeOffset> _landings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, LandingWait> _landings = new(StringComparer.Ordinal);
+    private long _arrivals;
 
-    /// <summary>A landing was refused for want of cores: until it is admitted or stops asking, no other heavy ask is granted the cores it waits for.</summary>
-    public void LandingWaits(string holder)
+    private sealed record LandingWait(long Arrived, DateTimeOffset Asked, bool Ahead, bool ForCores);
+
+    /// <summary>A landing's check was refused: it keeps its place until it is admitted or stops asking. One refused for cores holds them, no other heavy ask is granted what it waits for.</summary>
+    /// <param name="ahead">It checks a change before that change's turn in the queue of its repository.</param>
+    public void LandingWaits(string holder, bool ahead = false, bool forCores = true)
     {
         lock (_lock)
-            _landings[holder] = Now;
+        {
+            DropSilentLandings(); // so one that comes back after it was gone queues anew
+            var arrived = _landings.TryGetValue(holder, out var was) ? was.Arrived : ++_arrivals;
+            _landings[holder] = new(arrived, Now, ahead, forCores);
+        }
     }
 
     public void LandingDone(string holder)
@@ -101,11 +109,27 @@ internal sealed class AdmitLeases(TimeProvider? clock = null)
     {
         lock (_lock)
         {
-            var gone = Now - LandingSilence;
-            foreach (var holder in _landings.Where(l => l.Value < gone).Select(l => l.Key).ToList())
-                _landings.Remove(holder);
-            return _landings.Count;
+            DropSilentLandings();
+            return _landings.Values.Count(w => w.ForCores);
         }
+    }
+
+    /// <summary>Waiting checks of changes at the front of their queue that a free slot goes to before this ask: all of them before a check run ahead of its turn, else those that came earlier.</summary>
+    public int FrontLandingsBefore(string holder, bool ahead)
+    {
+        lock (_lock)
+        {
+            DropSilentLandings();
+            var since = !ahead && _landings.TryGetValue(holder, out var mine) ? mine.Arrived : long.MaxValue;
+            return _landings.Count(l => l.Key != holder && !l.Value.Ahead && l.Value.Arrived < since);
+        }
+    }
+
+    private void DropSilentLandings()
+    {
+        var gone = Now - LandingSilence;
+        foreach (var holder in _landings.Where(l => l.Value.Asked < gone).Select(l => l.Key).ToList())
+            _landings.Remove(holder);
     }
 
     private readonly Dictionary<string, (string Session, DateTimeOffset At)> _waits = new(StringComparer.Ordinal);

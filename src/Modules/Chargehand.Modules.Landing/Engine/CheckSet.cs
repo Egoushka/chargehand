@@ -166,13 +166,15 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
 
     /// <summary>Runs a check; an infra error is run again after waiting as long as the failed attempt took, until it passes or fails for the same infra reason
     /// twice in a row (then it is held, not red). The wait and the stop are read from the runs, not set.</summary>
-    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false, string? onlyFailed = null)
+    internal async Task<CheckRun> RunStableAsync(string dir, LandingCheck check, LandSubmission sub, string main, string commit, string tree, CancellationToken ct, bool mayStop = false, string? onlyFailed = null, string? aheadMark = null)
     {
         var env = new Dictionary<string, string> { ["LAND_REPO"] = sub.Repo, ["LAND_BASE"] = main, ["LAND_HEAD"] = commit, ["LAND_TREE"] = tree };
         if (mayStop)   // the runner reads from the kept outputs which tests are likeliest to fail, and may end at one that stands
             env["LAND_STOP_EARLY"] = options.Root;
         if (onlyFailed is not null)
             env["LAND_FAILED"] = onlyFailed;
+        if (aheadMark is not null)   // while this file is there the check runs before its change's turn, and the lease door serves the checks at the front first
+            env["LAND_AHEAD"] = aheadMark;
         string? last = null;
         for (; ; )
         {
