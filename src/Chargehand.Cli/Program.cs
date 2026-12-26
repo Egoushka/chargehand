@@ -575,7 +575,7 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
     else
     {
         var docker = new Chargehand.Modules.Runners.Api.DockerCliEngine();
-        (engine, workspace, hostSource) = (docker, docker, new Chargehand.Modules.Runners.Api.HostProbe());
+        (engine, workspace, hostSource) = (docker, docker, new Chargehand.Modules.Runners.Api.HostProbe(sliceFreeMb: () => Chargehand.Modules.Runners.Api.SliceRoom.FreeMb("/sys/fs/cgroup", Chargehand.Modules.Runners.Api.WalledSlice.Default)));
     }
     // Both engines move files through a volume with a helper started from the session image; without an image no batch starts anyway.
     Chargehand.Modules.Sessions.Api.ISessionVolumes volumes = engine is Chargehand.Modules.Runners.Api.IOutVolumeEngine files && driven.Images is { Count: > 0 } images

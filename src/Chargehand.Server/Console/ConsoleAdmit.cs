@@ -73,7 +73,8 @@ internal static class ConsoleAdmit
                 return Refuse(load.Detail?.StartsWith("load", StringComparison.Ordinal) == true ? "cpu" : "capacity", load.Detail);
         }
         using var admission = new HostAdmission(new HostProbe(), byCores ? settings with { MaxLoadPerCpu = null } : settings);
-        var fit = admission.Assess(snapshot, requestMb);
+        // The walled slice holds session containers only: a lease asks for work outside it, so a full slice refuses no lease.
+        var fit = admission.Assess(snapshot is null ? null : snapshot with { SliceFreeMb = null }, requestMb);
         if (!fit.Fits)
         {
             var memory = fit.Detail?.Contains("memory", StringComparison.Ordinal) == true;

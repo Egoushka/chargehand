@@ -71,6 +71,56 @@ public class HostAdmissionTests
         Assert.Equal((2355L, 0.52, 7.5), (snapshot.AvailableMb, snapshot.Load1, snapshot.MemoryPressureAvg10));
     }
 
+    private static void Cgroup(TempDir dir, string slice, string max, long currentMb, long inactiveMb = 0, long activeMb = 0)
+    {
+        Directory.CreateDirectory(Path.Combine(dir.Path, slice));
+        dir.Write($"{slice}/memory.max", max + "\n");
+        dir.Write($"{slice}/memory.current", $"{currentMb << 20}\n");
+        dir.Write($"{slice}/memory.stat", $"anon 0\ninactive_file {inactiveMb << 20}\nactive_file {activeMb << 20}\n");
+    }
+
+    [Fact]
+    public async Task The_room_of_the_walled_slice_is_the_least_left_under_it_and_above_it()
+    {
+        using var dir = new TempDir();
+        var probe = new HostProbe(dir.Write("meminfo", MemInfo), sliceFreeMb: () => SliceRoom.FreeMb(dir.Path, "sessionload-runs.slice"));
+        Assert.Null((await probe.ReadAsync(default))!.SliceFreeMb);   // no such cgroup: nothing to say
+
+        Cgroup(dir, "sessionload.slice", $"{4096L << 20}", 1024);
+        Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);   // the slice itself has no member yet: the one above holds
+
+        Cgroup(dir, "sessionload.slice/sessionload-runs.slice", $"{2048L << 20}", 1536, inactiveMb: 512);
+        Assert.Equal(1024, (await probe.ReadAsync(default))!.SliceFreeMb);   // droppable page cache is room
+
+        Cgroup(dir, "sessionload.slice/sessionload-runs.slice", "max", 1536);
+        Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);
+
+        dir.Write("sessionload.slice/memory.high", $"{2048L << 20}\n");
+        Assert.Equal(1024, (await probe.ReadAsync(default))!.SliceFreeMb);   // past memory.high the kernel slows the slice: the lower ceiling counts
+        dir.Write("sessionload.slice/memory.high", "max\n");
+        Assert.Equal(3072, (await probe.ReadAsync(default))!.SliceFreeMb);
+
+        // an idle slice still full of a finished run's cache: nothing reclaims it until a task starts, so the active pages are room too
+        Cgroup(dir, "sessionload.slice", "max", 0);
+        Cgroup(dir, "sessionload.slice/sessionload-runs.slice", $"{12288L << 20}", 12000, inactiveMb: 1100, activeMb: 9000);
+        Assert.Equal(10388, (await probe.ReadAsync(default))!.SliceFreeMb);
+    }
+
+    [Fact]
+    public async Task A_task_waits_while_the_slice_has_less_room_than_its_request_however_much_the_host_has_free()
+    {
+        var host = new FakeHost(Free(12000) with { SliceFreeMb = 3000 });
+        using var admission = Admission(host);
+        Assert.False((await admission.TryAdmitAsync(4096, default)).Admit);   // even with nothing else running
+        Assert.True(admission.Assess(host.Snapshot, 4096).Walled);
+        Assert.True((await admission.TryAdmitAsync(2048, default)).Admit);
+        var wait = await admission.TryAdmitAsync(2048, default);   // what just started has not filled the slice yet
+        Assert.False(wait.Admit);
+        Assert.Contains("under the slice's memory ceiling", wait.Detail);
+        host.Snapshot = Free(12000) with { SliceFreeMb = 9000 };
+        Assert.True((await admission.TryAdmitAsync(2048, default)).Admit);
+    }
+
     private sealed class FakeHost(HostSnapshot? snapshot) : IHostSource
     {
         public HostSnapshot? Snapshot { get; set; } = snapshot;
