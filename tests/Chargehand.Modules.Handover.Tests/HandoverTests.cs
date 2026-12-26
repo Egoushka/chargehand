@@ -4,6 +4,7 @@ using Chargehand.Contracts;
 using Chargehand.Modules.Forge.Api;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Sessions.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Handover.Tests;
@@ -55,53 +56,85 @@ public class HandoverTests
         public Fixture(Action<string>? edit = null, bool commit = true, bool makeBundle = true, bool rejectAll = false, bool orphan = false, bool revert = false, Action<string>? afterBundle = null, Action<string>? thenEdit = null,
             bool untested = false, string file = "retry.txt", Action<string>? source = null, string[]? thenMessage = null)
         {
-            Directory.CreateDirectory(Source);
-            Directory.CreateDirectory(Out);
-            Directory.CreateDirectory(Scratch);
-            G(Source, "init", "-q", "-b", "main");
-            File.WriteAllText(Path.Combine(Source, "README.md"), "hello\n");
-            if (!untested)
-                File.WriteAllText(Path.Combine(Source, "package.json"), """{"scripts":{"test":"echo ok"}}""");
-            source?.Invoke(Source);
-            G(Source, "add", "-A");
-            G(Source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
-            BaseCommit = G(Source, "rev-parse", "HEAD").Trim();
-
-            G(Dir.Path, "clone", "-q", "--template=", Source, Work);
-            G(Work, "config", "user.name", "chargehand");
-            G(Work, "config", "user.email", "chargehand@localhost");
-            if (orphan)
-                G(Work, "checkout", "-q", "--orphan", "chargehand/run1");
-            else
-                G(Work, "checkout", "-q", "-b", "chargehand/run1", BaseCommit);
-            if (commit)
+            var origin = GitTemplate.KeyOf(source);
+            string?[] steps = [GitTemplate.KeyOf(edit), GitTemplate.KeyOf(thenEdit), GitTemplate.KeyOf(afterBundle)];
+            var start = $"{origin}:{untested}:{rejectAll}";
+            string Start(string root) => Repositories(root, source, untested, rejectAll);
+            void Session(string root, string baseCommit)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Work, file))!);
-                File.WriteAllText(Path.Combine(Work, file), "retry twice\n");
-                edit?.Invoke(Work);
-                G(Work, "add", "-A");
-                G(Work, "commit", "-q", "-m", "feat: retry");
-                if (revert)
+                var work = Path.Combine(root, "work");
+                if (orphan)
+                    G(work, "checkout", "-q", "--orphan", "chargehand/run1");
+                else
+                    G(work, "checkout", "-q", "-b", "chargehand/run1", baseCommit);
+                if (commit)
                 {
-                    G(Work, "revert", "--no-edit", "HEAD");
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(work, file))!);
+                    File.WriteAllText(Path.Combine(work, file), "retry twice\n");
+                    edit?.Invoke(work);
+                    G(work, "add", "-A");
+                    G(work, "commit", "-q", "-m", "feat: retry");
+                    if (revert)
+                    {
+                        G(work, "revert", "--no-edit", "HEAD");
+                    }
+                    if (thenEdit is not null)
+                    {
+                        thenEdit(work);
+                        G(work, "add", "-A");
+                        G(work, ["commit", "-q", .. (thenMessage ?? ["chore: tidy"]).SelectMany(m => (string[])["-m", m])]);
+                    }
                 }
-                if (thenEdit is not null)
-                {
-                    thenEdit(Work);
-                    G(Work, "add", "-A");
-                    G(Work, ["commit", "-q", .. (thenMessage ?? ["chore: tidy"]).SelectMany(m => (string[])["-m", m])]);
-                }
+                if (makeBundle)
+                    G(work, "bundle", "create", Path.Combine(root, "out", "chargehand.bundle"), "chargehand/run1", "--not", "--remotes");
+                afterBundle?.Invoke(work);
             }
-            if (makeBundle)
-                G(Work, "bundle", "create", Path.Combine(Out, "chargehand.bundle"), "chargehand/run1", "--not", "--remotes");
-            afterBundle?.Invoke(Work);
 
-            G(Dir.Path, "init", "-q", "--bare", "-b", "main", Remote);
-            var hook = Path.Combine(Remote, "hooks", "pre-receive");
+            // A step that captures a value writes what only this case knows, so only the repositories it starts from come from a template.
+            if (origin is not null && steps.All(step => step is not null))
+            {
+                var history = $"{commit}:{makeBundle}:{orphan}:{revert}:{file}:{(thenMessage is null ? "-" : string.Join('\n', thenMessage))}";
+                BaseCommit = GitTemplate.Copy($"handover:{start}:{string.Join(':', steps)}:{history}", Dir.Path, root =>
+                {
+                    var baseCommit = Start(root);
+                    Session(root, baseCommit);
+                    return baseCommit;
+                });
+            }
+            else
+            {
+                BaseCommit = origin is null ? Start(Dir.Path) : GitTemplate.Copy($"handover-start:{start}", Dir.Path, Start);
+                Session(Dir.Path, BaseCommit);
+            }
+        }
+
+        /// <summary>The checkout, the session's clone of it and the bare remote, under <paramref name="root"/>; returns the base commit.</summary>
+        private static string Repositories(string root, Action<string>? edit, bool untested, bool rejectAll)
+        {
+            var source = Path.Combine(root, "source");
+            var work = Path.Combine(root, "work");
+            Directory.CreateDirectory(Path.Combine(root, "out"));
+            Directory.CreateDirectory(Path.Combine(root, "scratch"));
+            GitTemplate.Init(source);
+            File.WriteAllText(Path.Combine(source, "README.md"), "hello\n");
+            if (!untested)
+                File.WriteAllText(Path.Combine(source, "package.json"), """{"scripts":{"test":"echo ok"}}""");
+            edit?.Invoke(source);
+            G(source, "add", "-A");
+            G(source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
+            var baseCommit = G(source, "rev-parse", "HEAD").Trim();
+
+            G(root, "clone", "-q", "--template=", source, work);
+            G(work, "config", "user.name", "chargehand");
+            G(work, "config", "user.email", "chargehand@localhost");
+
+            var remote = GitTemplate.Init(Path.Combine(root, "remote.git"), bare: true);
+            var hook = Path.Combine(remote, "hooks", "pre-receive");
             File.WriteAllText(hook, rejectAll
                 ? "#!/bin/sh\necho 'remote: denied by test' >&2\nexit 1\n"
                 : "#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = refs/heads/main ] && { echo 'remote: default branch is protected' >&2; exit 1; }; done\nexit 0\n");
             MakeExecutable(hook);
+            return baseCommit;
         }
 
         public string RemoteRef(string name) => Git(Remote, "rev-parse", "--verify", "--quiet", name).Exit == 0 ? G(Remote, "rev-parse", name).Trim() : "";

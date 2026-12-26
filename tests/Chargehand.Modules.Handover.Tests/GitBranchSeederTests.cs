@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Chargehand.Modules.Handover.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Handover.Tests;
@@ -19,14 +20,16 @@ public sealed class GitBranchSeederTests : IDisposable
     {
         _source = Path.Combine(_dir.Path, "src");
         _remote = Path.Combine(_dir.Path, "remote.git");
-        Directory.CreateDirectory(_source);
-        Git(_source, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(_source, "a.txt"), "one\n");
-        Git(_source, "add", "-A");
-        Git(_source, "commit", "-q", "-m", "base");
-        _commit = Git(_source, "rev-parse", "HEAD").Trim();
-        Git(_dir.Path, "init", "-q", "--bare", "-b", "main", _remote);
-        Git(_source, "push", "-q", _remote, "main");
+        _commit = GitTemplate.Copy("branch-seeder", _dir.Path, root =>
+        {
+            var source = GitTemplate.Init(Path.Combine(root, "src"));
+            var remote = GitTemplate.Init(Path.Combine(root, "remote.git"), bare: true);
+            File.WriteAllText(Path.Combine(source, "a.txt"), "one\n");
+            Git(source, "add", "-A");
+            Git(source, "commit", "-q", "-m", "base");
+            Git(source, "push", "-q", remote, "main");
+            return Git(source, "rev-parse", "HEAD").Trim();
+        });
     }
 
     public void Dispose() => _dir.Dispose();
@@ -107,7 +110,7 @@ public sealed class GitBranchSeederTests : IDisposable
         Push(Branch, "b.txt", "first\n");
         var elsewhere = Path.Combine(_dir.Path, "elsewhere");
         Directory.CreateDirectory(elsewhere);
-        Git(elsewhere, "init", "-q", "-b", "main");
+        GitTemplate.Init(elsewhere);
         File.WriteAllText(Path.Combine(elsewhere, "z.txt"), "z\n");
         Git(elsewhere, "add", "-A");
         Git(elsewhere, "commit", "-q", "-m", "unrelated");

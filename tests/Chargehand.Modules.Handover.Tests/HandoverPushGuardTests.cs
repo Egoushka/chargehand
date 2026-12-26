@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Handover.Api;
+using Chargehand.TestEnvironment;
 
 namespace Chargehand.Modules.Handover.Tests;
 
@@ -81,12 +82,13 @@ public class HandoverPushGuardTests
 
     private static void NestedCheckout(string dir, string name)
     {
-        var nested = Path.Combine(dir, name);
-        Directory.CreateDirectory(nested);
-        Git(nested, "init", "--quiet");
-        Write(nested, "base.txt");
-        Git(nested, "add", "-A");
-        Git(nested, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "base");
+        GitTemplate.Copy("nested-checkout", Path.Combine(dir, name), root =>
+        {
+            GitTemplate.Init(root, branch: null);
+            Write(root, "base.txt");
+            Git(root, "add", "-A");
+            return Git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "base");
+        });
     }
 
     [Fact]

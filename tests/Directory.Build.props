@@ -2,5 +2,6 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)InheritedGitSettings.cs" Link="InheritedGitSettings.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)GitTemplate.cs" Link="GitTemplate.cs" />
   </ItemGroup>
 </Project>

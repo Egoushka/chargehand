@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Handover.Tests;
@@ -22,13 +23,15 @@ public sealed class GitStackSeederTests : IDisposable
     {
         _source = Path.Combine(_dir.Path, "src");
         _scratch = Path.Combine(_dir.Path, "scratch");
-        Directory.CreateDirectory(_source);
-        Git(_source, "init", "-q", "-b", "main");
-        File.WriteAllText(Path.Combine(_source, "a.txt"), "one\ntwo\nthree\n");
-        File.WriteAllText(Path.Combine(_source, "b.txt"), "alpha\nbeta\n");
-        Git(_source, "add", "-A");
-        Git(_source, "commit", "-q", "-m", "base");
-        _commit = Git(_source, "rev-parse", "HEAD").Trim();
+        _commit = GitTemplate.Copy("stack-seeder", _source, root =>
+        {
+            GitTemplate.Init(root);
+            File.WriteAllText(Path.Combine(root, "a.txt"), "one\ntwo\nthree\n");
+            File.WriteAllText(Path.Combine(root, "b.txt"), "alpha\nbeta\n");
+            Git(root, "add", "-A");
+            Git(root, "commit", "-q", "-m", "base");
+            return Git(root, "rev-parse", "HEAD").Trim();
+        });
     }
 
     public void Dispose() => _dir.Dispose();

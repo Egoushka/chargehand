@@ -3,6 +3,7 @@ using System.Text.Json;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
+using Chargehand.TestEnvironment;
 using Chargehand.Tests;
 
 namespace Chargehand.Modules.Handover.Tests;
@@ -248,8 +249,7 @@ public class ContainerVerifierTests
     public async Task On_a_real_engine_the_tests_run_on_the_bundles_branch_in_a_fresh_container_and_a_failure_is_reported()
     {
         using var dir = new TempDir();
-        var source = Directory.CreateDirectory(System.IO.Path.Combine(dir.Path, "source")).FullName;
-        Sh("git", "-C", source, "init", "-q", "-b", "main");
+        var source = GitTemplate.Init(System.IO.Path.Combine(dir.Path, "source"));
         File.WriteAllText(System.IO.Path.Combine(source, "a.txt"), "a");
         Sh("git", "-C", source, "add", "-A");
         Sh("git", "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "base");
