@@ -10,9 +10,9 @@ namespace Chargehand.Modules.Landing.Engine;
 /// hash-checked and verified before its verdict is trusted. No credential is needed: these endpoints are read-only.</summary>
 internal sealed class HttpProofRecords : IProofRecords
 {
-    private const string DefaultStore = "http://100.64.0.4:9482";
+    private const string DefaultStore = "http://localhost:9482";
 
-    private const string DefaultProver = "http://100.64.0.4:9480";
+    private const string DefaultProver = "http://localhost:9480";
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
