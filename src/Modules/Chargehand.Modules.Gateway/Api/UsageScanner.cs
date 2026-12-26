@@ -17,9 +17,21 @@ public sealed class UsageScanner(bool serverSentEvents)
     private long _output;
     private long _cacheRead;
     private long _cacheWrite;
+    private int _appliedEdits;
+    private long _clearedTokens;
+    private int _clearedToolUses;
 
     /// <summary>Input plus output tokens seen so far in this response.</summary>
     public long Tokens => _input + _output;
+
+    /// <summary>How many context edits the response reported in <c>context_management.applied_edits</c>.</summary>
+    public int AppliedEdits => _appliedEdits;
+
+    /// <summary>Input tokens the response says those edits cleared (<c>cleared_input_tokens</c>).</summary>
+    public long ClearedTokens => _clearedTokens;
+
+    /// <summary>Tool results the response says those edits cleared (<c>cleared_tool_uses</c>).</summary>
+    public int ClearedToolUses => _clearedToolUses;
 
     public long Input => _input;
     public long Output => _output;
@@ -81,6 +93,7 @@ public sealed class UsageScanner(bool serverSentEvents)
             using var doc = JsonDocument.Parse(_json.ToArray());
             if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("usage", out var usage))
                 Absorb(usage, replaceInput: true);
+            AbsorbContextManagement(doc.RootElement);
         }
         catch (JsonException)
         {
@@ -98,10 +111,12 @@ public sealed class UsageScanner(bool serverSentEvents)
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var type))
                 return;
+            AbsorbContextManagement(root);
             switch (type.GetString())
             {
                 case "message_start" when root.TryGetProperty("message", out var message) && message.TryGetProperty("usage", out var start):
                     Absorb(start, replaceInput: true);
+                    AbsorbContextManagement(message);
                     break;
                 case "message_delta" when root.TryGetProperty("usage", out var delta):
                     Absorb(delta, replaceInput: false);
@@ -125,6 +140,31 @@ public sealed class UsageScanner(bool serverSentEvents)
             _cacheRead = r;
         if (Integer(usage, "cache_creation_input_tokens") is { } w && (replaceInput || w > _cacheWrite))
             _cacheWrite = w;
+    }
+
+    /// <summary>Reads <c>context_management.applied_edits</c> from a response or one SSE event; the last one seen wins. Never stores edit text.</summary>
+    private void AbsorbContextManagement(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("context_management", out var contextManagement)
+            || contextManagement.ValueKind != JsonValueKind.Object
+            || !contextManagement.TryGetProperty("applied_edits", out var edits) || edits.ValueKind != JsonValueKind.Array)
+            return;
+        var count = 0;
+        long clearedTokens = 0;
+        var clearedTools = 0;
+        foreach (var edit in edits.EnumerateArray())
+        {
+            if (edit.ValueKind != JsonValueKind.Object)
+                continue;
+            count++;
+            if (Integer(edit, "cleared_input_tokens") is { } tokens)
+                clearedTokens += tokens;
+            if (Integer(edit, "cleared_tool_uses") is { } uses)
+                clearedTools += (int)Math.Min(uses, int.MaxValue);
+        }
+        _appliedEdits = count;
+        _clearedTokens = clearedTokens;
+        _clearedToolUses = clearedTools;
     }
 
     private static long? Integer(JsonElement usage, string name) =>

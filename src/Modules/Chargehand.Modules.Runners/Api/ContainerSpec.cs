@@ -59,8 +59,9 @@ public sealed record EgressSpec(string BatchId, string Image, string Network, IR
 /// <param name="TokenKey">The batch's key for run tokens, 64 hex characters (<c>ModelTokens.NewKey</c>).</param>
 /// <param name="Host">The one host requests are forwarded to.</param>
 /// <param name="Fallback">The API key a long subscription limit is replayed on, with its host, the batch's dollar allowance and its prices (ADR 0088); null: a limit goes back to the session. It travels in the same env file.</param>
+/// <param name="ContextPolicy">The declared context capabilities and policies (CE-1); null: context editing is off. It travels in the same env file as one JSON line.</param>
 public sealed record ModelGatewaySpec(string Credential, string TokenKey, string Host = Chargehand.Modules.Gateway.Api.EgressCli.DefaultModelHost, int Port = ModelGatewaySpec.DefaultPort,
-    Chargehand.Modules.Gateway.Api.GatewayFallback? Fallback = null)
+    Chargehand.Modules.Gateway.Api.GatewayFallback? Fallback = null, Chargehand.Modules.Gateway.Api.ContextPolicyDocument? ContextPolicy = null)
 {
     public const int DefaultPort = 3129;
 }

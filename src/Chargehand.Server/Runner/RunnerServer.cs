@@ -292,7 +292,8 @@ public static class RunnerServer
                 || new Chargehand.Modules.Gateway.Api.GatewayFallback("k", fb.Host, 1m, new Chargehand.Modules.Gateway.Api.FallbackPrice(0, 0, 0, 0), fb.BaseUrl).Endpoint(out _) is null))
                 return Refuse("the model endpoint's fallback goes only to the host the runner was started with (--fallback-host)");
             var gateway = egress.Gateway is { } m ? new ModelGatewaySpec(m.Credential, m.TokenKey, m.Host, m.Port,
-                m.Fallback is { } f ? new Chargehand.Modules.Gateway.Api.GatewayFallback(f.Credential, f.Host, f.AllowanceUsd, new Chargehand.Modules.Gateway.Api.FallbackPrice(f.InputPerMtok, f.OutputPerMtok, f.CacheReadPerMtok, f.CacheWritePerMtok), f.BaseUrl) : null) : null;
+                m.Fallback is { } f ? new Chargehand.Modules.Gateway.Api.GatewayFallback(f.Credential, f.Host, f.AllowanceUsd, new Chargehand.Modules.Gateway.Api.FallbackPrice(f.InputPerMtok, f.OutputPerMtok, f.CacheReadPerMtok, f.CacheWritePerMtok), f.BaseUrl) : null,
+                m.ContextPolicy) : null;
             return Ok(new { id = await engine.StartEgressAsync(new EgressSpec(egress.BatchId, policy.EgressImage, egress.Network, egress.Allow, Forwards: egress.Forwards, Gateway: gateway), ct) });
         }));
 

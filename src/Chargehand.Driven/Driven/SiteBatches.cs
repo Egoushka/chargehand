@@ -31,7 +31,8 @@ namespace Chargehand.Driven;
 /// <param name="AgentVersion">The version Codex's block names; null with Claude Code.</param>
 internal sealed record BatchSetup(DrivenServices Services, DrivenSettings Settings, ClaudeCodeSettings? Claude, string Image, DrivenPreset Preset, string Model, AccountModel? Own, bool Priced,
     BatchLimits Limits, PushCredential? Push, IReadOnlyDictionary<string, string> ModelEnvironment, IReadOnlyList<RunnerSite> Sites,
-    FallbackSetup? Fallback = null, ISessionRouter? Router = null, CodexSettings? Codex = null, string? AgentVersion = null)
+    FallbackSetup? Fallback = null, ISessionRouter? Router = null, CodexSettings? Codex = null, string? AgentVersion = null,
+    ContextPolicySet? ContextPolicy = null)
 {
     /// <summary>The agent's CLI version: Codex's from its block (ADR 0109), else Claude Code's.</summary>
     public string Version => AgentVersion ?? Claude?.Version ?? "";
@@ -54,7 +55,7 @@ internal sealed record SiteRoute(RunnerSite Site, string? Forward, int Port, Dri
 
     /// <summary>One route per runner of <paramref name="setup"/>; <paramref name="tokenKey"/> is the batch's run-token key, null with a priced credential.</summary>
     public static IReadOnlyList<SiteRoute> Of(BatchSetup setup, string? tokenKey) =>
-        [.. setup.Sites.Select(site => Of(site, setup.Settings, setup.Own, setup.Priced, tokenKey, setup.Preset, CredentialOf(setup), setup.Codex))];
+        [.. setup.Sites.Select(site => Of(site, setup.Settings, setup.Own, setup.Priced, tokenKey, setup.Preset, CredentialOf(setup), setup.Codex, setup.ContextPolicy?.Document))];
 
     /// <summary>The model credential, by the variable <see cref="DrivenRun.ModelEnvironment"/> stores it under: the environment may carry other entries.</summary>
     private static string CredentialOf(BatchSetup setup)
@@ -66,7 +67,8 @@ internal sealed record SiteRoute(RunnerSite Site, string? Forward, int Port, Dri
             $"the batch's model environment has no {key}", "Report this: the batch setup puts the claude_code credential there.");
     }
 
-    private static SiteRoute Of(RunnerSite site, DrivenSettings settings, AccountModel? own, bool priced, string? tokenKey, DrivenPreset drivenPreset, string credential, CodexSettings? codex)
+    private static SiteRoute Of(RunnerSite site, DrivenSettings settings, AccountModel? own, bool priced, string? tokenKey, DrivenPreset drivenPreset, string credential, CodexSettings? codex,
+        ContextPolicyDocument? contextPolicy)
     {
         var network = settings.Network;
         var over = site.Config.Forwards;
@@ -76,7 +78,7 @@ internal sealed record SiteRoute(RunnerSite Site, string? Forward, int Port, Dri
         var model = codex is null ? ModelOf(site, network, over, own, priced, forward is null ? null : port) : null;
         // A subscription token without a gateway of the operator's goes only to the batch's egress container, which exchanges a per-task token for it (ADR 0039,
         // decision 9). An API key, or a key a gateway issued, stays in the session's environment: the exchange is measured on the subscription only.
-        var exchange = codex is null && !priced && model is null ? new ModelGatewaySpec(credential, tokenKey!) : null;
+        var exchange = codex is null && !priced && model is null ? new ModelGatewaySpec(credential, tokenKey!, ContextPolicy: contextPolicy) : null;
         var otlp = OtlpOf(over, network, forward is null ? null : port, model);
         return new SiteRoute(site, forward, port, model, otlp, ForwardsOf(forward, port, model, otlp), AllowOf(drivenPreset, network, model, codex), over?.Outside ?? network?.Outside ?? BatchNetwork.DefaultOutside,
             exchange);
@@ -186,40 +188,44 @@ internal sealed class SiteBatches
     {
         List<EgressRefusal> refused = [];
         var spend = FallbackSpend.None;
+        var edits = ContextEditLedger.None;
         var readable = true;
         foreach (var lazy in _made.Values.Where(l => l.IsValueCreated && l.Value.IsCompletedSuccessfully))
         {
             var made = lazy.Value.Result;
-            var (hosts, spent) = await ReadEgressAsync(made);
+            var (hosts, spent, edited) = await ReadEgressAsync(made);
             refused.AddRange(hosts);
             if (spent is null)
                 readable = false;
             else
                 spend = spend.Plus(spent);
+            if (edited is not null)
+                edits = edits.Plus(edited);
             await new BatchServices(made.Site.Engine).RemoveAsync(_shared.Services, CancellationToken.None);
             await new BatchNetwork(made.Site.Engine).RemoveAsync(made.Network, CancellationToken.None);
         }
-        return new Teardown(refused, readable ? spend : null);
+        return new Teardown(refused, readable ? spend : null, edits);
     }
 
     /// <param name="Refused">The hosts the sessions were refused (ADR 0078, decision 4).</param>
     /// <param name="Spend">What the fallback cost over every runner's egress log (ADR 0088); null: a log could not be read.</param>
-    internal sealed record Teardown(IReadOnlyList<EgressRefusal> Refused, FallbackSpend? Spend);
+    /// <param name="Edits">The context edits and cleared tokens the runners' egress logs reported (CE-2), per run.</param>
+    internal sealed record Teardown(IReadOnlyList<EgressRefusal> Refused, FallbackSpend? Spend, ContextEditLedger Edits);
 
     /// <summary>About 16,000 lines of the proxy's log: a batch's package installs connect hundreds of times, and a refusal early in the batch must not fall out of the tail.</summary>
     internal const int EgressLogBytes = 1024 * 1024;
 
     /// <summary>A log that cannot be read loses a hint, never the teardown; its fallback spend is then unknown (null), and the ledger counts the whole reservation.</summary>
-    private static async Task<(IReadOnlyList<EgressRefusal> Refused, FallbackSpend? Spend)> ReadEgressAsync(SiteBatch made)
+    private static async Task<(IReadOnlyList<EgressRefusal> Refused, FallbackSpend? Spend, ContextEditLedger? Edits)> ReadEgressAsync(SiteBatch made)
     {
         try
         {
             var log = await made.Site.Engine.LogsTailAsync(made.Network.EgressContainer, EgressLogBytes, CancellationToken.None);
-            return (EgressRefusals.Parse(log), FallbackSpend.Parse(log));
+            return (EgressRefusals.Parse(log), FallbackSpend.Parse(log), ContextEditLedger.Parse(log));
         }
         catch (Exception e) when (e is ChargehandException or HttpRequestException or IOException or ArgumentException)
         {
-            return ([], null);
+            return ([], null, null);
         }
     }
 

@@ -273,6 +273,8 @@ public static partial class ContainerTemplate
             if (f.BaseUrl is { } baseUrl)
                 lines.Add($"{Chargehand.Modules.Gateway.Api.EgressCli.FallbackBaseUrlVariable}={baseUrl}");
         }
+        if (gateway.ContextPolicy is { } policy)
+            lines.Add($"{Chargehand.Modules.Gateway.Api.EgressCli.ContextPolicyVariable}={Chargehand.Modules.Gateway.Api.ContextPolicyFiles.ToJson(policy)}");
         return lines;
     }
 

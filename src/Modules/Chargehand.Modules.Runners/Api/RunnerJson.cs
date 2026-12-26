@@ -29,7 +29,9 @@ public sealed record RunnerEgress(string BatchId, string Network, List<string> A
 
 /// <summary>What the egress container needs to exchange run tokens for the model credential (ADR 0039, decision 9).</summary>
 /// <param name="Fallback">The API key a long subscription limit is replayed on (ADR 0088); the runner starts it only for the host its policy names.</param>
-public sealed record RunnerModelGateway(string Credential, string TokenKey, string Host, int Port, RunnerFallback? Fallback = null);
+/// <param name="ContextPolicy">The declared context capabilities and policies (CE-1), written to the egress container's env file; null: context editing is off.</param>
+public sealed record RunnerModelGateway(string Credential, string TokenKey, string Host, int Port, RunnerFallback? Fallback = null,
+    Chargehand.Modules.Gateway.Api.ContextPolicyDocument? ContextPolicy = null);
 
 /// <summary>The fallback of a model endpoint: the key, its host, the batch's dollar allowance and the prices per million tokens.</summary>
 public sealed record RunnerFallback(string Credential, string Host, decimal AllowanceUsd, decimal InputPerMtok, decimal OutputPerMtok, decimal CacheReadPerMtok, decimal CacheWritePerMtok, string? BaseUrl = null);

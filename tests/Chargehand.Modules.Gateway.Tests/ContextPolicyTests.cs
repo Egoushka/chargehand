@@ -201,6 +201,57 @@ public class ContextPolicyTests
         Assert.Contains("result three", rig.Upstream.Calls[1].Body);
     }
 
+    [Fact]
+    public async Task Applied_edits_from_the_response_are_read_into_the_gateway_event()
+    {
+        const string stream =
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":120,\"output_tokens\":1,\"cache_read_input_tokens\":195000}}}\n\n"
+            + "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":3},\"context_management\":{\"applied_edits\":[{\"type\":\"clear_tool_uses_20250919\",\"cleared_tool_uses\":4,\"cleared_input_tokens\":38000}]}}\n\n";
+        await using var rig = new ModelGatewayTests.Rig(_ =>
+            new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(stream, Encoding.UTF8, "text/event-stream") }, contextPolicy: PolicySet(Capabilities()));
+        var token = ModelGatewayTests.Rig.Token();
+
+        await (await rig.Post(token)).Content.ReadAsStringAsync();
+
+        var e = Assert.Single(rig.Log);
+        Assert.Equal(1, e.AppliedEdits);
+        Assert.Equal(38_000, e.ClearedTokens);
+        Assert.Equal(4, e.ClearedToolUses);
+    }
+
+    [Fact]
+    public async Task Applied_edits_in_a_plain_json_response_are_read_too()
+    {
+        const string json = """{"id":"m1","usage":{"input_tokens":120,"output_tokens":3},"context_management":{"applied_edits":[{"type":"clear_tool_uses_20250919","cleared_tool_uses":7,"cleared_input_tokens":60000}]}}""";
+        await using var rig = new ModelGatewayTests.Rig(_ =>
+            new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") }, contextPolicy: PolicySet(Capabilities()));
+        var token = ModelGatewayTests.Rig.Token();
+
+        await (await rig.Post(token)).Content.ReadAsStringAsync();
+
+        var e = Assert.Single(rig.Log);
+        Assert.Equal(1, e.AppliedEdits);
+        Assert.Equal(60_000, e.ClearedTokens);
+        Assert.Equal(7, e.ClearedToolUses);
+    }
+
+    [Fact]
+    public async Task A_gateway_side_clearing_counts_one_applied_edit_and_its_cleared_tool_uses()
+    {
+        const string toolBody = """{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"u1","name":"Read","input":{"path":"a"}},{"type":"tool_use","id":"u2","name":"Read","input":{"path":"b"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"u1","content":"result one"},{"type":"tool_result","tool_use_id":"u2","content":"result two"}]}]}""";
+        await using var rig = new ModelGatewayTests.Rig(_ => UsageAnswer(195_000), contextPolicy: PolicySet(Capabilities(ContextEditingMode.Gateway)));
+        var token = ModelGatewayTests.Rig.Token();
+
+        await (await rig.Post(token)).Content.ReadAsStringAsync();
+        await (await rig.Post(token, body: toolBody)).Content.ReadAsStringAsync();
+
+        var e = rig.Log[1];
+        Assert.Equal(1, e.AppliedEdits);
+        Assert.Equal(1, e.ClearedToolUses);
+        Assert.Equal(0, e.ClearedTokens);
+        Assert.Contains("[cleared tool result: u1]", rig.Upstream.Calls[1].Body);
+    }
+
     private static ContextPolicySet PolicySet(ModelCapabilities capabilities) =>
         new([Policy(keep: 1, expectedCalls: 10, clearToolInputs: true)], [capabilities]);
 
