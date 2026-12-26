@@ -254,6 +254,34 @@ public sealed partial class CheckAheadTests : IDisposable
         Assert.All(await Task.WhenAll(landings).WaitAsync(Soon), r => Assert.Equal(LandOutcome.Landed, r.Outcome));
     }
 
+    [Fact]
+    public async Task A_check_run_ahead_is_marked_until_its_change_is_at_the_front()
+    {
+        var service = await ServiceAsync();
+        var landings = Submit(service, Change(service, "c1"), Change(service, "c2"));
+        await _runner.StartedAsync("c1");
+        await _runner.StartedAsync("c1 c2");
+        var mark = _runner.MarkOf("c1 c2");
+        Assert.Null(_runner.MarkOf("c1"));
+        Assert.True(File.Exists(mark));
+
+        _runner.End("c1", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await landings[0].WaitAsync(Soon)).Outcome);
+        // the check of the second change still runs, or still waits for a lease: it is now the one in front
+        await UntilAsync(() => !File.Exists(mark));
+        Assert.False(landings[1].IsCompleted);
+        _runner.End("c1 c2", passes: true);
+        Assert.Equal(LandOutcome.Landed, (await landings[1].WaitAsync(Soon)).Outcome);
+    }
+
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        using var stop = new CancellationTokenSource(Soon);
+        using var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(10));
+        while (!done())
+            await tick.WaitForNextTickAsync(stop.Token);
+    }
+
     private static (LandOutcome, string) Short(LandResult r) => (r.Outcome, r.Reason);
 
     private static Task<LandResult>[] Submit(LandingService service, params LandSubmission[] changes) => [.. changes.Select(c => service.SubmitAsync(c))];
@@ -290,6 +318,7 @@ public sealed partial class CheckAheadTests : IDisposable
         private readonly object _lock = new();
         private readonly List<(string Name, string Base)> _started = [];
         private readonly List<string> _cancelled = [];
+        private readonly Dictionary<string, string> _marks = [];
         private readonly Dictionary<string, Queue<TaskCompletionSource<CheckRun>>> _running = [];
         private readonly Dictionary<string, Queue<CheckRun>> _ends = [];
         private TaskCompletionSource _moved = NewSignal();
@@ -307,6 +336,12 @@ public sealed partial class CheckAheadTests : IDisposable
         {
             lock (_lock)
                 return _started.Last(s => s.Name == name).Base;
+        }
+
+        public string? MarkOf(string name)
+        {
+            lock (_lock)
+                return _marks.GetValueOrDefault(name);
         }
 
         public bool Cancelled(string name)
@@ -346,6 +381,8 @@ public sealed partial class CheckAheadTests : IDisposable
                 else
                     Of(_running, name).Enqueue(run);
                 _started.Add((name, env["LAND_BASE"]));
+                if (env.TryGetValue("LAND_AHEAD", out var mark))
+                    _marks[name] = mark;
                 Moved();
             }
             try

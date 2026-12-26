@@ -30,8 +30,10 @@ internal sealed record RoomReading(int? Cores, string From, double? Free = null,
 
 /// <summary>What a caller wants from a lease: a width in cores (at least <paramref name="MinCores"/> or it is refused) and, when it knows, its memory request in MiB.</summary>
 /// <param name="Landing">It checks a change on its way to main (a <c>heavy</c> ask with <c>lane: "landing"</c>).</param>
+/// <param name="Holder">Who asks; what a waiting landing check is known by.</param>
+/// <param name="Ahead">The landing check runs before its change is at the front of its queue.</param>
 /// <param name="Session">The agent session that asks: its heavy leases together keep to a fair share while another session waits.</param>
-internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null, bool Landing = false, string? Session = null);
+internal sealed record LeaseAsk(int Cores, int MinCores, int? RequestMb, CgroupReading? Cgroup = null, bool Landing = false, string? Session = null, string Holder = "", bool Ahead = false);
 
 /// <summary>One answer to "may one more agent start on this box now?" from the live probes chargehand already uses to admit its own runs (ADR 0099, 0103), so a second implementation of admission is not needed. It peeks: nothing is counted as started.</summary>
 internal static class ConsoleAdmit
@@ -90,6 +92,9 @@ internal static class ConsoleAdmit
         // "capacity", not "cpu": a landing that waits for a slot holds nothing back from the other asks.
         if (byCores && checks >= LandingSlots)
             return Refuse("capacity", $"{checks} landing checks run, {LandingSlots} at once");
+        // A free slot goes to the checks at the front of their queue, oldest first; a check run ahead of its turn takes one only when none of those waits.
+        if (byCores && c.Runs.Leases.FrontLandingsBefore(ask!.Holder, ask.Ahead) is > 0 and var first && (ask.Ahead || first >= LandingSlots - checks))
+            return Refuse("capacity", $"{first} landing check(s) at the front of their queue wait and go first");
         if (room is null && leases.Count > 0)
             return Refuse("cpu", "no host reading: one lease at a time");
         if (room < wantCores)

@@ -9,7 +9,7 @@ internal sealed record Prediction(string Commit, string Tree, bool SkipChecks);
 
 /// <summary>The checks of one waiting change, run before its turn. A result is only good for the change merged onto a main with the tree
 /// <see cref="BaseTree"/>: a check may pick its tests from the diff against that main, so the merged tree alone does not say what was tested.</summary>
-internal sealed class EarlyRun(LandSubmission sub, string baseTree, Prediction predicted, CancellationTokenSource ending)
+internal sealed class EarlyRun(LandSubmission sub, string baseTree, Prediction predicted, CancellationTokenSource ending, string mark)
 {
     private readonly Dictionary<string, TaskCompletionSource<CheckRun?>> _results = sub.Checks.Select(Key).Distinct(StringComparer.Ordinal)
         .ToDictionary(k => k, _ => new TaskCompletionSource<CheckRun?>(TaskCreationOptions.RunContinuationsAsynchronously), StringComparer.Ordinal);
@@ -29,11 +29,21 @@ internal sealed class EarlyRun(LandSubmission sub, string baseTree, Prediction p
 
     public Task Work => _work;
 
+    /// <summary>A file that is there while the change waits for its turn: the checks are told its path (<c>LAND_AHEAD</c>).</summary>
+    public string Mark => mark;
+
+    public void Promote() => File.Delete(mark);
+
     public bool IsFor(LandSubmission other, string onTree) => !ending.IsCancellationRequested && other.Id == sub.Id && other.Head == sub.Head && onTree == baseTree;
 
     /// <param name="run">Runs one check; null when there is nothing to reuse (a verdict is recorded already, or the check could not run).</param>
     /// <param name="ended">Called once when the last check is over, with whether one of them failed.</param>
-    public void Start(Func<LandingCheck, CancellationToken, Task<CheckRun?>> run, Action<bool> ended) => _work = Task.Run(() => WorkAsync(run, ended), CancellationToken.None);
+    public void Start(Func<LandingCheck, CancellationToken, Task<CheckRun?>> run, Action<bool> ended)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(mark)!);
+        File.WriteAllText(mark, "");
+        _work = Task.Run(() => WorkAsync(run, ended), CancellationToken.None);
+    }
 
     private async Task WorkAsync(Func<LandingCheck, CancellationToken, Task<CheckRun?>> run, Action<bool> ended)
     {
@@ -56,6 +66,7 @@ internal sealed class EarlyRun(LandSubmission sub, string baseTree, Prediction p
         {
             foreach (var r in _results.Values)
                 r.TrySetResult(null);
+            File.Delete(mark);
             ended(Red);
         }
     }

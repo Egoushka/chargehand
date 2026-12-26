@@ -144,6 +144,60 @@ public class ConsoleLeaseHeavyTests
         Assert.Equal(admitted, answers.Count(a => a.Status == HttpStatusCode.Created));
     }
 
+    private static object AheadOf(int i) => new { @class = "heavy", lane = "landing", lane_key = LaneKey, holder = $"land:{i}", ahead = true, width_cores = 13, min_cores = 1, request_mb = 10, ttl_seconds = 36000 };
+
+    [Fact]
+    public async Task A_free_landing_slot_goes_to_the_check_at_the_front_before_the_checks_run_ahead_that_asked_first()
+    {
+        var host = new IdleHost { CpuPressure = 5 };
+        await using var rig = await RigAsync(host);
+        host.Step = TimeSpan.FromSeconds(1);
+        var running = new[] { await TakeAsync(rig, LandingOf(1)), await TakeAsync(rig, LandingOf(2)), await TakeAsync(rig, LandingOf(3)) };
+        Assert.All(running, r => Assert.Equal(HttpStatusCode.Created, r.Status));
+        foreach (var i in new[] { 4, 5, 6 })
+            Assert.False((await TakeAsync(rig, AheadOf(i))).Body.GetProperty("admit").GetBoolean());
+        Assert.False((await TakeAsync(rig, LandingOf(7))).Body.GetProperty("admit").GetBoolean());
+
+        await ReleaseAsync(rig, running[0]);
+        var (_, early) = await TakeAsync(rig, AheadOf(4));
+        var front = await TakeAsync(rig, LandingOf(7));
+
+        Assert.False(early.GetProperty("admit").GetBoolean());
+        Assert.Equal("1 landing check(s) at the front of their queue wait and go first", early.GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.Created, front.Status);
+        // no check at the front waits any more: the next free slot is a run-ahead check's
+        await ReleaseAsync(rig, running[1]);
+        Assert.Equal(HttpStatusCode.Created, (await TakeAsync(rig, AheadOf(4))).Status);
+    }
+
+    [Fact]
+    public async Task Checks_at_the_front_of_their_queues_get_free_slots_oldest_first_and_one_that_stops_asking_loses_its_place()
+    {
+        var host = new IdleHost { CpuPressure = 5 };
+        await using var rig = await RigAsync(host);
+        host.Step = TimeSpan.FromSeconds(1);
+        var running = new[] { await TakeAsync(rig, LandingOf(1)), await TakeAsync(rig, LandingOf(2)), await TakeAsync(rig, LandingOf(3)) };
+        await TakeAsync(rig, LandingOf(4));
+        await TakeAsync(rig, AheadOf(5));
+        await TakeAsync(rig, LandingOf(6));
+
+        await ReleaseAsync(rig, running[0]);
+        var younger = await TakeAsync(rig, LandingOf(6));
+        // its change came to the front while its early check waited: it goes by the time it first asked
+        var promoted = await TakeAsync(rig, LandingOf(5));
+        var older = await TakeAsync(rig, LandingOf(4));
+
+        Assert.False(younger.Body.GetProperty("admit").GetBoolean());
+        Assert.False(promoted.Body.GetProperty("admit").GetBoolean());
+        Assert.Equal(HttpStatusCode.Created, older.Status);
+        await ReleaseAsync(rig, running[1]);
+        // 5 stops asking: it keeps its place for 15 seconds of silence and then 6 goes
+        rig.Clock.Advance(TimeSpan.FromSeconds(8));
+        Assert.Equal(HttpStatusCode.OK, (await TakeAsync(rig, LandingOf(6))).Status);
+        rig.Clock.Advance(TimeSpan.FromSeconds(8));
+        Assert.Equal(HttpStatusCode.Created, (await TakeAsync(rig, LandingOf(6))).Status);
+    }
+
     private static object Landing => LandingOf(1);
 
     private static object LandingOf(int i, string? key = LaneKey) => new { @class = "heavy", lane = "landing", lane_key = key, holder = $"land:{i}", width_cores = 13, min_cores = 1, request_mb = 10, ttl_seconds = 36000 };

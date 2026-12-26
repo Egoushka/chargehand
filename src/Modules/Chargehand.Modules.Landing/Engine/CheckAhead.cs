@@ -37,6 +37,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
             if (line.PlanningId == sub.Id)
                 line.PlanningEnd?.Cancel();
             line.Front = new Tip(sub.Id, (main, mainTree), (commit, tree), mine);
+            mine?.Promote();    // its turn: from here its check is one at the front, also while it still waits for a lease
         }
         Changed(sub.Repo);
         return mine;
@@ -227,9 +228,9 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
                     old.Cancel();
                     line.Runs.Remove(old);
                 }
-                var run = new EarlyRun(sub, ontoTree, predicted, new CancellationTokenSource());
+                var run = new EarlyRun(sub, ontoTree, predicted, new CancellationTokenSource(), Path.Combine(options.Root, "ahead-marks", Guid.NewGuid().ToString("N")));
                 line.Runs.Add(run);
-                run.Start((check, ct) => CheckAsync(line.Repo!, sub, check, onto, predicted, label, ct), red => Ended(sub.Repo, line, slot, red));
+                run.Start((check, ct) => CheckAsync(line.Repo!, sub, check, onto, predicted, label, run.Mark, ct), red => Ended(sub.Repo, line, slot, red));
                 Track(line, run.Work);
                 started = true;
                 return run;
@@ -246,12 +247,12 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
         }
     }
 
-    private async Task<CheckRun?> CheckAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string onto, Prediction predicted, string label, CancellationToken ct)
+    private async Task<CheckRun?> CheckAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string onto, Prediction predicted, string label, string mark, CancellationToken ct)
     {
         if (verdicts.Get(sub.Repo, predicted.Tree, check) is not null)
             return null;    // the landing reads the recorded verdict itself
         var dir = await repo.CheckoutAsync(options.Root, sub.Repo, predicted.Commit, label, ct);
-        var run = await new CheckSet(options, runner, null, verdicts, ledger).RunStableAsync(dir, check, sub, onto, predicted.Commit, predicted.Tree, ct);
+        var run = await new CheckSet(options, runner, null, verdicts, ledger).RunStableAsync(dir, check, sub, onto, predicted.Commit, predicted.Tree, ct, aheadMark: mark);
         return run.Infra is null ? run : null;
     }
 
