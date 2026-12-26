@@ -30,6 +30,9 @@ public sealed class UsageScanner(bool serverSentEvents)
     /// <summary>Tokens written to the prompt cache, billed at the cache-write price and not counted in <see cref="Tokens"/>.</summary>
     public long CacheWrite => _cacheWrite;
 
+    /// <summary>Input plus cached tokens: the prompt context one call carried.</summary>
+    public long ContextTokens => _input + _cacheRead + _cacheWrite;
+
     public void Feed(ReadOnlySpan<byte> chunk)
     {
         if (!serverSentEvents)

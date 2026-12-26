@@ -11,7 +11,7 @@ namespace Chargehand.Modules.Gateway.Api;
 /// <param name="TotalUsd">On a fallback call: the dollars every fallback call of this gateway has cost, this one included. With <paramref name="Calls"/>, <paramref name="Closed"/> and
 /// <paramref name="LimitedUntil"/> it makes the last fallback line a summary of the batch, so a log read from its tail still gives the total.</param>
 public sealed record GatewayEvent(DateTimeOffset At, string? RunId, int Status, long Tokens, string Reason, bool Fallback = false, decimal Usd = 0, decimal TotalUsd = 0, int Calls = 0, bool Closed = false,
-    DateTimeOffset? LimitedUntil = null);
+    DateTimeOffset? LimitedUntil = null, string? Context = null);
 
 /// <summary>The model endpoint of a batch's egress container (ADR 0039, decision 9): plain HTTP on the internal network, for a session whose <c>ANTHROPIC_BASE_URL</c> points here. It
 /// accepts only a request carrying a per-run token (<see cref="ModelTokens"/>), replaces that token with the real credential, which only this process holds, and forwards the request over
@@ -38,7 +38,9 @@ public sealed partial class ModelGateway : IAsyncDisposable
     private readonly HttpClient _client;
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<GatewayEvent>? _log;
+    private readonly ContextPolicySet? _contextPolicy;
     private readonly ConcurrentDictionary<string, long> _used = new();
+    private readonly ConcurrentDictionary<string, ContextUsage> _contextUsage = new();
     private readonly SemaphoreSlim _connections = new(64);
     private readonly CancellationTokenSource _stop = new();
     private HttpListener? _listener;
@@ -49,8 +51,11 @@ public sealed partial class ModelGateway : IAsyncDisposable
     /// <param name="upstreamHost">The one host requests go to, over HTTPS on 443; a name, never an address.</param>
     /// <param name="handler">A test's fake upstream; null: a TLS client that follows no redirect and connects only to public addresses.</param>
     /// <param name="fallback">The API key a long subscription limit is replayed on; null: a limit goes back to the session.</param>
-    public ModelGateway(string hexKey, string credential, string upstreamHost, HttpMessageHandler? handler = null, Func<DateTimeOffset>? clock = null, Action<GatewayEvent>? log = null, GatewayFallback? fallback = null)
+    /// <param name="contextPolicy">The declared context policies and model capabilities; null: context editing is off.</param>
+    public ModelGateway(string hexKey, string credential, string upstreamHost, HttpMessageHandler? handler = null, Func<DateTimeOffset>? clock = null, Action<GatewayEvent>? log = null, GatewayFallback? fallback = null,
+        ContextPolicySet? contextPolicy = null)
     {
+        _contextPolicy = contextPolicy;
         if (fallback is not null)
         {
             if (fallback.Credential.Length == 0 || fallback.Credential.Any(char.IsControl) || fallback.Credential.Any(char.IsWhiteSpace))
@@ -171,7 +176,7 @@ public sealed partial class ModelGateway : IAsyncDisposable
             return;
         }
 
-        if (_fallback is not null)
+        if (_fallback is not null || _contextPolicy is not null)
         {
             if (await ReadBody(request, ct) is not { } body)
             {
@@ -179,7 +184,15 @@ public sealed partial class ModelGateway : IAsyncDisposable
                 await Refuse(response, 413, "request_too_large", "the request is too large");
                 return;
             }
-            await HandleBuffered(request, response, grant, path, body, ct);
+            ContextApplication? applied = null;
+            if (_contextPolicy is not null)
+            {
+                var usage = _contextUsage.GetValueOrDefault(grant.RunId) ?? new ContextUsage(0, 0, 0);
+                applied = _contextPolicy.Apply(body, usage);
+                if (applied is not null)
+                    body = applied.Body;
+            }
+            await HandleBuffered(request, response, grant, path, body, ct, applied);
             return;
         }
 
@@ -201,12 +214,15 @@ public sealed partial class ModelGateway : IAsyncDisposable
     }
 
     /// <summary>The request to send upstream: the caller's headers except the ones never forwarded, the gateway's credential, and the body.</summary>
-    private HttpRequestMessage Upstream(HttpListenerRequest request, string path, byte[]? buffered = null, bool onFallback = false)
+    private HttpRequestMessage Upstream(HttpListenerRequest request, string path, byte[]? buffered = null, bool onFallback = false, IReadOnlyDictionary<string, string>? extraHeaders = null)
     {
         var upstream = new HttpRequestMessage(new HttpMethod(request.HttpMethod), onFallback ? _fallbackEndpoint!.For(path) : new Uri(_upstream, path));
         foreach (string name in request.Headers)
             if (!NotForwarded.Contains(name) && request.Headers.GetValues(name) is { } values)
                 CopyHeader(upstream, name, values, onFallback);
+        if (extraHeaders is not null)
+            foreach (var (name, value) in extraHeaders)
+                MergeHeader(upstream, name, value);
         if (onFallback)
             upstream.Headers.TryAddWithoutValidation("x-api-key", _fallback!.Credential);
         else
@@ -233,7 +249,7 @@ public sealed partial class ModelGateway : IAsyncDisposable
     }
 
     /// <summary>Streams the upstream answer back and counts its tokens against the run as they pass.</summary>
-    private async Task Relay(HttpResponseMessage answer, HttpListenerResponse response, string runId, CancellationToken ct, bool onFallback = false)
+    private async Task Relay(HttpResponseMessage answer, HttpListenerResponse response, string runId, CancellationToken ct, bool onFallback = false, string? context = null)
     {
         CopyResponseHead(answer, response);
         response.SendChunked = true;
@@ -266,10 +282,12 @@ public sealed partial class ModelGateway : IAsyncDisposable
         }
         finally
         {
+            if (scanner.ContextTokens > 0)
+                _contextUsage[runId] = new ContextUsage(scanner.Input, scanner.CacheRead, scanner.CacheWrite);
             if (onFallback)
-                SettleFallbackCall(runId, answer, scanner, counted);
+                SettleFallbackCall(runId, answer, scanner, counted, context);
             else
-                Record(runId, (int)answer.StatusCode, counted, "");
+                Record(runId, (int)answer.StatusCode, counted, "", context: context);
         }
     }
 
@@ -307,8 +325,21 @@ public sealed partial class ModelGateway : IAsyncDisposable
     private void Add(string runId, long tokens) => _used.AddOrUpdate(runId, tokens, (_, total) => total + tokens);
 
     private void Record(string? runId, int status, long tokens, string reason, bool fallback = false, decimal usd = 0, decimal totalUsd = 0, int calls = 0, bool closed = false,
-        DateTimeOffset? limitedUntil = null) =>
-        _log?.Invoke(new GatewayEvent(_clock(), runId, status, tokens, reason, fallback, usd, totalUsd, calls, closed, limitedUntil));
+        DateTimeOffset? limitedUntil = null, string? context = null) =>
+        _log?.Invoke(new GatewayEvent(_clock(), runId, status, tokens, reason, fallback, usd, totalUsd, calls, closed, limitedUntil, context));
+
+    /// <summary>Merges one value into a request header, keeping the client's own comma-separated values and adding ours only when absent.</summary>
+    private static void MergeHeader(HttpRequestMessage upstream, string name, string value)
+    {
+        var existing = upstream.Headers.TryGetValues(name, out var values)
+            ? values.SelectMany(v => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()
+            : [];
+        if (existing.Contains(value, StringComparer.Ordinal))
+            return;
+        existing.Add(value);
+        upstream.Headers.Remove(name);
+        upstream.Headers.TryAddWithoutValidation(name, string.Join(',', existing));
+    }
 
     private static async Task Refuse(HttpListenerResponse response, int status, string type, string message)
     {

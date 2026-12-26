@@ -13,7 +13,8 @@ internal sealed record GatewayLogLine(DateTimeOffset At, string? ModelRun, int S
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal TotalUsd = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Calls = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Closed = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LimitedUntil = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LimitedUntil = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Context = null);
 
 /// <summary>The body of a refused model call, in the API's own error shape.</summary>
 internal sealed record GatewayError(string Type, GatewayErrorDetail Error);

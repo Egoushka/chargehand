@@ -20,7 +20,7 @@ public class ModelGatewayTests
         + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"hi\"}}\n\n"
         + "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":30}}\n\n";
 
-    private sealed class FakeUpstream(Func<HttpRequestMessage, HttpResponseMessage>? answer = null) : HttpMessageHandler
+    internal sealed class FakeUpstream(Func<HttpRequestMessage, HttpResponseMessage>? answer = null) : HttpMessageHandler
     {
         public List<(HttpRequestMessage Request, string Body, string? Authorization)> Calls { get; } = [];
 
@@ -38,7 +38,7 @@ public class ModelGatewayTests
         }
     }
 
-    private sealed class Rig : IAsyncDisposable
+    internal sealed class Rig : IAsyncDisposable
     {
         public ModelGateway Gateway { get; }
         public FakeUpstream Upstream { get; }
@@ -49,10 +49,10 @@ public class ModelGatewayTests
         public HttpClient Client { get; } = new();
         public string Url { get; }
 
-        public Rig(Func<HttpRequestMessage, HttpResponseMessage>? answer = null, GatewayFallback? fallback = null)
+        public Rig(Func<HttpRequestMessage, HttpResponseMessage>? answer = null, GatewayFallback? fallback = null, ContextPolicySet? contextPolicy = null)
         {
             Upstream = new FakeUpstream(answer);
-            Gateway = new ModelGateway(Key, Real, "api.example.test", Upstream, () => Clock, e => { lock (_log) _log.Add(e); }, fallback);
+            Gateway = new ModelGateway(Key, Real, "api.example.test", Upstream, () => Clock, e => { lock (_log) _log.Add(e); }, fallback, contextPolicy);
             // A probed port can be taken by a parallel test before Start binds it: try another.
             for (var attempt = 1; ; attempt++)
             {
@@ -74,7 +74,7 @@ public class ModelGatewayTests
 
         public static string Token(string run = "run-a", long cap = 0, int minutes = 30) => ModelTokens.Mint(Key, run, Now.AddMinutes(minutes), cap);
 
-        public Task<HttpResponseMessage> Post(string? token, string path = "/v1/messages?beta=true", string body = """{"model":"m","messages":[]}""", bool apiKey = false)
+        public Task<HttpResponseMessage> Post(string? token, string path = "/v1/messages?beta=true", string body = """{"model":"m","messages":[]}""", bool apiKey = false, string? beta = null)
         {
             var request = new HttpRequestMessage(HttpMethod.Post, Url + path) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
             if (token is not null && apiKey)
@@ -82,6 +82,8 @@ public class ModelGatewayTests
             else if (token is not null)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.TryAddWithoutValidation("anthropic-version", "2023-06-01");
+            if (beta is not null)
+                request.Headers.TryAddWithoutValidation("anthropic-beta", beta);
             request.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip");
             return Client.SendAsync(request);
         }

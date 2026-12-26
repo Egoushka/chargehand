@@ -81,27 +81,29 @@ public sealed partial class ModelGateway
         return buffer.TryGetBuffer(out var segment) && segment.Offset == 0 && segment.Count == segment.Array!.Length ? segment.Array : buffer.ToArray();
     }
 
-    /// <summary>A request with a fallback: until a limit's reset it goes to the fallback; otherwise to the subscription, and a long limit from there is sent again on the fallback.</summary>
-    private async Task HandleBuffered(HttpListenerRequest request, HttpListenerResponse response, ModelGrant grant, string path, byte[] body, CancellationToken ct)
+    /// <summary>A request with a fallback or a context policy: until a limit's reset it goes to the fallback; otherwise to the subscription, and a long limit from there is sent again on the fallback.</summary>
+    private async Task HandleBuffered(HttpListenerRequest request, HttpListenerResponse response, ModelGrant grant, string path, byte[] body, CancellationToken ct, ContextApplication? applied = null)
     {
+        var context = applied?.Summary;
+        var headers = applied?.Headers;
         bool straightToFallback;
         lock (_fallbackState)
             straightToFallback = _clock() < _limitedUntil;
         if (straightToFallback && FallbackOpen())
         {
-            await SendOnFallback(request, response, grant, path, body, ct);
+            await SendOnFallback(request, response, grant, path, body, ct, headers, context);
             return;
         }
 
         HttpResponseMessage answer;
         try
         {
-            using var upstream = Upstream(request, path, body);
+            using var upstream = Upstream(request, path, body, extraHeaders: headers);
             answer = await _client.SendAsync(upstream, HttpCompletionOption.ResponseHeadersRead, ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            Record(grant.RunId, 502, 0, "the upstream could not be reached");
+            Record(grant.RunId, 502, 0, "the upstream could not be reached", context: context);
             await Refuse(response, 502, "api_error", "the model API could not be reached");
             return;
         }
@@ -110,7 +112,7 @@ public sealed partial class ModelGateway
             if (answer.StatusCode != HttpStatusCode.TooManyRequests)
             {
                 HoldOnUsage(answer, grant.RunId);
-                await Relay(answer, response, grant.RunId, ct);
+                await Relay(answer, response, grant.RunId, ct, context: context);
                 return;
             }
             var text = await ReadLimitBody(answer, ct);
@@ -119,7 +121,7 @@ public sealed partial class ModelGateway
             {
                 lock (_fallbackState)
                     _limitedUntil = until;
-                await SendOnFallback(request, response, grant, path, body, ct);
+                await SendOnFallback(request, response, grant, path, body, ct, headers, context);
                 return;
             }
             await RelayBuffered(answer, response, text);
@@ -157,22 +159,23 @@ public sealed partial class ModelGateway
             Record(runId, (int)answer.StatusCode, 0, $"subscription at {used:0}% of its window, at or over the {hold:0.##}% hold; calls go on the fallback until its reset");
     }
 
-    private async Task SendOnFallback(HttpListenerRequest request, HttpListenerResponse response, ModelGrant grant, string path, byte[] body, CancellationToken ct)
+    private async Task SendOnFallback(HttpListenerRequest request, HttpListenerResponse response, ModelGrant grant, string path, byte[] body, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? headers = null, string? context = null)
     {
         HttpResponseMessage answer;
         try
         {
-            using var upstream = Upstream(request, path, body, onFallback: true);
+            using var upstream = Upstream(request, path, body, onFallback: true, extraHeaders: headers);
             answer = await _client.SendAsync(upstream, HttpCompletionOption.ResponseHeadersRead, ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            Record(grant.RunId, 502, 0, "the fallback could not be reached", fallback: true);
+            Record(grant.RunId, 502, 0, "the fallback could not be reached", fallback: true, context: context);
             await Refuse(response, 502, "api_error", "the model API could not be reached");
             return;
         }
         using (answer)
-            await Relay(answer, response, grant.RunId, ct, onFallback: true);
+            await Relay(answer, response, grant.RunId, ct, onFallback: true, context: context);
     }
 
     /// <summary>When the client should start trying the subscription again, or null when this 429 is not one to replay: a budget refusal, a limit that lifts within minutes, a limit that
@@ -242,7 +245,7 @@ public sealed partial class ModelGateway
         Record(runId, (int)answer.StatusCode, 0, $"subscription limit; headers: {string.Join(",", names)}");
     }
 
-    private void SettleFallbackCall(string runId, HttpResponseMessage answer, UsageScanner scanner, long counted)
+    private void SettleFallbackCall(string runId, HttpResponseMessage answer, UsageScanner scanner, long counted, string? context = null)
     {
         var usd = _fallback!.Price.Usd(scanner.Input, scanner.Output, scanner.CacheRead, scanner.CacheWrite);
         decimal total;
@@ -257,7 +260,7 @@ public sealed partial class ModelGateway
                 _closed = true;
             (total, calls, closed, limitedUntil) = (_spent, _calls, _closed, _limitedUntil == DateTimeOffset.MinValue ? null : _limitedUntil);
         }
-        Record(runId, (int)answer.StatusCode, counted, "", fallback: true, usd: usd, totalUsd: total, calls: calls, closed: closed, limitedUntil: limitedUntil);
+        Record(runId, (int)answer.StatusCode, counted, "", fallback: true, usd: usd, totalUsd: total, calls: calls, closed: closed, limitedUntil: limitedUntil, context: context);
     }
 
     /// <summary>Copies a header onto the replayed request. On the fallback, the one value only an OAuth token is accepted with is dropped from <c>anthropic-beta</c>.</summary>
