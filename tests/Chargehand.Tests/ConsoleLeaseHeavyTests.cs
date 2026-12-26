@@ -80,6 +80,8 @@ public class ConsoleLeaseHeavyTests
     {
         var host = new IdleHost();
         await using var rig = await RigAsync(host);
+        // At once: none of the leases is past its start-up by the time the last ask is answered.
+        host.Step = TimeSpan.FromSeconds(1);
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => TakeAsync(rig, Heavy)));
 
@@ -124,6 +126,22 @@ public class ConsoleLeaseHeavyTests
         Assert.False(blocked.Body.GetProperty("admit").GetBoolean());
         Assert.Equal(HttpStatusCode.Created, after.Status);
         Assert.Equal(13, after.Body.GetProperty("granted_cores").GetInt32());
+    }
+
+    private static object Wide(int width, int min) => new { @class = "heavy", width_cores = width, min_cores = min, request_mb = 10, ttl_seconds = 36000 };
+
+    [Theory]
+    [InlineData(4, Cores, 6)]
+    [InlineData(1, 4, 4)]
+    public async Task Ten_asks_in_the_same_second_do_not_all_get_in(int width, int idle, int admitted)
+    {
+        var host = new IdleHost { CpuPressure = 5 };
+        await using var rig = await RigAsync(host);
+        (host.Step, host.Idle) = (TimeSpan.Zero, idle);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => TakeAsync(rig, Wide(width, width))));
+
+        Assert.Equal(admitted, answers.Count(a => a.Status == HttpStatusCode.Created));
     }
 
     private static object Landing => LandingOf(1);
@@ -191,18 +209,59 @@ public class ConsoleLeaseHeavyTests
     }
 
     [Fact]
-    public async Task A_landing_passes_the_load_rule_that_holds_other_heavy_asks_when_the_cpu_is_not_pressed()
+    public async Task A_high_load_average_holds_neither_a_run_nor_a_landing_while_cores_are_free_and_the_cpu_is_not_pressed()
     {
         var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = 30 };
         await using var rig = await RigAsync(host);
 
-        var other = await TakeAsync(rig, Heavy);
         var landing = await TakeAsync(rig, Landing);
+        var other = await TakeAsync(rig, Heavy);
 
-        Assert.False(other.Body.GetProperty("admit").GetBoolean());
-        Assert.StartsWith("waiting for load", other.Body.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Created, landing.Status);
         Assert.Equal(Cores / 6, landing.Body.GetProperty("granted_cores").GetInt32());
+        Assert.Equal(HttpStatusCode.Created, other.Status);
+    }
+
+    [Theory]
+    [InlineData("interactive")]
+    [InlineData("build")]
+    [InlineData("test")]
+    [InlineData("heavy")]
+    public async Task A_run_waits_while_the_cpu_is_pressed_whatever_the_load_average_says(string kind)
+    {
+        var host = new IdleHost { CpuPressure = 50 };
+        await using var rig = await RigAsync(host);
+
+        var (_, body) = await TakeAsync(rig, new { @class = kind, width_cores = 2, min_cores = 1, request_mb = 10 });
+
+        Assert.False(body.GetProperty("admit").GetBoolean());
+        Assert.Equal("cpu", body.GetProperty("limit").GetString());
+        Assert.Equal("CPU pressure 50 % of the last minute, a run waits at 50 %", body.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task A_run_waits_when_no_core_is_free_though_the_cpu_is_not_pressed()
+    {
+        var host = new IdleHost { Idle = 0, CpuPressure = 30 };
+        await using var rig = await RigAsync(host);
+
+        var (_, body) = await TakeAsync(rig, Heavy);
+
+        Assert.False(body.GetProperty("admit").GetBoolean());
+        Assert.Equal("cpu", body.GetProperty("limit").GetString());
+        Assert.Equal(0, body.GetProperty("room_cores").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_run_on_a_host_that_cannot_say_its_pressure_waits_by_the_load_average()
+    {
+        var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = null };
+        await using var rig = await RigAsync(host);
+
+        var (_, body) = await TakeAsync(rig, Heavy);
+
+        Assert.False(body.GetProperty("admit").GetBoolean());
+        Assert.StartsWith("waiting for load", body.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -303,7 +362,7 @@ public class ConsoleLeaseHeavyTests
     [InlineData(false, LaneKey, "driven.admission.landing_key_file is not set")]
     public async Task A_lane_that_is_not_honoured_is_an_ordinary_ask_and_the_door_says_why_without_the_key(bool keyed, string? offered, string why)
     {
-        var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = 30 };
+        var host = new IdleHost { Load = 2.5 * Cores, CpuPressure = null };
         await using var rig = await RigAsync(host, keyed);
 
         var claimed = await TakeAsync(rig, LandingOf(1, offered));

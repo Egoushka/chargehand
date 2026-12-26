@@ -49,9 +49,10 @@ internal static class ConsoleAdmit
         // A lease taken inside another is part of that one's claim: only the outer ones count against the box.
         var leases = live.Where(l => l.ParentId is null).ToList();
         var (leasedCores, leasedMb) = (leases.Sum(l => l.Cores), leases.Sum(l => l.PendingMb));
-        // A landing's check goes by what the CPU does now, not by the load average: that counts every thread that waits, stays above one per processor long after cores are free, and held the whole landing
-        // queue shut while the work it would merge waited. A host that cannot say its CPU pressure holds it by the rules of every other ask.
-        var byCores = ask is { Landing: true } && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
+        // A run that asks for cores goes by what the CPU does now, not by the load average: that counts every thread that waits, stays above two per processor long after cores are free, and held test runs and
+        // landings back while the box had room. A host that cannot say its CPU time and pressure holds the ask by the load rule. A landing's check (byCores) has rules of its own on top.
+        var byCpu = ask is not null && snapshot is { CpuPressureAvg60: not null, Cpu: not null, Cpus: > 0 };
+        var byCores = byCpu && ask!.Landing;
         var measure = await RoomAsync(c, source, snapshot, leases, running, leasedCores, ct);
         var checks = leases.Count(l => l.Landing);
         var slotWidth = Math.Max(1, (snapshot?.Cpus ?? 0) / (2 * LandingSlots));
@@ -66,13 +67,16 @@ internal static class ConsoleAdmit
         AdmitBody Refuse(string limit, string? detail, string? bound = null) => Shown(new(false, limit, detail, running, kind, requestMb, host, leases.Count, leasedCores, leasedMb, room, Bound: bound, CgroupRoomMb: cgroupRoom), measure);
         if (c.Runs.Halted)
             return Refuse("halt", RunService.HaltedMessage);
-        if (!byCores)
+        if (!byCpu)
         {
             var load = await c.Runs.PeekAsync(ct);
             if (!load.Admit)
                 return Refuse(load.Detail?.StartsWith("load", StringComparison.Ordinal) == true ? "cpu" : "capacity", load.Detail);
         }
-        using var admission = new HostAdmission(new HostProbe(), byCores ? settings with { MaxLoadPerCpu = null } : settings);
+        // The server's own probe reads its load too, so only the operator's ceiling is kept of it.
+        else if (!byCores && c.Runs.CeilingReached is { } ceiling)
+            return Refuse("capacity", ceiling);
+        using var admission = new HostAdmission(new HostProbe(), byCpu ? settings with { MaxLoadPerCpu = null } : settings);
         var fit = admission.Assess(snapshot, requestMb);
         if (!fit.Fits)
         {
@@ -81,8 +85,8 @@ internal static class ConsoleAdmit
         }
         // A landing that names a wider minimum than its slot starts narrower: refused, it would ask for the same width for ever.
         var wantCores = byCores ? Math.Min(Math.Max(1, ask!.MinCores), slotWidth) : Math.Max(1, ask?.MinCores ?? 1);
-        if (byCores && !only && snapshot!.CpuPressureAvg60 >= settings.MaxLandingCpuPressure)
-            return Refuse("cpu", string.Create(CultureInfo.InvariantCulture, $"CPU pressure {snapshot.CpuPressureAvg60:0.#} % of the last minute, a second landing check waits at {settings.MaxLandingCpuPressure:0.#} %"));
+        if (byCpu && !only && snapshot!.CpuPressureAvg60 >= settings.MaxLandingCpuPressure)
+            return Refuse("cpu", string.Create(CultureInfo.InvariantCulture, $"CPU pressure {snapshot.CpuPressureAvg60:0.#} % of the last minute, {(byCores ? "a second landing check" : "a run")} waits at {settings.MaxLandingCpuPressure:0.#} %"));
         // "capacity", not "cpu": a landing that waits for a slot holds nothing back from the other asks.
         if (byCores && checks >= LandingSlots)
             return Refuse("capacity", $"{checks} landing checks run, {LandingSlots} at once");
