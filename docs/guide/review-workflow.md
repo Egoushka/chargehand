@@ -5,7 +5,7 @@ order: 19
 section: "Guides"
 ---
 
-`.github/workflows/review.yml` is a reusable workflow. A repository calls it from a `pull_request` workflow; it sends the pull request's diff to a chargehand server, waits for the `review` preset's result, and posts one comment on the pull request. The next push edits that comment instead of adding another. On `main`, not yet released.
+`.github/workflows/review.yml` is a reusable workflow. A repository calls it from a `pull_request` workflow; it sends the pull request's diff to a chargehand server, waits for the `review` preset's result, and posts one comment on the pull request. The next push edits that comment instead of adding another. Released since v0.9.0.
 
 ## What it needs
 
@@ -40,7 +40,7 @@ jobs:
       chargehand-api-key: ${{ secrets.CHARGEHAND_API_KEY }}
 ```
 
-Replace `<tag>` with a release tag, or with a full commit sha. The workflow checks out its own scripts at the exact commit it runs from, so the tag decides the workflow and the scripts together. Until a release carries the workflow, use the sha of a commit on `main`.
+Replace `<tag>` with a release tag, or with a full commit sha. The workflow checks out its own scripts at the exact commit it runs from, so the tag decides the workflow and the scripts together.
 
 | input | default | meaning |
 |---|---|---|

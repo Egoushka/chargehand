@@ -1684,7 +1684,6 @@ reference.md	b30bf7efc9	A `start` with no `run` is a run in progress while its p
 review-workflow.md	696d9eed95	`.github/workflows/review.yml` is a reusable workflow.
 review-workflow.md	c9c86ef69b	A repository calls it from a `pull_request` workflow; it sends the pul
 review-workflow.md	f92c0c7db9	The next push edits that comment instead of adding another.
-review-workflow.md	0f87883463	On `main`, not yet released.
 review-workflow.md	b8743a971c	**A chargehand server the runner can reach** ([Run the HTTP server](se
 review-workflow.md	3094b123cf	The server binds a private network by design ([ADR 0024](../adr/0024-s
 review-workflow.md	38ae9c9cc8	Otherwise run the job on a self-hosted runner on that network (the `ru
@@ -1698,7 +1697,6 @@ review-workflow.md	f88663a333	Save the secret `CHARGEHAND_API_KEY` (the server's
 review-workflow.md	bf153e69dc	Then add `.github/workflows/review.yml` to the repository:
 review-workflow.md	fa103a3313	Replace `<tag>` with a release tag, or with a full commit sha.
 review-workflow.md	0bd5029f94	The workflow checks out its own scripts at the exact commit it runs fr
-review-workflow.md	6e25b6349e	Until a release carries the workflow, use the sha of a commit on `main
 review-workflow.md	c4cf746732	The caller's job must grant `pull-requests: write` and `contents: read
 review-workflow.md	101de541c7	The workflow itself asks for nothing else.
 review-workflow.md	c7509542be	The pull request is not checked out.
