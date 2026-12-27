@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
-  <img alt="chargehand: Ask a question about your code from your coding agent and get back claims that each cite a file and lines at a pinned commit, checked before you see them." src=".github/readme/banner-light.svg" width="100%">
+  <source media="(max-width: 600px)" srcset=".github/readme/welcome-phone.svg">
+  <img alt="chargehand: a till receipt for an answer about code. Each claim names a file and line; four claims that could not be proven moved to open questions." src=".github/readme/welcome.svg" width="100%">
 </picture>
 
 <p>
@@ -9,11 +9,7 @@
   <a href="LICENSE"><img alt="Licence: FSL-1.1-ALv2" src="https://img.shields.io/badge/licence-FSL--1.1--ALv2-5f5a51"></a>
 </p>
 
-Ask a question about your code from your coding agent and get back claims that each cite a file and lines at a pinned commit, checked before you see them.
-
-<!-- readme:status:start -->
-**Active**. I work on it this month.
-<!-- readme:status:end -->
+Ask your coding agent a question about code and get an answer with a receipt: every claim names a file and its lines, looked up before you read it.
 
 Coding agents answer in prose, and you cannot tell which sentence came from the code and which one the model made up.
 chargehand runs the agent for you on a clone at a fixed commit, makes it cite a file and line range for every claim,
@@ -26,58 +22,145 @@ checks each citation exists before the claim leaves, and moves what it could not
 
 <sub>One real run, quoted from <a href="docs/demo.md">docs/demo.md</a>: 8 claims kept, 4 moved to open questions, the result signed and checked offline.</sub>
 
-## Quickstart
+## Where a checked citation changes things
 
-You need nothing but the .NET 11 SDK: `dnx` runs chargehand straight from NuGet, no clone, no install step. This asks
-chargehand which run wrote a line of a repository; it works offline and needs no account.
+- **Ask from the agent you already work in, and see which sentences to lean on.** Add chargehand to Claude Code as a
+  plugin, or to another MCP client (MCP is the protocol agents use to call outside tools). Each claim comes with its
+  file and lines, a confidence and a verdict on whether the cited text backs it: `supported`, `partial` or `unchecked`.
+  A claim the text does not back moves to `open_questions`, next to what the worker says it did not read
+  ([support checking](docs/guide/support-and-signing.md), [client setup](docs/guide/clients.md)).
+- **Send someone an answer they can check without trusting you.** With a signing key the result is signed, and
+  `chargehand verify` checks it offline with your public key. They need no account and no model; the quickstart does
+  it with a sample.
+- **Write release notes where each line names its commit.** `chargehand release-notes . --from <tag> | chargehand run`
+  works on any git repository. It also lists the commits it left out and why.
+  `chargehand incident .` builds the same kind of request from an alert on stdin, to ask what caused it.
+- **Have pull requests reviewed with findings that cite lines.** A [reusable GitHub Actions
+  workflow](docs/guide/review-workflow.md) sends the diff to a chargehand server you run and keeps one comment up to
+  date.
+- **Go from one prompt to a reviewed local branch.** In Claude Code, `/chargehand:change` researches, writes, runs the
+  tests and has chargehand review the result ([the change command](docs/guide/change.md)). With a server and Docker,
+  [driven sessions](docs/guide/driven.md) work in containers and open draft pull requests.
+- **Use an answer as data in your own program.** `POST /v1/runs` returns JSON that follows a published
+  [schema](schemas/result/v1/result.schema.json), with .NET types in the `Chargehand.Contracts` package
+  ([HTTP server](docs/guide/server.md), [a sample caller](samples/ContentEngineCall)).
 
-```sh
-curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 11.0
-export PATH="$HOME/.dotnet:$PATH"
-git clone --depth 20 https://github.com/Egoushka/chargehand && cd chargehand
-dnx Chargehand --yes -- why README.md:1
+## One question, checked
+
+This repository was asked about its own code, at commit `9092c1b1`, with the `cheap` preset on Claude Code. `chargehand`
+is the installed tool (`dotnet tool install --global Chargehand`), and `CHARGEHAND_SIGNING_KEY_FILE` names an ECDSA
+P-256 private key ([signing](docs/guide/support-and-signing.md)):
+
+```bash
+cat > request.json <<JSON
+{
+  "contract_version": "request/v1",
+  "text": "Where is the per-run dollar budget enforced, and what happens to a run that passes it? Cite path:line for each statement.",
+  "context": { "interactive": false, "preset": "cheap",
+               "repository": { "path": "$PWD", "commit": "$(git rev-parse HEAD)" } }
+}
+JSON
+chargehand run < request.json > result.json
 ```
 
-### Ask your first question
-
-Questions run an agent, so this part needs [Claude Code](https://docs.anthropic.com/claude-code) 2.1.283 or later
-(Node 22+) signed in with a subscription, or an `ANTHROPIC_API_KEY`. Add chargehand as an MCP server, pinned to the
-[newest version on NuGet](https://www.nuget.org/packages/Chargehand) (it changes before 1.0):
+It returned 14 claims, 8 `supported` and 6 `partial`, and 9 open questions. Four of the claims, with the fields laid out
+as lines:
 
 ```text
-claude mcp add chargehand -e CHARGEHAND_RUNTIME=claude_code -- dnx Chargehand@0.19.41 --yes -- mcp
+supported  0.95  src/Chargehand/Nodes/WorkerNode.cs:207-216
+  Enforcement point: WorkerNode.Watch polls the session's messages and compares their priced total
+  (Usage(...).Usd) against r.CapUsd. If the total exceeds the cap, or the input tokens exceed MaxInputTokens,
+  it calls runtime.InterruptAsync on the session.
+
+supported  0.95  src/Chargehand/Nodes/WorkerNode.cs:299-300, :312-318
+  For a cap interrupt, Failure routes to Stopped. Stopped builds a CostCapReached error with the message
+  'worker stopped at its USD cap: $X spent of $Y'.
+
+partial    0.45  src/Chargehand/Config/Preset.cs:57-58
+  Each preset carries a NodeBudget with MaxUsd and MaxInputTokens; the node is interrupted above MaxInputTokens.
+
+partial    0.40  src/Chargehand/Orchestrator.cs:187-192
+  Before a run starts, an agent that reports no token usage is refused with ErrorCode.RuntimeUncapped,
+  because the dollar cap cannot hold on it.
 ```
 
-Then, in a Claude Code session inside the repository you want to ask about, say: *use chargehand to find where
-retries are decided, and cite the code.* Cursor, VS Code, Codex, Gemini CLI and other MCP clients are in
-[Connect your editor or agent](docs/guide/clients.md); running from a clone, or with OpenCode instead of Claude Code, is
-in the [quickstart guide](docs/guide/quickstart.md).
+Among the open questions, in the run's own words:
+
+```text
+Because the watcher polls, the overshoot past CapUsd between polls is not bounded; the poll interval (_poll)
+value was not checked.
+
+Partly supported by its citation: Each preset carries a NodeBudget with MaxUsd and MaxInputTokens; the node is
+interrupted above MaxInputTokens. (NodeBudget has MaxInputTokens and MaxUsd, and the node is interrupted above
+MaxInputTokens, but the cited text does not show that each preset carries one.)
+```
+
+The first is a limit of the budget you would want to know before relying on it. The second is a claim that reads fine
+and whose citation shows only part of it. The whole signed result is in
+[docs/examples/result.json](docs/examples/result.json).
+
+## Quickstart
+
+With git and the .NET 10 SDK or later, check that sample answer. No account or model is needed: `dnx` runs chargehand
+from NuGet with no install step.
+
+```sh
+git clone --depth 20 https://github.com/Egoushka/chargehand
+dnx Chargehand@0.29.2 --yes -- verify chargehand/docs/examples/result.json --public-key chargehand/docs/examples/key.pub
+```
+
+It prints `valid: signed with key 81d8f63170ba7068`. Now change one number in the answer and check again:
+
+```sh
+sed 's/1.00 USD/2.00 USD/' chargehand/docs/examples/result.json > changed.json
+dnx Chargehand@0.29.2 --yes -- verify changed.json --public-key chargehand/docs/examples/key.pub || echo "exit $?"
+```
+
+```text
+INVALID: the signature does not match the result: it was changed after signing, or signed by another key
+exit 1
+```
+
+## Ask your first question
+
+This part calls a model, so it needs Claude Code 2.1.283 or later, signed in. Install the plugin:
+
+```bash
+claude plugin marketplace add Egoushka/chargehand
+claude plugin install chargehand@chargehand
+```
+
+Then, in a Claude Code session inside your repository, say: *use chargehand to find where retries are decided, and cite
+the code.* For Cursor, VS Code, Codex, Gemini CLI and other clients see
+[Connect your editor or agent](docs/guide/clients.md). For the command line, or OpenCode in place of Claude Code, see
+[Get started](docs/guide/get-started.md).
 
 ## What it does
 
-- **Answers with checked citations.** A read-only agent session (Claude Code or OpenCode) on a clone at a pinned
-  commit returns typed JSON (`result/v1`): claims, open questions, a confidence, the cost and the prompts behind it.
-  A citation (file and lines, commit, diff range, session message or input id) must exist at that commit before its
-  claim leaves the worker; the worker gets one repair turn, then failing claims move to open questions.
-- **Three ways in.** An MCP server (stdio or HTTP), an HTTP API and a CLI. Presets (`default`, `cheap`, `thorough`,
-  `strict`, `draft`, `review`) set tools, token and dollar budgets, and whether a question may split into read-only
-  subtasks.
-- **Signed results.** With a signing key, a result is signed and `chargehand verify` checks it offline.
+- **Checks every citation before the claim leaves.** A read-only agent session (Claude Code or OpenCode) works on a
+  clone at a pinned commit. A file and lines, commit, diff range, session message or input id that it cites must exist
+  there. The worker gets one repair turn, then failing claims move to open questions.
+- **Judges support.** One more call to a small model reads each claim beside the text it cites.
+- **Caps spend.** Presets (`default`, `cheap`, `thorough`, `strict`, `draft`, `review` and others) set tools, token and
+  dollar budgets, and whether a question may split into read-only subtasks.
+- **Takes requests three ways.** An MCP server (stdio or HTTP), an HTTP API and a CLI.
 - **Writes, when you ask.** A `code` preset and driven batches write a tested branch or a draft pull request in a
-  sandbox ([Writing a branch](docs/guide/writing.md); [Driven sessions](docs/guide/driven.md), on Claude Code or on
-  Codex with a ChatGPT sign-in), and
-  `/chargehand:change` takes one prompt to a reviewed local branch in Claude Code ([the change command](docs/guide/change.md)).
+  sandbox ([Writing a branch](docs/guide/writing.md)).
 - **Shows its work.** A browser console ([Web UI](docs/guide/web-ui.md)), a run log with tokens, cache hits, cost and
-  the prompt chain of every call, and Prompt CI, which gates prompt changes on paired evals ([Prompt CI](docs/guide/prompt-ci.md)).
+  the prompt chain of every call, and Prompt CI, which gates prompt changes on paired evals
+  ([Prompt CI](docs/guide/prompt-ci.md)).
 
 ## What it does not do
 
-- It has no agent loop of its own and never calls a model provider: the workers are ordinary Claude Code or OpenCode
-  sessions on your own sign-in. Driven sessions can also run Codex on a ChatGPT or Codex sign-in; answer sessions
-  cannot.
+- The support verdict is a model's opinion, not a proof. On 30 labelled claims it agreed with the labels 25 times; every
+  miss was a partly supported claim it judged unsupported. It does not check claims that cite only a URL, a commit or a
+  session message ([how accurate it is](docs/guide/support-and-signing.md#how-accurate-it-is)).
+- Citations that resolve are not what sets it apart: in the [phase 4 comparison](docs/benchmarks.md) a plain session's
+  citations all resolved too. What it adds is the check before you see a claim, the support verdict and the signature.
+- A signature shows that the result did not change after signing. It does not show that the answer is right.
+- It has no agent loop of its own and never calls a model provider: the workers are ordinary Claude Code, OpenCode or
+  Codex sessions on your own sign-in.
 - It is not a model gateway, a memory store (it uses yours over MCP) or a hosted service: you run it.
-- A citation that resolves points at something that exists. Whether the cited text fully supports the claim is a
-  separate support check, and the demo above shows it marking 2 claims as only partly supported.
 - Splitting a question across parallel agents did not pay on the questions measured, so the shipped presets do not
   split ([ADR 0017](docs/adr/0017-split-runs-forked-siblings-and-merge.md)).
 
@@ -94,11 +177,19 @@ in the [quickstart guide](docs/guide/quickstart.md).
 
 [ARCHITECTURE.md](ARCHITECTURE.md) maps the code.
 
-| Measured | Value | Source |
-|---|---|---|
-| Citations that resolved, read-only runs | 50 of 50 (phase 3), 99 of 99 (phase 4) | [benchmarks](docs/benchmarks.md) |
-| Cost of a split against one plain session | 1.53× ($0.00754 vs $0.00492 a run) for a blind score of 0.967 vs 0.950 | [phase 4](docs/benchmarks.md) |
-| Deliberate prompt regressions Prompt CI blocked | 1 of 2, and only after the score added completeness | [Prompt CI](docs/benchmarks.md) |
+## Where it is going
+
+From the [roadmap](ROADMAP.md).
+
+| What | State |
+|---|---|
+| Checked and support-judged citations, signed results | Works today |
+| Conversations you can follow and steer from the console, and more agents as read-only workers over ACP (agent client protocol) ([spec](docs/specs/2026-10-28-cycle-a-conversations-and-acp-design.md)) | In progress |
+| Label a GitHub issue, get a draft pull request: built and tested against a fake GitHub, not yet run against the real one ([guide](docs/guide/github-start.md)) | In progress |
+| chargehand as an agent inside editors, with citations you can click, and a view of a result inside MCP clients | Planned |
+| An agent-to-agent (A2A) server so Jira, Gemini Enterprise and Teams can send it work | Planned |
+| A published benchmark on public repositories: the harness is built, no result yet ([benchmarks](docs/benchmarks.md)) | Planned |
+| A client of your own over the same engine ([spec](docs/specs/2026-10-02-a-client-of-your-own-design.md)) | Planned |
 
 ## Docs
 

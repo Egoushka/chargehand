@@ -53,7 +53,7 @@ moved to open_questions: 4
 
 == 3. Verify the signed result offline ==
 
-$ chargehand verify result.json --public-key key.pub.pem
+$ chargehand verify result.json --public-key key.pub
 valid: signed with key 5f6e94ebbb090fc0
 exit 0
 ```

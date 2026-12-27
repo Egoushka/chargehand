@@ -70,7 +70,7 @@ names, budgets, absolute home paths, session or message ids, API keys, prompts f
 - The `events` MCP tool and `GET /v1/events` share one filter set (`EventQuery`); a new filter goes into `EventFilter`, `SqliteEventLog.Select`, `EventRoutes.Query` and the tool's schema together. The tool list is asserted in `McpTests` and `StdioMcpTests`.
 - The CLI flag that should stop pnpm switching to the `packageManager` version does not work; set the environment
   variable instead (`--ignore-pnpmfile` itself works).
-- On the devbox, `/tmp`, `~/.cache` and rustup are wiped on deploy or restart: keep state under `/home/node/work`.
+- On the shared dev machine, `/tmp`, `~/.cache` and rustup are wiped on deploy or restart: keep state inside the workspace folder.
 - `gh pr checks` fails with the devbox token: use `gh run list --commit <sha>` or `ws wait`.
 - `free_first` (ADR 0103): the deployed list is a copy kept in the deployment's own repository, so a grade change reaches the server by a pull request there. A free model's answer "Free usage limit reached" arrives as a failed result and falls through to the next model, which is the point; test fall-through with `ScriptedRuntime.GenerateFailures`. The fence (`FreeFence`) splits paths on `/` only (a backslash is part of a name on Linux) and follows links inside links; keep both when you touch it.
 - Never `pkill -f` or `pgrep -f` with a pattern that appears in your own command line; it matches your own shell.

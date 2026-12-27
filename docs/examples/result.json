@@ -1,0 +1,287 @@
+{
+  "contract_version": "result/v1",
+  "task_id": "run-20261227-212111-2e2783",
+  "node_id": "worker",
+  "trace_id": "0c75eb7db4bbaffef0ce81dcb34f8bbe",
+  "prompt_chain": {
+    "blocks": [
+      {
+        "name": "core/worker",
+        "version": "0.3.0",
+        "sha256": "4c1c191df0ad102ea0ca85c1820f433a156b49eda4dfba19b56ce909fa3e954e",
+        "source": "registry"
+      },
+      {
+        "name": "preset/cheap",
+        "version": "0.4.0",
+        "sha256": "f7dd75b114251ed4f5ed008ebdff4898d17ce134f0768fafae9779bb12ca061f",
+        "source": "registry"
+      }
+    ],
+    "as_sent": {
+      "opencode_version": "claude-code/2.1.283",
+      "agent": "build",
+      "model": "auto",
+      "date": "2026-12-27",
+      "base_prompt_variant": "build",
+      "instruction_files_sha256": "058861bf892690f030e1a7dfefbe2ffd7c0fd46f00de7baf60b2a31d0586ac09",
+      "tools_sha256": "f06d5cca15cb5265966e30bf02c46b117ecd553b10cb1c4abe3f941893b870c0"
+    }
+  },
+  "status": "completed",
+  "summary": "The per-run dollar budget is enforced per worker node in src/Chargehand/Nodes/WorkerNode.cs. A polling watcher prices the session\u0027s messages and interrupts the session once the dollar total exceeds r.CapUsd. Orchestrator.Execute sets CapUsd by splitting the run budget evenly across the plan\u0027s nodes. That budget is the smallest of the profile\u0027s RunCapUsd (default $1.00), the preset\u0027s budget.max_usd and the request\u0027s context.budget_usd. An owner-set budget replaces all three. When a node goes over the dollar cap, the session is interrupted and the node is classified as CostCapReached. Its result is marked Failed, with an error naming the dollars spent against the cap and telling the caller to raise context.budget_usd. Going over the token budget alone gets a different treatment: one more turn to answer from what the node has already read. The dollar cap gets no such turn.",
+  "claims": [
+    {
+      "text": "The run\u0027s dollar cap comes from the profile\u0027s RunCapUsd, which defaults to 1.00 USD.",
+      "evidence": [
+        "e1"
+      ],
+      "confidence": 0.95,
+      "support": "supported"
+    },
+    {
+      "text": "Each preset carries a NodeBudget with MaxUsd and MaxInputTokens; the node is interrupted above MaxInputTokens.",
+      "evidence": [
+        "e2"
+      ],
+      "confidence": 0.45,
+      "support": "partial"
+    },
+    {
+      "text": "A request can carry its own dollar budget as RequestContext.BudgetUsd (context.budget_usd).",
+      "evidence": [
+        "e3"
+      ],
+      "confidence": 0.45,
+      "support": "partial"
+    },
+    {
+      "text": "Orchestrator.Execute splits the run cap evenly across the plan\u0027s nodes up front. The per-node cap is min(RunCapUsd/nodes, preset MaxUsd, context.budget_usd/nodes). When budgetIsCap is set (an owner-set budget, never read from a request), context.budget_usd/nodes replaces the preset and profile caps.",
+      "evidence": [
+        "e4",
+        "e5"
+      ],
+      "confidence": 0.9,
+      "support": "supported"
+    },
+    {
+      "text": "When the cap is raised above the preset cap, the input-token budget grows by the same ratio, and the cap is passed into the node request.",
+      "evidence": [
+        "e6"
+      ],
+      "confidence": 0.425,
+      "support": "partial"
+    },
+    {
+      "text": "Enforcement point: WorkerNode.Watch polls the session\u0027s messages and compares their priced total (Usage(...).Usd) against r.CapUsd. If the total exceeds the cap, or the input tokens exceed MaxInputTokens, it calls runtime.InterruptAsync on the session.",
+      "evidence": [
+        "e7"
+      ],
+      "confidence": 0.95,
+      "support": "supported"
+    },
+    {
+      "text": "The accumulated cost is the sum of per-call prices from the price table over assistant and compaction messages. It becomes null (unknown) if any call\u0027s model has no price entry, and a null Usd never compares greater than CapUsd.",
+      "evidence": [
+        "e8"
+      ],
+      "confidence": 0.4,
+      "support": "partial"
+    },
+    {
+      "text": "Turn starts the watcher next to AwaitIdleAsync and reports OverBudget only when the interrupt was for the token budget alone. A dollar-cap interrupt therefore does not get the extra \u0027answer from what you read\u0027 turn; the code comment says \u0027the USD cap stays hard\u0027.",
+      "evidence": [
+        "e9",
+        "e10"
+      ],
+      "confidence": 0.9,
+      "support": "supported"
+    },
+    {
+      "text": "An interrupted node whose cost exceeds CapUsd is classified as ErrorCode.CostCapReached. Any other interrupt is classified as DeadlineExceeded.",
+      "evidence": [
+        "e11"
+      ],
+      "confidence": 0.45,
+      "support": "partial"
+    },
+    {
+      "text": "For a cap interrupt, Failure routes to Stopped. Stopped builds a CostCapReached error with the message \u0027worker stopped at its USD cap: $X spent of $Y\u0027.",
+      "evidence": [
+        "e12",
+        "e13"
+      ],
+      "confidence": 0.95,
+      "support": "supported"
+    },
+    {
+      "text": "The suggested action for CostCapReached is \u0027Raise context.budget_usd, or ask a narrower question so the worker reads less.\u0027",
+      "evidence": [
+        "e14"
+      ],
+      "confidence": 0.95,
+      "support": "supported"
+    },
+    {
+      "text": "Because the outcome is not Succeeded, the node\u0027s result contract is marked ResultStatus.Failed, carries the error and the recorded usage, and is returned in the NodeResult.",
+      "evidence": [
+        "e15"
+      ],
+      "confidence": 0.9,
+      "support": "supported"
+    },
+    {
+      "text": "Before a run starts, an agent that reports no token usage is refused with ErrorCode.RuntimeUncapped, because the dollar cap cannot hold on it.",
+      "evidence": [
+        "e16"
+      ],
+      "confidence": 0.4,
+      "support": "partial"
+    },
+    {
+      "text": "Related but separate: in driven batches, the batch state machine marks a task whose own cap was exceeded as Failed with CostCapReached, and stops the batch with CostCapReached when the batch\u0027s cap is used up.",
+      "evidence": [
+        "e17",
+        "e18"
+      ],
+      "confidence": 0.75,
+      "support": "supported"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "kind": "file",
+      "locator": "src/Chargehand/Config/Profile.cs:45",
+      "sha256": "1157518e3e3dd1ab7575c5d6e577e67992185c660060b64a4b0d5bf866409777"
+    },
+    {
+      "id": "e2",
+      "kind": "file",
+      "locator": "src/Chargehand/Config/Preset.cs:57-58",
+      "sha256": "471655dbe7ac9fb1bc98fc998f2ab8f2b1bf4b9079da14390ae3fc1656a098dc"
+    },
+    {
+      "id": "e3",
+      "kind": "file",
+      "locator": "src/Chargehand.Contracts/RunRequest.cs:37",
+      "sha256": "9ecc8097a377a18bb012ab1e588f26ac366980fdcac17b7e2270a0982fa054a7"
+    },
+    {
+      "id": "e4",
+      "kind": "file",
+      "locator": "src/Chargehand/Orchestrator.cs:494-496",
+      "sha256": "9b98ad578a24d6593f52540443da2b1b9a3df694a9da348d934007ccd56f9bc0"
+    },
+    {
+      "id": "e5",
+      "kind": "file",
+      "locator": "src/Chargehand/Orchestrator.cs:84",
+      "sha256": "546e45c0ee7d15cf0c6ecea2804bdce06bd718212184a6bd4712c8d7570ea909"
+    },
+    {
+      "id": "e6",
+      "kind": "file",
+      "locator": "src/Chargehand/Orchestrator.cs:497",
+      "sha256": "59643ba914fa1a4591285233da68ed35d6c05a1b01303d64a79eed056fa45266"
+    },
+    {
+      "id": "e7",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:207-216",
+      "sha256": "472705ba5177b3a524b02ebf565f20dd05133f52bcfd97d1388c8f39f00aa6ff"
+    },
+    {
+      "id": "e8",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:258-278",
+      "sha256": "e76f8f65c5af06dd48022890cdc2226b33764b77896ac3e35218891f0a5acdd4"
+    },
+    {
+      "id": "e9",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:166-189",
+      "sha256": "f2fc3d0630c591891b3dc0547dcb056be9ebfb3ea76c76d138ee23d25dd918e4"
+    },
+    {
+      "id": "e10",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:92-100",
+      "sha256": "8b625b13cb87f47a2292882c9beb77b8dca0847954f16a49ba2e46e6558d180b"
+    },
+    {
+      "id": "e11",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:395-403",
+      "sha256": "e049c4a9b7512b3c728a43bea894c0c73437e90918c735364d5ba02164c15c10"
+    },
+    {
+      "id": "e12",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:299-300",
+      "sha256": "9de33d4368f16d8eea134b40f7b17b828ea0f940570637d8b8af2a02d661ec02"
+    },
+    {
+      "id": "e13",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:312-318",
+      "sha256": "89684de6eee7f3f058e0a82f16055bcbc35a5550eed84bd26c08a893e621f910"
+    },
+    {
+      "id": "e14",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:385",
+      "sha256": "8fbd088aff154f21e05fb8bba70eedabc3ff7401a7a4a0af17d40e76c0ec1935"
+    },
+    {
+      "id": "e15",
+      "kind": "file",
+      "locator": "src/Chargehand/Nodes/WorkerNode.cs:144-154",
+      "sha256": "bb7d21cca60ba44d78ea5dfb6af4821242e63b7008ad9fea92047eee2acc9279"
+    },
+    {
+      "id": "e16",
+      "kind": "file",
+      "locator": "src/Chargehand/Orchestrator.cs:187-192",
+      "sha256": "42c3faec2f1cc24053464c3aad089226e58829ff50bcd945c91ee98b5cc7bcd1"
+    },
+    {
+      "id": "e17",
+      "kind": "file",
+      "locator": "src/Modules/Chargehand.Modules.Batches/Core/Scheduling/BatchMachine.cs:285-287",
+      "sha256": "8da6f2db263365d2979812c8c0c3e799cc3f4dc36429b0d633a688a482235afe"
+    },
+    {
+      "id": "e18",
+      "kind": "file",
+      "locator": "src/Modules/Chargehand.Modules.Batches/Core/Scheduling/BatchMachine.cs:50",
+      "sha256": "a54e382d7bfa02cefc4611ee4cda15f4c7cb5319fb9efed71e9548ee48411c7b"
+    }
+  ],
+  "artifacts": [],
+  "open_questions": [
+    "How a failed node with CostCapReached becomes the run\u0027s final status and the CLI exit code was not traced past WorkerNode\u0027s NodeResult; Orchestrator\u0027s merge logic and Program.cs exit handling were not read.",
+    "No dedicated CLI flag for the per-run dollar budget was found in src/Chargehand.Cli/Program.cs; whether context.budget_usd can be set from \u0060chargehand run\u0060 arguments or only via the request body is UNKNOWN.",
+    "Because the watcher polls, the overshoot past CapUsd between polls is not bounded; the poll interval (_poll) value was not checked.",
+    "Partly supported by its citation: Each preset carries a NodeBudget with MaxUsd and MaxInputTokens; the node is interrupted above MaxInputTokens. (NodeBudget has MaxInputTokens and MaxUsd, and the node is interrupted above MaxInputTokens, but the cited text does not show that each preset carries one.)",
+    "Partly supported by its citation: A request can carry its own dollar budget as RequestContext.BudgetUsd (context.budget_usd). (RequestContext has an optional BudgetUsd, but the cited text does not show its context.budget_usd wire name.)",
+    "Partly supported by its citation: When the cap is raised above the preset cap, the input-token budget grows by the same ratio, and the cap is passed into the node request. (Line 497 scales MaxInputTokens by cap/presetCap when the cap exceeds presetCap, but passing the cap into the node request is not shown.)",
+    "Partly supported by its citation: The accumulated cost is the sum of per-call prices from the price table over assistant and compaction messages. It becomes null (unknown) if any call\u0027s model has no price entry, and a null Usd never compares greater than CapUsd. (Usage sums prices over Assistant and Compaction messages and returns null when a price is missing, but nothing says how a null Usd compares to CapUsd.)",
+    "Partly supported by its citation: An interrupted node whose cost exceeds CapUsd is classified as ErrorCode.CostCapReached. Any other interrupt is classified as DeadlineExceeded. (An interrupt over the token budget is also CostCapReached, and rate-limited interrupts become RateLimited, so not every other interrupt is DeadlineExceeded.)",
+    "Partly supported by its citation: Before a run starts, an agent that reports no token usage is refused with ErrorCode.RuntimeUncapped, because the dollar cap cannot hold on it. (An agent that reports no usage is refused with RuntimeUncapped, but only when Acp.AllowUncapped is not true, an exception the claim omits.)"
+  ],
+  "confidence": 0.571,
+  "usage": {
+    "input": 18,
+    "output": 5029,
+    "cache_read": 225904,
+    "cache_write": 40894,
+    "usd": null
+  },
+  "signature": {
+    "alg": "ES256",
+    "key_id": "81d8f63170ba7068",
+    "value": "D_98sVqc4PWfZ9fY4ADszlQAnBq6615IzVB27HzRbHykwDyGi1CrGPoMdIAhg0ttzkg7HXoY0bTxLIqUh90E1g"
+  },
+  "name": "Careful Bear"
+}
