@@ -6,8 +6,8 @@ public interface IWaitProbe
     /// <summary>Why this probe cannot watch <paramref name="condition"/> (a kind it does not know, a key of the wrong shape), or null when it can; a wait nobody can watch is refused when declared.</summary>
     string? Problem(WaitCondition condition);
 
-    /// <summary>How the condition ended, or null while it is still open.</summary>
-    Task<string?> OutcomeAsync(WaitCondition condition, CancellationToken ct);
+    /// <summary>How the condition ended, or null while it is still open. <paramref name="wait"/> carries the item (its repository, key) the condition belongs to.</summary>
+    Task<string?> OutcomeAsync(PoolWait wait, CancellationToken ct);
 }
 
 /// <summary>The wake advice for the worker that handed an item over: resume it or start a fresh one (ADR 0106).</summary>
@@ -60,7 +60,7 @@ public sealed class PoolWaiter(TaskPool pool, IWaitProbe probe, IWakePlanner pla
     {
         try
         {
-            return await probe.OutcomeAsync(wait.Condition, ct).ConfigureAwait(false);
+            return await probe.OutcomeAsync(wait, ct).ConfigureAwait(false);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is not OutOfMemoryException)
         {

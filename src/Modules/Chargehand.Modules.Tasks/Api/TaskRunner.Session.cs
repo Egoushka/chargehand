@@ -315,7 +315,7 @@ public sealed partial class TaskRunner
             // The token admits only this path and commit; /work is not it, so the session is told them.
             env["CHARGEHAND_REPOSITORY_PATH"] = settings.SourcePath;
             env["CHARGEHAND_BASE_COMMIT"] = settings.BaseCommit;
-            env["CHARGEHAND_RUN_TOKEN"] = mint(new TaskGrant(runId, settings.SourcePath, settings.BaseCommit, left.Usd, left.Tokens, sessionStarted.AddMinutes(maxMinutes + 15)));
+            env["CHARGEHAND_RUN_TOKEN"] = mint(new TaskGrant(runId, settings.SourcePath, settings.BaseCommit, left.Usd, left.Tokens, sessionStarted.AddMinutes(maxMinutes + 15), task.Id));
         }
     }
 

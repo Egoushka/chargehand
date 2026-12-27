@@ -18,7 +18,7 @@ using Chargehand.Modules.Tasks.Core;
 namespace Chargehand.Modules.Tasks.Api;
 
 /// <summary>What a session's run token is for: one repository at one commit, within the task's caps, until it expires.</summary>
-public sealed record TaskGrant(string RunId, string RepositoryPath, string Commit, decimal? MaxUsd, long? MaxTokens, DateTimeOffset Expires);
+public sealed record TaskGrant(string RunId, string RepositoryPath, string Commit, decimal? MaxUsd, long? MaxTokens, DateTimeOffset Expires, string? Worker = null);
 
 public delegate string TaskTokenMinter(TaskGrant grant);
 

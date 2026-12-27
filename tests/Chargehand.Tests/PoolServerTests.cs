@@ -128,10 +128,11 @@ public class PoolServerTests
 
         Assert.Equal(
             "Work through these items of the area 'docs' in order, in one branch. Each item is a task from the owner's queue.\n"
+            + "Worker id: w1. To wait on a condition instead of keeping the session open, call the wait tool with this worker id and the item key.\n"
             + "\nAn earlier worker on this area stopped at its token ceiling. Its card:\n"
             + "- Done: wrote intro\n- Left: write usage\n- Stopped: token ceiling\n"
-            + "\n## 1. Intro\nWrite the intro.\n"
-            + "\n## 2. Usage\nPull request #41\nWrite usage.\n",
+            + "\n## 1. Intro\nItem key: k1\nWrite the intro.\n"
+            + "\n## 2. Usage\nItem key: k2\nPull request #41\nWrite usage.\n",
             goal);
     }
 
@@ -237,13 +238,43 @@ public class PoolServerTests
         await using var client = await Connect(s, TestServer.Key);
         Assert.Contains(WaitTool.Name, (await client.ListToolsAsync()).Select(t => t.Name));
 
-        var stranger = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "merge", ["key"] = "owner/repo#7", ["done"] = "d", ["left"] = "l" });
+        var stranger = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "pr", ["key"] = "owner/repo#7 merged", ["done"] = "d", ["left"] = "l" });
+        var legacy = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "merge", ["key"] = "owner/repo#7", ["done"] = "d", ["left"] = "l" });
         var unwatched = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none", ["item"] = "k1", ["kind"] = "deploy", ["key"] = "x", ["done"] = "d", ["left"] = "l" });
         var incomplete = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-none" });
 
         Assert.StartsWith("not_held:", Text(stranger), StringComparison.Ordinal);
+        Assert.StartsWith("not_held:", Text(legacy), StringComparison.Ordinal);
         Assert.StartsWith("no_probe:", Text(unwatched), StringComparison.Ordinal);
         Assert.StartsWith("invalid:", Text(incomplete), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_sessions_run_token_may_put_only_its_own_workers_item_to_wait()
+    {
+        await using var s = await StartWithPool();
+        await using var owner = await Connect(s, TestServer.Key);
+        var held = JsonDocument.Parse(Text(await owner.CallToolAsync(EnqueueTool.Name, new Dictionary<string, object?> { ["repository"] = "owner/repo", ["area"] = "api", ["title"] = "two", ["body"] = "b" }))).RootElement.GetProperty("key").GetString()!;
+        using (var store = SqlitePoolStore.Open(Path.Combine(s.WorkerRoot, "pool.db")))
+            await store.StartWorkerAsync(new PoolScope("owner/repo", "api"), "w-held", 1 << 20, DateTimeOffset.UtcNow, CancellationToken.None);
+        var own = s.Tokens.Issue(new RunTokenClaims("run-parent", s.WorkerRoot, "0000000", null, null, DateTimeOffset.UtcNow.AddHours(1), Worker: "w-held"), DateTimeOffset.UtcNow);
+        var other = s.Tokens.Issue(new RunTokenClaims("run-other", s.WorkerRoot, "0000000", null, null, DateTimeOffset.UtcNow.AddHours(1), Worker: "w-other"), DateTimeOffset.UtcNow);
+
+        await using var allowed = await Connect(s, own);
+        var waiting = await allowed.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-held", ["item"] = held, ["kind"] = "pr", ["key"] = "owner/repo#7 merged", ["done"] = "d", ["left"] = "l" });
+        var wrongWorker = await allowed.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-other", ["item"] = held, ["kind"] = "pr", ["key"] = "owner/repo#7 merged", ["done"] = "d", ["left"] = "l" });
+
+        await using var stranger = await Connect(s, other);
+        var wrongToken = await stranger.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w-held", ["item"] = held, ["kind"] = "pr", ["key"] = "owner/repo#7 merged", ["done"] = "d", ["left"] = "l" });
+
+        Assert.True(waiting.IsError != true, Text(waiting));
+        Assert.Equal("waiting", Text(waiting));
+        using (var store = SqlitePoolStore.Open(Path.Combine(s.WorkerRoot, "pool.db")))
+            Assert.Equal(held, Assert.Single(await store.WaitingAsync(CancellationToken.None)).Item.Key);
+        Assert.True(wrongWorker.IsError);
+        Assert.Equal("forbidden: a run token may wait only for its own pool worker", Text(wrongWorker));
+        Assert.True(wrongToken.IsError);
+        Assert.Equal("forbidden: a run token may wait only for its own pool worker", Text(wrongToken));
     }
 
     [Fact]
@@ -291,7 +322,7 @@ public class PoolServerTests
         var token = s.Tokens.Issue(new RunTokenClaims("run-parent", s.WorkerRoot, "0000000", null, null, DateTimeOffset.UtcNow.AddHours(1)), DateTimeOffset.UtcNow);
         await using var client = await Connect(s, token);
 
-        var call = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w", ["item"] = "k", ["kind"] = "merge", ["key"] = "owner/repo#7", ["done"] = "d", ["left"] = "l" });
+        var call = await client.CallToolAsync(WaitTool.Name, new Dictionary<string, object?> { ["worker"] = "w", ["item"] = "k", ["kind"] = "pr", ["key"] = "owner/repo#7 merged", ["done"] = "d", ["left"] = "l" });
 
         Assert.True(call.IsError);
         Assert.StartsWith("forbidden:", Text(call), StringComparison.Ordinal);

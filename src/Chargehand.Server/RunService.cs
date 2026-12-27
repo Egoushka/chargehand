@@ -82,7 +82,7 @@ public sealed partial class RunService(Orchestrator orchestrator, string presets
     public bool Halted { get; private set; }
 
     private string MintToken(TaskGrant g, string? actor) =>
-        Tokens.Issue(new RunTokenClaims(g.RunId, g.RepositoryPath, g.Commit, g.MaxUsd, g.MaxTokens, g.Expires, actor), DateTimeOffset.UtcNow);
+        Tokens.Issue(new RunTokenClaims(g.RunId, g.RepositoryPath, g.Commit, g.MaxUsd, g.MaxTokens, g.Expires, actor, g.Worker), DateTimeOffset.UtcNow);
 
     public const string HaltedMessage = "the server is halted; POST /v1/resume to accept runs again";
 

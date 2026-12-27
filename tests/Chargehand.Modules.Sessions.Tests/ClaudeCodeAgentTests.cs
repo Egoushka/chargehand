@@ -9,7 +9,7 @@ namespace Chargehand.Modules.Sessions.Tests;
 /// <summary>Claude Code behind <see cref="ISessionAgent"/> (ADR 0109): its arguments, stream fold and limit test are what the driver had before the seam.</summary>
 public class ClaudeCodeAgentTests
 {
-    private const string Tools = "Bash,Read,Edit,Write,Glob,Grep,mcp__chargehand__orchestrate,mcp__chargehand__result";
+    private const string Tools = "Bash,Read,Edit,Write,Glob,Grep,mcp__chargehand__orchestrate,mcp__chargehand__result,mcp__chargehand__wait";
 
     private static AgentTurn Turn(SessionTask task, string? settings = "/tmp/settings.json") => new(task, "/opt/plugin", "/tmp/mcp.json", "/tmp/prompt.md", settings, "system text", "http://mcp.example/mcp");
 
