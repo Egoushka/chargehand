@@ -24,8 +24,12 @@ internal static class CheckRecord
         row["infra"] = [run.Infra ?? ""];
         if (run.Passed)
         {
-            var tail = DiffScan.Redact(run.Tail, literals).Text;
+            string Redacted(string text) => DiffScan.Redact(text, literals).Text;
+            var tail = Redacted(run.Tail);
             row["tail"] = [tail[Math.Max(0, tail.Length - TailLimit)..]];
+            row["counts"] = [.. run.Output.Summaries.Select(Redacted)];
+            row["skips"] = [.. run.Output.Skips.Select(Redacted)];
+            row["build"] = [Redacted(run.Output.Build ?? "")];
         }
         ledger.Append("stage", sub.Id, sub.Repo, row);
     }

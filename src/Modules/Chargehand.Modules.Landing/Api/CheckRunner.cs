@@ -166,7 +166,7 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             lock (stdout)
                 lock (stderr)
                     (text, own) = (stdout + "\n" + stderr, stdout.Length);
-            return Kept(env, check, text, CheckConfine.Judged(check, p.ExitCode, text, Judge(p.ExitCode, text, clock.Elapsed, own)) with { Output = CheckOutput.Read(text) });
+            return Kept(env, check, text, CheckConfine.Judged(check, p.ExitCode, text, Judge(p.ExitCode, text, clock.Elapsed, own)) with { Output = CheckOutput.Read(text) with { Build = psi.Environment.TryGetValue("WHEELHOUSE_BUILD", out var build) ? build : null } });
         }
         catch (Win32Exception e)
         {

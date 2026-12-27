@@ -19,7 +19,42 @@ internal sealed partial record CheckOutput(string Files, int? Selected, int? Reu
     /// <summary>The check ran only the names it was given in LAND_FAILED: it says nothing about any other.</summary>
     public bool OnlyFailedRan { get; private init; }
 
-    public static CheckOutput Read(string text) => Numbers(text) with { TestsRan = AnyTest(text), StoppedEarly = Stopped().IsMatch(text), OnlyFailedRan = Only().IsMatch(text) };
+    /// <summary>The summary lines of every test runner the check ran, as printed: they carry the executed, failed and skipped counts.</summary>
+    public IReadOnlyList<string> Summaries { get; private init; } = [];
+
+    /// <summary>Every line that says something was not run.</summary>
+    public IReadOnlyList<string> Skips { get; private init; } = [];
+
+    /// <summary>The <c>WHEELHOUSE_BUILD</c> the check ran with: the one value of its environment that is kept.</summary>
+    public string? Build { get; init; }
+
+    public static CheckOutput Read(string text) => Numbers(text) with
+    {
+        TestsRan = AnyTest(text),
+        StoppedEarly = Stopped().IsMatch(text),
+        OnlyFailedRan = Only().IsMatch(text),
+        Summaries = Lines(CountLine(), text),
+        Skips = Lines(SkipLine(), text),
+    };
+
+    private const int MostLines = 200;
+    private const int LineLimit = 300;
+
+    /// <summary>The matching lines, trimmed. A ledger row stays bounded, and what was left out is counted.</summary>
+    private static List<string> Lines(Regex line, string text)
+    {
+        var all = line.Matches(text).Select(m => m.Value.Trim()).ToList();
+        var kept = all.Take(MostLines).Select(l => l.Length > LineLimit ? l[..LineLimit] : l).ToList();
+        if (all.Count > MostLines)
+            kept.Add($"({all.Count - MostLines} more lines not kept)");
+        return kept;
+    }
+
+    [GeneratedRegex(@"^[ \t]*(?:(?:Passed|Failed)![ \t]+-[ \t]+Failed:|test result: |Ran [0-9]+ tests? in |[ℹ#] (?:tests|pass|skipped) [0-9]|Tests[ \t]+[0-9]+ |ws test counts: |[0-9]+ of [0-9]+ test files pass).*$", RegexOptions.Multiline)]
+    private static partial Regex CountLine();
+
+    [GeneratedRegex(@"^.*(?:\bSKIP(?:PED)?\b|skipped '|\(skipped=[1-9]).*$|^[ \t]*(?:skip|Skipped|﹣)[ \t]+[^ \t:\r\n].*$", RegexOptions.Multiline)]
+    private static partial Regex SkipLine();
 
     [GeneratedRegex(@"^stopped early: ", RegexOptions.Multiline)]
     private static partial Regex Stopped();

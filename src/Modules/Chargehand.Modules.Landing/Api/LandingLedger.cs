@@ -38,6 +38,18 @@ public sealed class LandingLedger(string path, TimeProvider? clock = null)
         if (v is null)
             return null;
         string F(string k) => v.TryGetValue(k, out var x) ? string.Join(",", x) : "";
-        return $"{F("at")} {F("repo")} {id} {F("outcome")} ({F("reason")}) commit={F("commit")} test-runs={F("test_runs")} mirror={F("mirror")}";
+        var verdict = $"{F("at")} {F("repo")} {id} {F("outcome")} ({F("reason")}) commit={F("commit")} test-runs={F("test_runs")} mirror={F("mirror")}";
+        return F("outcome") == "landed" ? string.Join('\n', Kept(id).Prepend(verdict)) : verdict;
     }
+
+    /// <summary>What the last passing run of each check left: the build it ran on, its test counts and its SKIP lines.</summary>
+    private IEnumerable<string> Kept(string id) => Rows("stage", id)
+        .Where(r => r.ContainsKey("build"))
+        .GroupBy(r => r["check"][0], StringComparer.Ordinal)
+        .SelectMany(g =>
+        {
+            var row = g.Last();
+            IEnumerable<string> Said(string key, string label) => row[key].Where(v => v.Length > 0).Select(v => $"    {label}: {v}");
+            return Said("counts", "count").Concat(Said("skips", "skip")).Prepend($"  check {g.Key} build={row["build"][0]}");
+        });
 }

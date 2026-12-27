@@ -73,6 +73,37 @@ public sealed partial class LandingServiceTests
         Assert.True(double.Parse(row["run_s"][0], System.Globalization.CultureInfo.InvariantCulture) >= 0);
     }
 
+    [Fact]
+    public async Task AGreenCheckKeepsItsCountsSkipLinesAndBuild()
+    {
+        const string Counts = "Passed!  - Failed:     0, Passed:    12, Skipped:     2, Total:    14, Duration: 1 s - A.Tests.dll (net10.0)";
+        string[] skips = ["  Skipped A.Tests.NeedsBwrap [1 ms]", "[xUnit.net 00:00:00.50]     A.Tests.NeedsCurl [SKIP]", "skip   0.1s  bin/test_mac.py  all 3 tests skipped",
+            "check: SKIPPED the console smoke test"];
+        var output = string.Join('\n', skips) + "\n" + Counts + "\nSkipped: 0\n" + string.Concat(Enumerable.Repeat("filler\n", 60));
+        // The check inherits the service's environment: the build id is the one value of it the record keeps.
+        var was = Environment.GetEnvironmentVariable("WHEELHOUSE_BUILD");
+        Environment.SetEnvironmentVariable("WHEELHOUSE_BUILD", "build-42");
+        try
+        {
+            var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new GitMirror(), new ProcessCheckRunner());
+            var change = Change("kept", ("report.txt", output)) with { Checks = [new("unit", "cat report.txt")] };
+
+            Assert.Equal(LandOutcome.Landed, (await svc.SubmitAsync(change).WaitAsync(TimeSpan.FromSeconds(60))).Outcome);
+
+            var row = Assert.Single(CheckRows(svc, "kept"));
+            Assert.Equal([Counts], row["counts"]);
+            Assert.Equal(skips.Select(s => s.Trim()), row["skips"]);
+            Assert.Equal(["build-42"], row["build"]);
+            var report = svc.Report("kept")!;
+            foreach (var said in skips.Select(s => s.Trim()).Append(Counts).Append("build=build-42"))
+                Assert.Contains(said, report, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WHEELHOUSE_BUILD", was);
+        }
+    }
+
     [Theory]
     [InlineData("ws test counts: selected=5 reused=2 run=3\n", true)]
     [InlineData("ws test counts: selected=6 reused=6 run=0\n", true)]
