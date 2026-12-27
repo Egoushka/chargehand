@@ -21,7 +21,15 @@ public sealed partial class LandingServiceTests
     private static readonly string Wrapped = Armor(Header + new string('k', 64));
     private static readonly string Sealed = Values + Wrapped + Recipient + Mac + Tail;
 
-    private static string Armor(string body) => "sops_age__list_0__map_enc=-----BEGIN AGE ENCRYPTED FILE-----\\n"
+    // The same for an age-plugin-se recipient, beside the X25519 one: a 4-byte key tag, a 33-byte compressed P-256 share, the 32-byte wrapped file key.
+    private const string SeRecipient = "sops_age__list_1__map_recipient=age1se1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n";
+    private static readonly string SeWrapped = SeKey("piv-p256", 6, 44, 43);
+    private static readonly string Mixed = Values + Wrapped + Recipient + SeWrapped + SeRecipient + Mac + Tail;
+
+    private static string SeKey(string type, int tag, int share, int body) => Armor("age-encryption.org/v1\n-> " + type + " " + new string('D', tag) + " "
+        + new string('E', share) + "\n" + new string('F', body) + "\n--- " + new string('G', 43) + "\n" + new string('k', 64), 1);
+
+    private static string Armor(string body, int index = 0) => $"sops_age__list_{index}__map_enc=-----BEGIN AGE ENCRYPTED FILE-----\\n"
         + string.Concat(Convert.ToBase64String(System.Text.Encoding.Latin1.GetBytes(body)).Chunk(64).Select(line => new string(line) + "\\n"))
         + "-----END AGE ENCRYPTED FILE-----\\n\n";
 
@@ -29,6 +37,14 @@ public sealed partial class LandingServiceTests
     public async Task A_changed_env_file_that_sops_sealed_whole_lands()
     {
         var result = await _svc.SubmitAsync(Change("sealed", ("stacks/x/.env.enc", Sealed))).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal((LandOutcome.Landed, ""), (result.Outcome, result.Detail));
+    }
+
+    [Fact]
+    public async Task A_changed_env_file_sealed_for_an_x25519_and_a_secure_enclave_recipient_lands()
+    {
+        var result = await _svc.SubmitAsync(Change("mixed", ("stacks/x/.env.enc", Mixed))).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal((LandOutcome.Landed, ""), (result.Outcome, result.Detail));
     }
@@ -56,6 +72,19 @@ public sealed partial class LandingServiceTests
         { "another format", "{\"data\": \"" + Cipher + "\", \"sops\": {\"mac\": \"" + Cipher + "\"}}\n" },
         { "an empty value under a name that is not a variable name", Sealed + Plain + "=\n" },
         { "empty", "" },
+        { "a plain value beside secure enclave recipients", Mixed.Replace("MADE_UP=" + Cipher, "MADE_UP=" + Plain, StringComparison.Ordinal) },
+        { "an unknown stanza type", Mixed.Replace(SeWrapped, SeKey("p256tag", 6, 44, 43), StringComparison.Ordinal) },
+        { "a stanza type that only starts like a known one", Mixed.Replace(SeWrapped, SeKey("piv-p256v2", 6, 44, 43), StringComparison.Ordinal) },
+        { "a short piv-p256 tag", Mixed.Replace(SeWrapped, SeKey("piv-p256", 5, 44, 43), StringComparison.Ordinal) },
+        { "a long piv-p256 tag", Mixed.Replace(SeWrapped, SeKey("piv-p256", 7, 44, 43), StringComparison.Ordinal) },
+        { "a short piv-p256 key", Mixed.Replace(SeWrapped, SeKey("piv-p256", 6, 43, 43), StringComparison.Ordinal) },
+        { "a long piv-p256 key", Mixed.Replace(SeWrapped, SeKey("piv-p256", 6, 45, 43), StringComparison.Ordinal) },
+        { "a short piv-p256 body", Mixed.Replace(SeWrapped, SeKey("piv-p256", 6, 44, 42), StringComparison.Ordinal) },
+        { "a long piv-p256 body", Mixed.Replace(SeWrapped, SeKey("piv-p256", 6, 44, 44), StringComparison.Ordinal) },
+        { "a short secure enclave recipient", Mixed.Replace(SeRecipient, SeRecipient.Replace("se1q", "se1", StringComparison.Ordinal), StringComparison.Ordinal) },
+        { "a long secure enclave recipient", Mixed.Replace(SeRecipient, SeRecipient.Replace("se1q", "se1qq", StringComparison.Ordinal), StringComparison.Ordinal) },
+        { "a secure enclave recipient outside bech32", Mixed.Replace(SeRecipient, SeRecipient.Replace("se1q", "se1b", StringComparison.Ordinal), StringComparison.Ordinal) },
+        { "another plugin's recipient", Mixed.Replace("age1se1q", "age1yk1q", StringComparison.Ordinal) },
     };
 
     [Theory]
