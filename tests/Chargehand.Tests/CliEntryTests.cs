@@ -21,7 +21,7 @@ public sealed partial class CliEntryTests
         return dll;
     }
 
-    private static (int Code, string Out, string Err) Run(IEnumerable<string> args, IReadOnlyDictionary<string, string>? env = null)
+    internal static (int Code, string Out, string Err) Run(IEnumerable<string> args, IReadOnlyDictionary<string, string>? env = null)
     {
         using var home = new TempDir();
         var psi = new ProcessStartInfo("dotnet") { WorkingDirectory = home.Path, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
@@ -33,7 +33,7 @@ public sealed partial class CliEntryTests
         psi.Environment["XDG_CONFIG_HOME"] = Path.Combine(home.Path, "config");
         // No agent CLI is reachable whatever the machine has installed: doctor's runtime check then fails the same way everywhere.
         psi.Environment["PATH"] = home.Path;
-        foreach (var name in new[] { "CHARGEHAND_PROFILE", "CHARGEHAND_RUNTIME" })
+        foreach (var name in new[] { "CHARGEHAND_PROFILE", "CHARGEHAND_RUNTIME", "CHARGEHAND_RUNNER_KEY" })
             psi.Environment.Remove(name);
         foreach (var (name, value) in env ?? new Dictionary<string, string>())
             psi.Environment[name] = value;
