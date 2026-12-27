@@ -142,6 +142,49 @@ public class ContextPolicyTests
     }
 
     [Fact]
+    public void The_editor_is_selected_by_editing_mode_for_every_provider()
+    {
+        Assert.Same(NativeContextEditor.Instance, ContextEditors.For(ContextEditingMode.Native));
+        Assert.Same(EmulatedContextEditor.Instance, ContextEditors.For(ContextEditingMode.Gateway));
+        Assert.Same(NoContextEditor.Instance, ContextEditors.For(ContextEditingMode.None));
+        Assert.Equal(ContextEditingMode.Native, NativeContextEditor.Instance.Mode);
+        Assert.Equal(ContextEditingMode.Gateway, EmulatedContextEditor.Instance.Mode);
+        Assert.Equal(ContextEditingMode.None, NoContextEditor.Instance.Mode);
+    }
+
+    [Fact]
+    public void The_emulated_editor_rewrites_requests_for_providers_without_native_editing()
+    {
+        var caps = Capabilities(ContextEditingMode.Gateway);
+        var plan = new ContextEditPlan(ContextEditingMode.Gateway, 192_000, 1, 1, true, [], null);
+
+        var applied = EmulatedContextEditor.Instance.Apply(plan, Encoding.UTF8.GetBytes(ToolBody), caps);
+
+        Assert.NotNull(applied);
+        Assert.Equal(ContextEditingMode.Gateway, applied!.Mode);
+        Assert.Equal(2, applied.ClearedToolUses);
+        Assert.Contains("[cleared tool result: u1]", Encoding.UTF8.GetString(applied.Body));
+    }
+
+    [Fact]
+    public void The_native_editor_only_emits_fields_when_the_plan_has_its_dialect()
+    {
+        var caps = Capabilities();
+        var withoutDialect = new ContextEditPlan(ContextEditingMode.Native, 192_000, 2, 1, false, [], null);
+
+        Assert.Null(NativeContextEditor.Instance.Apply(withoutDialect, Encoding.UTF8.GetBytes(ToolBody), caps));
+    }
+
+    [Fact]
+    public void The_none_editor_leaves_a_request_untouched()
+    {
+        var caps = Capabilities(ContextEditingMode.None);
+        var plan = new ContextEditPlan(ContextEditingMode.None, 192_000, 2, 1, false, [], null);
+
+        Assert.Null(NoContextEditor.Instance.Apply(plan, Encoding.UTF8.GetBytes(ToolBody), caps));
+    }
+
+    [Fact]
     public void Native_without_a_dialect_falls_back_to_gateway_clearing()
     {
         var caps = new ModelCapabilities(Model, "frontier", 200_000, 8_000, ContextEditingMode.Native, CompactionMode.NativeThreshold,

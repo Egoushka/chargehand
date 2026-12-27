@@ -92,24 +92,8 @@ public static class ContextPolicyEngine
         return saved > cost ? clearAtLeast : 0;
     }
 
-    /// <summary>Applies the plan to one request: native fields plus the beta header when the dialect says so, else gateway-side tool-result clearing.</summary>
-    public static ContextApplication? Apply(ContextEditPlan plan, byte[] body, ModelCapabilities capabilities)
-    {
-        if (plan.Mode == ContextEditingMode.Native && plan.Dialect is { } dialect)
-        {
-            if (ContextRequestRewriter.HasField(body, dialect.RequestField))
-                return null; // a client-set context_management is never overridden (CE-2)
-            if (ContextRequestRewriter.AddNativeEdit(body, dialect, plan) is not { } rewritten)
-                return null;
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [dialect.BetaHeaderName] = dialect.BetaHeaderValue };
-            return new ContextApplication(ContextEditingMode.Native, rewritten, headers, 0, $"native:{dialect.Strategy}");
-        }
-        var field = capabilities.NativeContextEditing?.RequestField ?? "context_management";
-        if (ContextRequestRewriter.HasField(body, field))
-            return null;
-        var (fallbackBody, cleared) = ContextRequestRewriter.ClearOldToolResults(body, plan.KeepToolUses, plan.ClearToolInputs, plan.ExcludeTools);
-        if (cleared == 0)
-            return null;
-        return new ContextApplication(ContextEditingMode.Gateway, fallbackBody, new Dictionary<string, string>(), cleared, $"gateway:cleared={cleared}");
-    }
+    /// <summary>Applies the plan to one request through the editor its mode selects: native fields plus the beta header when
+    /// the dialect says so, else the emulated gateway rewrite (CE-3).</summary>
+    public static ContextApplication? Apply(ContextEditPlan plan, byte[] body, ModelCapabilities capabilities) =>
+        ContextEditors.For(plan.Mode).Apply(plan, body, capabilities);
 }
