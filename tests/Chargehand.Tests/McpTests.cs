@@ -7,6 +7,7 @@ using Chargehand.Driven;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Events.Api;
 using Chargehand.Modules.Ledger.Api;
+using Chargehand.Modules.Pool.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Server;
 using ModelContextProtocol;
@@ -314,7 +315,8 @@ public class McpTests
     public async Task A_driven_session_may_call_the_tools_its_token_opens_to_start_research_and_read_its_result()
     {
         // CHARGEHAND-239: dontAsk denies an MCP tool --allowedTools does not name, so a session that could not call result stopped at a run id.
-        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.WorkerReply));
+        await using var s = await TestServer.StartAsync(new ScriptedRuntime(Runs.WorkerReply),
+            tweak: (root, settings) => settings with { Pool = new TaskPoolSettings(Database: Path.Combine(root, "pool.db")) });
         var repo = Runs.GitRepo(s.WorkerRoot);
         var token = s.Tokens.Issue(new RunTokenClaims("run-parent", repo.Path, repo.Commit, null, null, DateTimeOffset.UtcNow.AddHours(1)), DateTimeOffset.UtcNow);
         using var config = JsonDocument.Parse(SessionDriver.McpConfig(new Uri(s.BaseAddress, "/v1/mcp").ToString(), token));
@@ -327,6 +329,7 @@ public class McpTests
         var allowed = args[args.ToList().IndexOf("--allowedTools") + 1].Split(',');
         Assert.Contains($"mcp__{server.Name}__{OrchestrateTool.Name}", allowed);
         Assert.Contains($"mcp__{server.Name}__{ResultTool.Name}", allowed);
+        Assert.Contains($"mcp__{server.Name}__{WaitTool.Name}", allowed);
         Assert.All(allowed.Where(a => a.StartsWith("mcp__", StringComparison.Ordinal)), a => Assert.Contains(a, served));
     }
 

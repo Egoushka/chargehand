@@ -39,7 +39,7 @@ internal static class PoolRegistration
             return new TaskPool(store, pool, [new PauseCheck(control), ration, .. decisions is null ? Array.Empty<IPoolCheck>() : [decisions], capacity, .. peak is null ? Array.Empty<IPoolCheck>() : [peak], sp.GetRequiredService<PoolWindowCheck>(), sp.GetRequiredService<PoolBreakerCheck>(), sp.GetRequiredService<PoolBreakerCheck>().Problems], sp.GetRequiredService<PoolRunStarter>(), clock,
                 new PoolSweep(store, new GhIssueFacts("gh", PoolService.Period, clock), clock));
         });
-        services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe("gh", PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
+        services.AddSingleton(sp => new PoolWaiter(sp.GetRequiredService<TaskPool>(), new PoolWaitProbe(repo => driven?.ReadHost(repo), log, PoolService.Period), new WsWakePlanner("ws", PoolService.Period)));
         services.AddHostedService(sp => new PoolService(sp.GetRequiredService<TaskPool>(), sp.GetRequiredService<PoolRunStarter>().AdoptAsync, write, waiter: sp.GetRequiredService<PoolWaiter>(),
             jobs: settings.Events?.Log is { } events ? new JobEventPublisher(sp.GetRequiredService<SqlitePoolStore>(), events, write) : null, loop: settings.PoolLoop));
         if (pool.Board is { } board)

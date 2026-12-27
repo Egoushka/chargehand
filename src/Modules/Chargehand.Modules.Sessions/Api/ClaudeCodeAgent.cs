@@ -11,7 +11,7 @@ public sealed class ClaudeCodeAgent : ISessionAgent
 
     /// <summary>No shell tool is withheld: the container is the boundary (ADR 0039), and the model needs one to run the repository's tests. <c>result</c> reads a
     /// research or review run that outlasted its orchestrate call; without it the session can only ask for the permission and stop.</summary>
-    private const string AllowedTools = "Bash,Read,Edit,Write,Glob,Grep,mcp__chargehand__orchestrate,mcp__chargehand__result";
+    private const string AllowedTools = "Bash,Read,Edit,Write,Glob,Grep,mcp__chargehand__orchestrate,mcp__chargehand__result,mcp__chargehand__wait";
 
     private const string BareTools = "Bash,Read,Edit,Write,Glob,Grep";
 

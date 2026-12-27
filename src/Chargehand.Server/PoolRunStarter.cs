@@ -290,6 +290,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
     {
         var goal = new StringBuilder();
         goal.Append("Work through these items of the area '").Append(request.Scope.Area).Append("' in order, in one branch. Each item is a task from the owner's queue.\n");
+        goal.Append("Worker id: ").Append(request.Worker).Append(". To wait on a condition instead of keeping the session open, call the wait tool with this worker id and the item key.\n");
         if (request.Card is { } card)
         {
             goal.Append("\nAn earlier worker on this area stopped at its token ceiling. Its card:\n");
@@ -301,6 +302,7 @@ internal sealed class PoolRunStarter(RunService runs, AccountSettings? account, 
         {
             var item = request.Items[i];
             goal.Append("\n## ").Append(i + 1).Append(". ").Append(item.Title).Append('\n');
+            goal.Append("Item key: ").Append(item.Key).Append('\n');
             if (item.PullRequest is { } pr)
                 goal.Append("Pull request #").Append(pr).Append('\n');
             goal.Append(item.Body).Append('\n');

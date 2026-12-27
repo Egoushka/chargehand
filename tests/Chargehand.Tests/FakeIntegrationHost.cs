@@ -161,4 +161,16 @@ internal sealed class FakeIntegrationHost : IIntegrationHost
         Calls.Add($"commits-after {afterSha}");
         return Task.FromResult(Commits.TryGetValue((number, afterSha), out var commits) ? commits : throw new IntegrationException("no fixture for this pull request"));
     }
+
+    /// <summary>The workflow run <see cref="WorkflowRunAsync"/> answers with, and the id last asked for.</summary>
+    public WorkflowRunFact NextRun { get; set; } = new("completed", "success");
+
+    public string? LastRunId { get; private set; }
+
+    public Task<WorkflowRunFact> WorkflowRunAsync(RemoteRepository repository, string id, CancellationToken ct)
+    {
+        Calls.Add($"run {id}");
+        LastRunId = id;
+        return Task.FromResult(NextRun);
+    }
 }

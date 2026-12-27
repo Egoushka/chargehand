@@ -207,7 +207,7 @@ public sealed class PoolWaitTests
         public string? Problem(WaitCondition condition) =>
             condition.Kind is not ("merge" or "run") ? "no probe watches this kind of wait" : condition.Key.Contains('#', StringComparison.Ordinal) ? null : "a wait key is owner/repo#number";
 
-        public Task<string?> OutcomeAsync(WaitCondition condition, CancellationToken ct)
+        public Task<string?> OutcomeAsync(PoolWait wait, CancellationToken ct)
         {
             Looks++;
             if (TimeOut)
