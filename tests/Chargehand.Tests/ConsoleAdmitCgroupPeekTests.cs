@@ -15,16 +15,16 @@ public class ConsoleAdmitCgroupPeekTests
     private const long Gib = 1024L * 1024 * 1024;
     private const int ReserveMb = 1024;
 
-    private sealed class RoomyHost : IHostSource
+    private sealed class RoomyHost(long? sliceFreeMb) : IHostSource
     {
-        public Task<HostSnapshot?> ReadAsync(CancellationToken ct) => Task.FromResult<HostSnapshot?>(new HostSnapshot(64000, 128000, null, null, 0.1, 4, State: "ok"));
+        public Task<HostSnapshot?> ReadAsync(CancellationToken ct) => Task.FromResult<HostSnapshot?>(new HostSnapshot(64000, 128000, null, null, 0.1, 4, State: "ok", SliceFreeMb: sliceFreeMb));
     }
 
-    private static Task<ConsoleRig> RigAsync() =>
+    private static Task<ConsoleRig> RigAsync(long? sliceFreeMb = null) =>
         ConsoleRig.StartAsync(profile: root => Runs.Profile(root) with { Driven = new DrivenSettings(true, Images: ["registry.test/loose:latest"]) },
             services: _ => new(new DrivenFakes.FakeEngine(), new DrivenFakes.FakeEngine(), new DrivenFakes.FakeVolumes(_ => SessionStatus.Completed), _ => throw new NotSupportedException(), null,
                 (_, _, _) => Task.FromResult(new DrivenCheckout("/srv/checkouts/repo", ConsoleRig.Commit, "https://github.com/o/r.git", "main")), new DrivenRunTests.NoEvidenceProblems(),
-                name => $"value-of-{name}", Host: new RoomyHost()));
+                name => $"value-of-{name}", Host: new RoomyHost(sliceFreeMb)));
 
     private static async Task<(HttpStatusCode Status, JsonElement Body)> Get(ConsoleRig rig, string query)
     {
@@ -36,6 +36,15 @@ public class ConsoleAdmitCgroupPeekTests
     {
         var response = await rig.Owner.PostAsJsonAsync("/v1/admit/leases", body);
         return (response.StatusCode, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone());
+    }
+
+    [Fact]
+    public async Task A_full_walled_slice_refuses_no_lease_because_a_lease_runs_outside_it()
+    {
+        await using var rig = await RigAsync(sliceFreeMb: 0);
+
+        Assert.True((await Get(rig, "?mem=1610612736")).Body.GetProperty("admit").GetBoolean());
+        Assert.Equal(HttpStatusCode.Created, (await Take(rig, new { @class = "build", request_mb = 1000 })).Status);
     }
 
     [Fact]

@@ -180,9 +180,10 @@ public sealed class RunnerPool : IAdmission, IDisposable
             if (fits.Count > 0)
                 return Place(fits.Select((c, i) => (c.State, Score: c.Assessment.FreeMb is { } free ? free * c.State.Site.Config.Weight : -1d, Order: i))
                     .OrderByDescending(c => c.Score).ThenBy(c => c.Order).First().State, requestMb, null);
-            if (candidates.Count > 0 && Running == 0)
+            var forcible = candidates.Where(c => !c.Assessment.Walled).ToList();
+            if (forcible.Count > 0 && Running == 0)
             {
-                var (forced, why) = candidates.OrderByDescending(c => c.Assessment.FreeMb ?? long.MinValue).Select(c => (c.State, c.Assessment.Detail)).First();
+                var (forced, why) = forcible.OrderByDescending(c => c.Assessment.FreeMb ?? long.MinValue).Select(c => (c.State, c.Assessment.Detail)).First();
                 return Place(forced, requestMb, $"admitted on runner '{forced.Site.Name}' with nothing else running, though its host says: {why}");
             }
             return new AdmissionDecision(false, $"waiting for a runner ({string.Join("; ", reasons)})");

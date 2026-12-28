@@ -30,6 +30,9 @@ public class RunnerCliTests
         string[] basic = ["--listen", "127.0.0.1:4310", "--images", Image, "--egress-image", Egress];
 
         Assert.Equal("sessionload-runs.slice", RunnerCli.Parse(basic, key: "k", TextWriter.Null)!.CgroupSlice);
+        Assert.Equal("/sys/fs/cgroup", RunnerCli.Parse(basic, key: "k", TextWriter.Null)!.CgroupRoot);
+        Assert.Equal("/host/cgroup", RunnerCli.Parse([.. basic, "--cgroup-root", "/host/cgroup"], key: "k", TextWriter.Null)!.CgroupRoot);
+        Assert.Null(RunnerCli.Parse([.. basic, "--cgroup-root", "host/cgroup"], key: "k", TextWriter.Null));
         Assert.Equal("batch.slice", RunnerCli.Parse([.. basic, "--cgroup-slice", "batch.slice"], key: "k", TextWriter.Null)!.CgroupSlice);
         var error = new StringWriter();
         Assert.Null(RunnerCli.Parse([.. basic, "--cgroup-slice", "interactive.slice"], key: "k", error));
