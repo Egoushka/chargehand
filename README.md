@@ -106,14 +106,20 @@ from NuGet with no install step.
 
 ```sh
 git clone --depth 20 https://github.com/Egoushka/chargehand
-dnx Chargehand@0.29.2 --yes -- verify chargehand/docs/examples/result.json --public-key chargehand/docs/examples/key.pub
+cat > sample-key.pub <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEL0NTjlfKwT1RNpL4LGdeSmDSE9RF
+X0BQGKcN8WSscy2SP8wVnNw2DEurzx1uiItBMaqCMmNDGuY0ZgwqLy+W9w==
+-----END PUBLIC KEY-----
+EOF
+dnx Chargehand@0.29.2 --yes -- verify chargehand/docs/examples/result.json --public-key sample-key.pub
 ```
 
 It prints `valid: signed with key 81d8f63170ba7068`. Now change one number in the answer and check again:
 
 ```sh
 sed 's/1.00 USD/2.00 USD/' chargehand/docs/examples/result.json > changed.json
-dnx Chargehand@0.29.2 --yes -- verify changed.json --public-key chargehand/docs/examples/key.pub || echo "exit $?"
+dnx Chargehand@0.29.2 --yes -- verify changed.json --public-key sample-key.pub || echo "exit $?"
 ```
 
 ```text
