@@ -421,6 +421,37 @@ public sealed partial class LandingServiceTests : IDisposable
         Assert.All(_runner.Commands, c => Assert.Equal("the-real-suite", c));
     }
 
+    [Fact]
+    public async Task Required_check_runs_despite_a_pass_recorded_by_a_caller()
+    {
+        const string command = "the-real-suite";
+        File.WriteAllText(Path.Combine(_dir.Path, "svc", "required.json"), """{"owner/app": [{"id": "floor", "command": "the-real-suite"}]}""");
+        _runner.RedFile = "red.txt";
+        var change = Change("recorded", ("red.txt", "t_floor\n")) with { Checks = [] };
+        var tree = Git(_svc.DirOf(Repo), "rev-parse", change.Head + "^{tree}");
+        var socket = Path.Combine(_dir.Path, "land.sock");
+        using var stop = new CancellationTokenSource();
+        var server = new LandingSocketServer(_svc, socket).RunAsync(stop.Token);
+        while (!File.Exists(socket))
+            await Task.Delay(10);
+        try
+        {
+            var reply = await AskAsync(socket, $"{{\"op\":\"record\",\"repo\":\"{Repo}\",\"tree\":\"{tree}\",\"check\":{{\"id\":\"floor\",\"command\":\"{command}\"}},\"passed\":true}}");
+            Assert.True(reply.GetProperty("ok").GetBoolean());
+
+            var result = await _svc.SubmitAsync(change);
+
+            Assert.Equal((LandOutcome.Rejected, "red"), (result.Outcome, result.Reason));
+            Assert.NotEmpty(_runner.Commands);
+            Assert.All(_runner.Commands, c => Assert.Equal(command, c));
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await server;
+        }
+    }
+
     [Theory]
     [InlineData("""{"Owner/App": [{"id": "floor", "command": "the-real-suite"}]}""", "red", "Rejected")]   // the repository under another case keeps its floor
     [InlineData("""{"owner/app": [{"id": "floor", "command": ""}]}""", "error", "Held")]                   // an empty command would fail on main too and be excluded

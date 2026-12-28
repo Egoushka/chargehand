@@ -39,7 +39,7 @@ internal static class RequiredChecks
             // A repository name is matched without case: the same repository under another spelling must not land without its floor.
             var lists = doc.RootElement.EnumerateObject().Where(p => string.Equals(p.Name, repo, StringComparison.OrdinalIgnoreCase)).ToList();
             List<LandingCheck> checks = [.. lists.SelectMany(l => l.Value.EnumerateArray())
-                .Select(c => new LandingCheck(c.GetProperty("id").GetString() ?? "", c.GetProperty("command").GetString() ?? ""))];
+                .Select(c => new LandingCheck(c.GetProperty("id").GetString() ?? "", c.GetProperty("command").GetString() ?? "") { Required = true })];
             // An empty command fails on main as well, so it would be excluded as "red on main too" and the change would land with no floor.
             if (checks.Any(c => string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Command)))
                 throw new InvalidOperationException("a required check has no id or no command");

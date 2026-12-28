@@ -99,7 +99,7 @@ public sealed class LandingSocketServer(LandingService service, string socketPat
     {
         if (!e.TryGetProperty("check", out var c))
             return LandingWire.Error("record needs a check");
-        service.Verdicts.Record(LandingWire.Prop(e, "repo"), LandingWire.Prop(e, "tree"), new LandingCheck(LandingWire.Prop(c, "id"), LandingWire.Prop(c, "command")),
+        service.Verdicts.RecordCaller(LandingWire.Prop(e, "repo"), LandingWire.Prop(e, "tree"), new LandingCheck(LandingWire.Prop(c, "id"), LandingWire.Prop(c, "command")),
             e.TryGetProperty("passed", out var p) && p.ValueKind == JsonValueKind.True, []);
         return LandingWire.Ok();
     }

@@ -30,7 +30,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         List<string> untested = [];
         foreach (var check in sub.Checks)
         {
-            var known = verdicts.Get(sub.Repo, tree, check);
+            var known = verdicts.Get(sub.Repo, tree, check, check.Required);
             string tail = "(a verdict for this tree was already recorded)";
             if (known is null)
             {
@@ -124,7 +124,7 @@ internal sealed class CheckSet(LandingOptions options, ICheckRunner runner, IBas
         var only = OnlyFailed(failed);
         var scoped = $"{mainTree}+{tree}";
         var named = only is null ? scoped : scoped + "+" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(only)));
-        var known = verdicts.Get(sub.Repo, scoped, check) ?? verdicts.Get(sub.Repo, named, check);
+        var known = verdicts.Get(sub.Repo, scoped, check, check.Required) ?? verdicts.Get(sub.Repo, named, check, check.Required);
         if (known is null)
         {
             var dir = await repo.CheckoutAsync(options.Root, sub.Repo, main, Lane + "main", ct);

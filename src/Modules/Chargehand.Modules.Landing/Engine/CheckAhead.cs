@@ -249,7 +249,7 @@ internal sealed class CheckAhead(LandingOptions options, Predictor predict, IChe
 
     private async Task<CheckRun?> CheckAsync(ServiceRepo repo, LandSubmission sub, LandingCheck check, string onto, Prediction predicted, string label, string mark, CancellationToken ct)
     {
-        if (verdicts.Get(sub.Repo, predicted.Tree, check) is not null)
+        if (verdicts.Get(sub.Repo, predicted.Tree, check, check.Required) is not null)
             return null;    // the landing reads the recorded verdict itself
         var dir = await repo.CheckoutAsync(options.Root, sub.Repo, predicted.Commit, label, ct);
         var run = await new CheckSet(options, runner, null, verdicts, ledger).RunStableAsync(dir, check, sub, onto, predicted.Commit, predicted.Tree, ct, aheadMark: mark);

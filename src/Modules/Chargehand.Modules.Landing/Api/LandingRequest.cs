@@ -7,6 +7,9 @@ public sealed record LandingCheck(string Id, string Command)
 {
     /// <summary>The argv the command runs under, set by the service and never by a submission.</summary>
     internal IReadOnlyList<string> Under { get; init; } = [];
+
+    /// <summary>One of the repository's required checks: a verdict a caller recorded is not reused for it.</summary>
+    internal bool Required { get; init; }
 }
 
 /// <summary>What the landing is for: a spec file at a commit, or an issue number. One of them is required.</summary>
