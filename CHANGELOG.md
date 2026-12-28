@@ -1,6 +1,39 @@
 # Changelog
 
 
+## v0.29.3 (2026-12-28)
+
+### Features
+- **land:** A confined check writes only its own stage
+- **gateway:** Add provider-neutral context policy and editing (#1457)
+- **gateway:** Load context policies from toml files and record applied edits (#1458)
+- **gateway:** Context editors selected by declared editing mode (#1464)
+- **pool:** Canonical wait grammar and in-process wait probes (#1465)
+- **landing:** Keep a green check's test counts, SKIP lines and build id in the ledger
+- **runners:** No session starts above the walled slice's memory ceiling
+- **pool:** Show what each worker does, why the rest waits and what finished
+
+### Fixes
+- **sandbox:** Tighten the macOS sandbox profile, add boundary tests (#1453)
+- **landing:** Accept age-plugin-se recipients in a sealed env file
+
+### Other
+- Default the proof store and prover to loopback
+- Each git history is built once per run and copied per case
+- **landing:** The cases copy a seeded remote and repository instead of building them again
+- The remaining cases copy git templates, and git init outside the helper is refused
+- Run the price guard and the term check from Egoushka/ci
+- Bump rust from `e7e97f5` to `47145dc` (#1460)
+- Bump node in /images/session-mise (#1461)
+- Bump Tomlyn from 2.11.2 to 2.11.6 (#1463)
+- Start the CLI instead of reading Program.cs
+- Show what chargehand opens up
+- The review workflow has been released since v0.9.0
+- Bump the console group in /web/console with 3 updates (#1462)
+- Bump node from 26.15.0-bookworm-slim to 26.15.1-bookworm-slim (#1459)
+
+
+
 ## v0.29.2 (2026-12-26)
 
 ### Features
