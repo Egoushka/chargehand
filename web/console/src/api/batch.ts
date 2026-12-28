@@ -12,13 +12,7 @@ import type { RunStatus, RunSummary } from './types';
 
 /** The states a batch task is in (`batch/v1`). */
 export type TaskState =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'needs_input'
-  | 'not_started'
-  | 'cancelled';
+  'pending' | 'running' | 'completed' | 'failed' | 'needs_input' | 'not_started' | 'cancelled';
 
 /** The batch's own limits as the request asked for them; a cap left out is no cap. */
 export interface BatchLimitsBody {

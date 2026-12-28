@@ -1,14 +1,7 @@
 // The batch's sections. Apart from the model so the router can read a `tab` in the address without loading the batch screen.
 
 export type TabId =
-  | 'tasks'
-  | 'timeline'
-  | 'events'
-  | 'governor'
-  | 'spend'
-  | 'prs'
-  | 'artifacts'
-  | 'request';
+  'tasks' | 'timeline' | 'events' | 'governor' | 'spend' | 'prs' | 'artifacts' | 'request';
 
 export const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: 'tasks', label: 'Tasks' },
