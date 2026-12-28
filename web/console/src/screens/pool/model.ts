@@ -14,7 +14,8 @@ export const stepPriority = (priority: number, direction: 1 | -1): number =>
 export const sameScope = (a: PoolScopeBody, b: PoolScopeBody): boolean =>
   a.repository === b.repository && a.area === b.area;
 
-export const scopeName = (scope: PoolScopeBody): string => `${scope.repository} · ${scope.area}`;
+export const scopeName = (scope: PoolScopeBody): string =>
+  [scope.repository, scope.area].filter(Boolean).join(' · ');
 
 export interface QueueGroup extends PoolScopeBody {
   items: PoolItemBody[];
@@ -64,3 +65,7 @@ export const FIELD_LABEL: Record<string, string> = {
 };
 
 export const fieldLabel = (field: string): string => FIELD_LABEL[field] ?? field;
+
+/** The server's reasons name a subscription window by its field; a reader knows it by its length. */
+export const plainWindows = (text: string): string =>
+  text.replaceAll('five_hour', '5-hour').replaceAll('seven_day', '7-day');

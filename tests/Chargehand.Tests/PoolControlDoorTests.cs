@@ -29,7 +29,7 @@ public class PoolControlDoorTests
         Assert.True(state.GetProperty("paused").GetBoolean());
         Assert.Equal(40, state.GetProperty("ration_percent").GetInt32());
         Assert.False(state.GetProperty("auto").GetBoolean());
-        Assert.Contains("paused by the owner", state.GetProperty("why").GetString());
+        Assert.Contains("Paused by the owner", state.GetProperty("why").GetString());
         Assert.Equal(["ration_percent", "paused"], state.GetProperty("log").EnumerateArray().Select(c => c.GetProperty("field").GetString()));
 
         await http.PutAsJsonAsync("/v1/pool/control", new { ration_percent = (int?)null });

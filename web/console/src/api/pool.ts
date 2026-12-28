@@ -43,15 +43,67 @@ export interface PoolItemBody {
   /** Why a queued item waits: the check that holds it. */
   reason?: string;
   enqueued_at: string;
+  claimed_at?: string;
   done_at?: string;
+  /** The worker that holds or held it. */
+  worker?: string;
+  /** The batch that carried it. */
+  run_id?: string;
+  /** The pull request its run opened, as `owner/name#12`. */
+  opened?: string;
 }
 
+/** A worker with what its run has published so far; every field nothing has measured is left out. */
 export interface PoolWorkerBody extends PoolScopeBody {
   id: string;
+  /** The batch that carries it; its task has the worker's id. */
+  run_id?: string;
   /** Every token the worker's model has processed so far, cache included; left out while nothing has measured it. */
   tokens?: number;
+  turns?: number;
+  /** The step the session is on: research, write, test or review. */
+  stage?: string;
+  /** The newest milestone of its run, such as `container_started` or `verify_started`. */
+  phase?: string;
+  model?: string;
+  usd_estimate?: number;
+  /** Some of the calls had no price: the estimate is too low. */
+  usd_estimate_partial?: boolean;
+  /** The newest sign of life of its run. */
+  last_at?: string;
+  /** When the session's numbers changed, oldest first. */
+  beats?: string[];
+  pr_url?: string;
   started_at: string;
   items: number;
+}
+
+/** The silences past sessions here came back from: nine in ten were shorter than `quiet_seconds`, 99 in 100 than `stuck_seconds`. */
+export interface PoolQuietBody {
+  quiet_seconds: number;
+  stuck_seconds: number;
+  samples: number;
+}
+
+/** Why a scope did not start at its last try, in the check's or the starter's own words; `every`: the hold is the whole pool's. */
+export interface PoolHoldBody extends PoolScopeBody {
+  check: string;
+  detail: string;
+  every: boolean;
+  at: string;
+}
+
+/** A run beside the pool's workers, with the same readings; `items` counts its unfinished tasks. */
+export interface PoolOtherBody extends Omit<PoolWorkerBody, 'repository' | 'area' | 'started_at'> {
+  kind: 'batch' | 'single';
+  repository?: string;
+  title?: string;
+  /** The first unfinished task of a batch; left out for a single run. */
+  task_id?: string;
+  /** The `batch/task` it retries. */
+  retry_of?: string;
+  parent_run_id?: string;
+  started_at?: string;
 }
 
 /** `GET /v1/pool/items`: the open items, the ones finished today and the live workers. */
@@ -60,6 +112,25 @@ export interface PoolItemsBody {
   queue: PoolItemBody[];
   done: PoolItemBody[];
   workers: PoolWorkerBody[];
+  /** Workers whose session is over: their slot is free, and chargehand checks and lands the branch. */
+  finishing?: PoolWorkerBody[];
+  /** Running work no pool worker carries: batches started or retried by hand, and single runs such as reviews. */
+  others?: PoolOtherBody[];
+  holds?: PoolHoldBody[];
+  /** Left out until the server has measured enough silences. */
+  quiet?: PoolQuietBody;
+}
+
+/** The parts of `GET /v1/pool/triage` this screen reads: the subscription window and the scope that starts next. */
+export interface PoolTriageBody {
+  window?: {
+    why?: string;
+    /** The share of the window left, 0 to 1. */
+    left?: number;
+    resets_at?: string;
+    allowed_workers?: number;
+  };
+  idle?: { next?: PoolScopeBody & { key: string; priority: number } };
 }
 
 /** What `PUT /v1/pool/control` takes: a field left out stays; `ration_percent: null` is auto. */
@@ -134,3 +205,11 @@ export function usePoolItemPriority() {
       }),
   );
 }
+
+export const poolTriageQuery = () =>
+  queryOptions({
+    queryKey: ['pool', 'triage'],
+    queryFn: ({ signal }) => getJson<PoolTriageBody>('/v1/pool/triage', signal),
+    // derive: the window moves by about 2% an hour per worker, so a minute never hides a change.
+    refetchInterval: 60_000,
+  });

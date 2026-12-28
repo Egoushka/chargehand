@@ -24,35 +24,14 @@
   gap: var(--space-2);
 }
 
-.pool-scope + .pool-scope,
-.pool-row.pad + .pool-row.pad {
+.pool-row.pad + .pool-row.pad,
+.pool-entry + .pool-entry {
   border-top: 1px solid var(--border);
 }
 
-.pool-scope .pool-items {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: var(--space-3);
-}
-
-.pool-scope > .pool-row {
-  flex-wrap: wrap;
-}
-
-.pool-none {
+.pool-none,
+.pool-why {
   margin: 0;
-}
-
-.pool-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.pool-item__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .pool-control {
@@ -78,13 +57,243 @@
   accent-color: var(--accent);
 }
 
-.pool-why {
+/* The filter says what it searches, so it is wider than a plain toolbar field. */
+.toolbar--filters .ch-input[data-filter-input] {
+  max-width: none;
+}
+
+/* A row that opens: the head is one button, so Enter and Space work without a handler of their own. */
+.pool-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pool-head:hover {
+  background: var(--row-hover);
+}
+
+.ch-root .pool-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pool-head__main {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pool-head__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.pool-next,
+.pool-why,
+.pool-why-list li {
+  overflow-wrap: anywhere;
+}
+
+.pool-figures {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.pool-figure {
+  font-weight: 600;
+}
+
+.pool-scope__top {
+  display: flex;
+  align-items: center;
+}
+
+.pool-scope__top > .pool-actions {
+  flex: 0 0 auto;
+  padding-inline-end: var(--space-4);
+}
+
+/* An open row's body starts under the head's text, past the chevron. */
+.pool-body {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4) calc(var(--space-4) + 16px + var(--space-3));
+}
+
+.pool-lines {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.pool-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pool-line__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pool-beats {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.pool-beats__track {
+  position: relative;
+  height: 16px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.pool-beats__track i {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  height: 100%;
+  background: var(--accent-mark);
+}
+
+.pool-beats__ends {
+  display: flex;
+  justify-content: space-between;
+}
+
+.pool-events {
+  min-width: 0;
+}
+
+.pool-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+ul.pool-causes,
+ul.pool-why-list {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.pool-cause {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.pool-cause__why {
+  flex: 1 1 24rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pool-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pool-result {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  flex: 0 0 auto;
+}
+
+.pool-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
   margin: 0;
 }
 
+.pool-facts dt {
+  color: var(--text-muted);
+}
+
+.pool-facts dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.pool-keys {
+  margin-inline-start: auto;
+}
+
 @media (max-width: 767px) {
-  .pool-scope .pool-actions {
+  .toolbar > .ch-input-group:has([data-filter-input]) {
     flex: 1 1 100%;
+  }
+
+  .pool-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pool-head,
+  .pool-scope__top,
+  .pool-entry.pool-row {
+    flex-wrap: wrap;
+  }
+
+  .pool-head__main {
+    flex-basis: calc(100% - 16px - var(--space-3));
+  }
+
+  .pool-figures {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    padding-inline-start: calc(16px + var(--space-3));
+  }
+
+  .pool-scope__top > .pool-actions {
+    padding: 0 var(--space-4) var(--space-3) calc(var(--space-4) + 16px + var(--space-3));
+  }
+
+  .pool-body {
+    padding-inline-start: var(--space-4);
+  }
+
+  .pool-body > .pool-actions {
+    gap: var(--space-1);
+  }
+
+  .pool-body > .pool-actions > * {
+    padding-inline: var(--space-2);
+  }
+
+  .pool-result {
     justify-content: flex-start;
   }
 }
