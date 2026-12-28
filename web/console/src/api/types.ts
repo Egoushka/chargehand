@@ -1,13 +1,7 @@
 // The server's JSON, as far as the console reads it. Field names follow schemas/*/v1 (snake_case, as sent).
 
 export type RunState =
-  | 'queued'
-  | 'running'
-  | 'lost'
-  | 'completed'
-  | 'needs_input'
-  | 'failed'
-  | 'denied';
+  'queued' | 'running' | 'lost' | 'completed' | 'needs_input' | 'failed' | 'denied';
 
 export const RUN_STATES: readonly RunState[] = [
   'queued',

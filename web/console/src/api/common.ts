@@ -39,12 +39,7 @@ export interface AnswerHint {
 }
 
 export type PullRequestState =
-  | 'open'
-  | 'merged_unchanged'
-  | 'merged_edited'
-  | 'merged'
-  | 'closed'
-  | 'unknown';
+  'open' | 'merged_unchanged' | 'merged_edited' | 'merged' | 'closed' | 'unknown';
 export type IntegratorMode = 'off' | 'ask' | 'merge';
 export type AwaitingReason = 'policy_ask' | 'test_integrity' | 'partial_draft';
 
