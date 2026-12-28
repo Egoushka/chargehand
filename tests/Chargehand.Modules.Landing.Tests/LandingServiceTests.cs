@@ -467,6 +467,28 @@ public sealed partial class LandingServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("empty")]
+    [InlineData("dangling")]
+    [InlineData("no-entry")]
+    public async Task Required_checks_that_are_empty_or_dangling_are_reported(string shape)
+    {
+        var required = Path.Combine(_dir.Path, "svc", "required.json");
+        if (shape == "dangling")
+            File.CreateSymbolicLink(required, Path.Combine(_dir.Path, "svc", "missing.json"));
+        else
+            File.WriteAllText(required, shape == "empty" ? """{"owner/app":[]}""" : """{"other/repo":[]}""");
+        var result = await _svc.SubmitAsync(Change("e1", ("c.txt", "c\n")) with { Checks = [] });
+
+        if (shape == "no-entry")
+            Assert.Equal(LandOutcome.Landed, result.Outcome);
+        else
+        {
+            Assert.Equal((LandOutcome.Held, "error"), (result.Outcome, result.Reason));
+            Assert.Contains(shape, result.Detail);
+        }
+    }
+
+    [Theory]
     [InlineData("owner/./app")]
     [InlineData("owner//app")]
     [InlineData("owner/app/../app")]

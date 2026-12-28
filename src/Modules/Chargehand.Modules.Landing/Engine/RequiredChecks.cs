@@ -27,27 +27,34 @@ internal static class RequiredChecks
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
+            if (new FileInfo(path).LinkTarget is not null)
+                throw new InvalidOperationException("required.json is a dangling symbolic link");
             return [];      // only a file that is not there means no floor; one that is there and unreadable holds
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException($"required.json cannot be read: {e.GetType().Name}");
         }
+        List<LandingCheck> checks = [];
+        var matched = false;
         try
         {
             using var doc = JsonDocument.Parse(text);
             // A repository name is matched without case: the same repository under another spelling must not land without its floor.
             var lists = doc.RootElement.EnumerateObject().Where(p => string.Equals(p.Name, repo, StringComparison.OrdinalIgnoreCase)).ToList();
-            List<LandingCheck> checks = [.. lists.SelectMany(l => l.Value.EnumerateArray())
+            matched = lists.Count > 0;
+            checks = [.. lists.SelectMany(l => l.Value.EnumerateArray())
                 .Select(c => new LandingCheck(c.GetProperty("id").GetString() ?? "", c.GetProperty("command").GetString() ?? "") { Required = true })];
             // An empty command fails on main as well, so it would be excluded as "red on main too" and the change would land with no floor.
             if (checks.Any(c => string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Command)))
                 throw new InvalidOperationException("a required check has no id or no command");
-            return checks;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException)
         {
             throw new InvalidOperationException($"required.json cannot be read: {e.GetType().Name}");
         }
+        if (matched && checks.Count == 0)
+            throw new InvalidOperationException("required.json has an empty check list for this repository");
+        return checks;
     }
 }
