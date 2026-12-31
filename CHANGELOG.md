@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.29.4 (2026-12-31)
+
+### Fixes
+- **landing:** A required check runs even when a caller recorded a pass for it
+- **landing:** Report empty or dangling required checks
+- **prices:** Add GLM-5.4 and Kimi-K3.1-Pro list-price rows
+
+### Other
+- The quickstart writes the sample public key itself
+
+
+
 ## v0.29.3 (2026-12-28)
 
 ### Features
