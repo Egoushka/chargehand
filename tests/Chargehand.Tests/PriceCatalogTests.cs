@@ -62,6 +62,8 @@ public class PriceCatalogTests
     [InlineData("gemini/gemini-3.1-pro-preview", 2, 12)]
     [InlineData("openrouter/deepseek/deepseek-v4.1-flash-1214", 0.15, 0.60)]
     [InlineData("opencode-go-plan/hy4-flash", 0.07, 0.281)]
+    [InlineData("commandcode/zai-org/GLM-5.4", 1.4, 4.4)]
+    [InlineData("commandcode/moonshotai/Kimi-K3.1-Pro", 2, 10)]
     public void A_model_id_or_alias_finds_the_first_matching_row(string model, decimal input, decimal output)
     {
         Assert.True(PriceCatalog.Shipped.TryGetValue(model, out var p));
