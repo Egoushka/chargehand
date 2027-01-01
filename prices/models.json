@@ -15,7 +15,7 @@
       "cache_write_1h": 16,
       "cache_read": 0.2,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-fable-5-1",
@@ -28,7 +28,7 @@
       "cache_write_1h": 20,
       "cache_read": 0.25,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-fable-5",
@@ -41,7 +41,7 @@
       "cache_write_1h": 20,
       "cache_read": 1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-opus-5-6",
@@ -55,7 +55,7 @@
       "cache_write_1h": 8,
       "cache_read": 0.2,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-21"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-opus-5-5",
@@ -68,7 +68,7 @@
       "cache_write_1h": 8,
       "cache_read": 0.2,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-opus-5",
@@ -81,7 +81,7 @@
       "cache_write_1h": 10,
       "cache_read": 0.5,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-opus-4-5-to-4-8",
@@ -94,7 +94,7 @@
       "cache_write_1h": 10,
       "cache_read": 0.5,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-opus-4-1-and-4",
@@ -108,7 +108,7 @@
       "cache_write_1h": 30,
       "cache_read": 1.5,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-sonnet-5-6",
@@ -122,7 +122,7 @@
       "cache_write_1h": 4,
       "cache_read": 0.1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-21"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-sonnet-5-5",
@@ -135,7 +135,7 @@
       "cache_write_1h": 4,
       "cache_read": 0.1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-sonnet-5",
@@ -148,7 +148,7 @@
       "cache_write_1h": 4,
       "cache_read": 0.2,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-sonnet-4",
@@ -161,7 +161,7 @@
       "cache_write_1h": 6,
       "cache_read": 0.3,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-haiku-5-5",
@@ -183,7 +183,7 @@
         "cache_read": 0.05
       },
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "claude-haiku-4-5",
@@ -196,7 +196,7 @@
       "cache_write_1h": 2,
       "cache_read": 0.1,
       "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
-      "as_of": "2026-12-13"
+      "as_of": "2027-01-01"
     },
     {
       "id": "deepseek-flash",

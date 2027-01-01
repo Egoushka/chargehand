@@ -44,6 +44,54 @@ public class PriceCatalogTests
         Assert.Single(PriceCatalog.Parse("""{"schema":"prices/v1","models":[""" + row + ""","source_url":"https://x.example","as_of":"2026-01-01"}]}"""));
     }
 
+    [Fact]
+    public void Every_claude_row_matches_the_provider_pricing_page_and_carries_its_read_date()
+    {
+        // Read from https://platform.claude.com/docs/en/about-claude/pricing on 2027-01-01 through periscope.
+        const string readDate = "2027-01-01";
+        var expected = new Dictionary<string, (decimal Input, decimal Output, decimal CacheWrite, decimal CacheWrite1h, decimal CacheRead)>
+        {
+            ["claude-fable-5-2"] = (8, 40, 10, 16, 0.2m),
+            ["claude-fable-5-1"] = (10, 50, 12.5m, 20, 0.25m),
+            ["claude-fable-5"] = (10, 50, 12.5m, 20, 1),
+            ["claude-opus-5-6"] = (4, 20, 5, 8, 0.2m),
+            ["claude-opus-5-5"] = (4, 20, 5, 8, 0.2m),
+            ["claude-opus-5"] = (5, 25, 6.25m, 10, 0.5m),
+            ["claude-opus-4-5-to-4-8"] = (5, 25, 6.25m, 10, 0.5m),
+            ["claude-opus-4-1-and-4"] = (15, 75, 18.75m, 30, 1.5m),
+            ["claude-sonnet-5-6"] = (2, 10, 2.5m, 4, 0.1m),
+            ["claude-sonnet-5-5"] = (2, 10, 2.5m, 4, 0.1m),
+            ["claude-sonnet-5"] = (2, 10, 2.5m, 4, 0.2m),
+            ["claude-sonnet-4"] = (3, 15, 3.75m, 6, 0.3m),
+            ["claude-haiku-5-5"] = (0.1m, 0.5m, 0.125m, 0.2m, 0.01m),
+            ["claude-haiku-4-5"] = (1, 5, 1.25m, 2, 0.1m)
+        };
+        using var doc = System.Text.Json.JsonDocument.Parse(PriceCatalog.Shipped.Json);
+        var rows = doc.RootElement.GetProperty("models").EnumerateArray()
+            .Where(r => r.GetProperty("id").GetString()!.StartsWith("claude-", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(expected.Keys.Order(), rows.Select(r => r.GetProperty("id").GetString()!).Order());
+        foreach (var row in rows)
+        {
+            var id = row.GetProperty("id").GetString()!;
+            var want = expected[id];
+            Assert.Equal(want.Input, row.GetProperty("input").GetDecimal());
+            Assert.Equal(want.Output, row.GetProperty("output").GetDecimal());
+            Assert.Equal(want.CacheWrite, row.GetProperty("cache_write").GetDecimal());
+            Assert.Equal(want.CacheWrite1h, row.GetProperty("cache_write_1h").GetDecimal());
+            Assert.Equal(want.CacheRead, row.GetProperty("cache_read").GetDecimal());
+            Assert.Equal("https://platform.claude.com/docs/en/about-claude/pricing", row.GetProperty("source_url").GetString());
+            Assert.Equal(readDate, row.GetProperty("as_of").GetString());
+        }
+        var tier = rows.Single(r => r.GetProperty("id").GetString() == "claude-haiku-5-5").GetProperty("long_prompt");
+        Assert.Equal(100000, tier.GetProperty("over_tokens").GetInt32());
+        Assert.Equal(0.5m, tier.GetProperty("input").GetDecimal());
+        Assert.Equal(2.5m, tier.GetProperty("output").GetDecimal());
+        Assert.Equal(0.625m, tier.GetProperty("cache_write").GetDecimal());
+        Assert.Equal(1m, tier.GetProperty("cache_write_1h").GetDecimal());
+        Assert.Equal(0.05m, tier.GetProperty("cache_read").GetDecimal());
+    }
+
     [Theory]
     [InlineData("claude-opus-5-6", 4, 20)]
     [InlineData("claude-sonnet-5-6", 2, 10)]
