@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Chargehand.Kernel;
 
 namespace Chargehand.Modules.Runners.Api;
 
@@ -44,10 +45,7 @@ public sealed class HostProbe(string meminfoPath = "/proc/meminfo", string loada
                 memory[parts[0][..^1]] = kb;
         }
         long? Mb(string key) => memory.TryGetValue(key, out var kb) ? kb / 1024 : null;
-        double? load = null;
-        if ((loadavg ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() is { } first
-            && double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
-            load = parsed;
+        var load = ProcLoadProbe.Parse(loadavg);
         return new HostSnapshot(Mb("MemAvailable"), Mb("MemTotal"), Mb("SwapTotal"), Mb("SwapFree"), load, cpus, Pressure(memoryPressure, "avg10="), Cpu: CpuTicks.Parse(stat), CpuPressureAvg60: Pressure(cpuPressure, "avg60="));
     }
 

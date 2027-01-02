@@ -17,15 +17,19 @@ public sealed class ProcLoadProbe(Func<string?>? readLoadAverage = null, int? pr
         try
         {
             var text = readLoadAverage is null ? SystemLoadAverage() : readLoadAverage();
-            var first = text?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(part => part is not "{");
-            return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var load)
-                ? new LoadReading(load, processors ?? Environment.ProcessorCount, 1)
-                : null;
+            return Parse(text) is { } load ? new LoadReading(load, processors ?? Environment.ProcessorCount, 1) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return null;
         }
+    }
+
+    /// <summary>The one load-average parser: Linux's "1.20 0.80 ..." or macOS's "{ 1.20 0.80 0.60 }"; null when the text has no number.</summary>
+    public static double? Parse(string? text)
+    {
+        var first = text?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(part => part is not "{");
+        return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var load) ? load : null;
     }
 
     /// <summary>Linux says it in <c>/proc/loadavg</c> ("1.20 0.80 ..."); macOS has no such file and says it through <c>sysctl -n vm.loadavg</c> ("{ 1.20 0.80 0.60 }").</summary>

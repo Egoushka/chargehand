@@ -27,6 +27,13 @@ public class HostAdmissionTests
     }
 
     [Fact]
+    public void The_probe_reads_load_average_through_the_shared_parser()
+    {
+        Assert.Equal(2.50, HostProbe.Parse(MemInfo, "{ 2.50 1.10 0.90 }", 8).Load1);
+        Assert.Null(HostProbe.Parse(MemInfo, "garbage", 8).Load1);
+    }
+
+    [Fact]
     public void The_probe_reads_the_ten_second_average_of_the_some_line_as_memory_pressure()
     {
         const string Psi = "some avg10=12.34 avg60=3.10 avg300=0.50 total=987654\nfull avg10=4.00 avg60=1.00 avg300=0.10 total=12345\n";
