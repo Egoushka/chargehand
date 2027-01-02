@@ -22,6 +22,7 @@ public class UpwardPortTests
         "Chargehand.Modules.Tasks.Api.ITaskRunner",
         // Layer 10 runtimes implement the Research worker runtime and service health ports; hosts wire them.
         "Chargehand.Modules.Research.Api.IWorkerRuntime",
+        "Chargehand.Modules.Research.Api.IRunCleanup",
         "Chargehand.Modules.Research.Api.IServiceHealth",
     ];
 

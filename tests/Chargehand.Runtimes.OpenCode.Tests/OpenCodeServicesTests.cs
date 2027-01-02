@@ -4,9 +4,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
 using Chargehand.Modules.Research.Api;
-using Chargehand.OpenCode;
+using Chargehand.Runtimes.OpenCode.Api;
+using Chargehand.Runtimes.OpenCode.Core;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Runtimes.OpenCode.Tests;
 
 /// <summary>ADR 0034: OpenCode workers get the services a preset granted, by servers registered at the run's location.</summary>
 public partial class OpenCodeServicesTests

@@ -123,8 +123,8 @@ Batches, same layer, independent of the Research boxes:
 
 Each needs the Research worker runtime port (section 3) unless it says otherwise.
 
-- [ ] Runtimes.OpenCode: `Chargehand.OpenCode/*` (`IOpenCodeClient`, `OpenCodeClient`, `OpenCodeServerProcess`,
-  `OpenCodeServices`, `OpenCodeWorkerRuntime`).
+- [x] Runtimes.OpenCode: `Chargehand.OpenCode/*` (`IOpenCodeClient`, `OpenCodeClient`, `OpenCodeServerProcess`,
+  `OpenCodeServices`, `OpenCodeWorkerRuntime`). Done in `Chargehand.Runtimes.OpenCode.Api` and `.Core`; JSON via source-generated contexts; tests moved to `Chargehand.Runtimes.OpenCode.Tests`.
 - [x] Runtimes.ClaudeCode: `Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs` (895 lines; splits as it moves),
   `AccountRuntimes.cs`. Done in `Chargehand.Runtimes.ClaudeCode.Api` and `.Core`; JSON via source-generated contexts; tests moved to `Chargehand.Runtimes.ClaudeCode.Tests`.
 - [ ] Runtimes.Acp: `Chargehand.Acp/*` (`AcpWorkerRuntime`, `AcpConnection`, `AcpNode`, `AcpTranscript`, `AcpGit`,

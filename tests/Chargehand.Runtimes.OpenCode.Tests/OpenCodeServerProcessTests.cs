@@ -1,9 +1,10 @@
 using System.Net.Sockets;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
-using Chargehand.OpenCode;
+using Chargehand.Runtimes.OpenCode.Api;
+using Chargehand.Tests;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Runtimes.OpenCode.Tests;
 
 /// <summary>With no opencode block chargehand starts its own server (ADR 0030); a stand-in opencode answers /api/info.</summary>
 public sealed class OpenCodeServerProcessTests : IDisposable

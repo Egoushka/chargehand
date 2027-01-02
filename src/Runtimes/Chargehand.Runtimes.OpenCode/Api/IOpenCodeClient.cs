@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Chargehand.OpenCode;
+namespace Chargehand.Runtimes.OpenCode.Api;
 
 /// <summary>
 /// Thin typed client for the OpenCode V2 operations listed in docs/opencode-adapter-ops.json (ADR 0004, A23:

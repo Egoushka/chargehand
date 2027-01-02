@@ -6,7 +6,6 @@
     <Project Path="src/Chargehand.Contracts/Chargehand.Contracts.csproj" />
     <Project Path="src/Chargehand.Driven/Chargehand.Driven.csproj" />
     <Project Path="src/Chargehand.Mcp/Chargehand.Mcp.csproj" />
-    <Project Path="src/Chargehand.OpenCode/Chargehand.OpenCode.csproj" />
     <Project Path="src/Chargehand.Server/Chargehand.Server.csproj" />
     <Project Path="src/Chargehand/Chargehand.csproj" />
   </Folder>
@@ -88,6 +87,7 @@
     <Project Path="tests/Chargehand.Modules.Onboarding.Tests/Chargehand.Modules.Onboarding.Tests.csproj" />
     <Project Path="tests/Chargehand.Runtimes.Acp.Tests/Chargehand.Runtimes.Acp.Tests.csproj" />
     <Project Path="tests/Chargehand.Runtimes.ClaudeCode.Tests/Chargehand.Runtimes.ClaudeCode.Tests.csproj" />
+    <Project Path="tests/Chargehand.Runtimes.OpenCode.Tests/Chargehand.Runtimes.OpenCode.Tests.csproj" />
     <Project Path="tests/Chargehand.Tests/Chargehand.Tests.csproj" />
   </Folder>
 </Solution>

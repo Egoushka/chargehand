@@ -15,7 +15,6 @@ public class ArchitectureTests
     [InlineData("Chargehand")]
     [InlineData("Chargehand.Contracts")]
     [InlineData("Chargehand.Mcp")]
-    [InlineData("Chargehand.OpenCode")]
     public void Core_and_its_adapters_do_not_reference_Driven(string assembly) =>
         Assert.DoesNotContain(Driven, References(assembly));
 
@@ -23,7 +22,6 @@ public class ArchitectureTests
     [InlineData("Chargehand")]
     [InlineData("Chargehand.Contracts")]
     [InlineData("Chargehand.Mcp")]
-    [InlineData("Chargehand.OpenCode")]
     [InlineData("Chargehand.Driven")]
     public void Core_its_adapters_and_Driven_do_not_reference_Automation(string assembly) =>
         Assert.DoesNotContain(Automation, References(assembly));

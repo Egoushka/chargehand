@@ -7,8 +7,9 @@ using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
+using Chargehand.Runtimes.OpenCode.Api;
 
-namespace Chargehand.OpenCode;
+namespace Chargehand.Runtimes.OpenCode.Core;
 
 /// <param name="Connect">How long a registered server may take to connect.</param>
 /// <param name="Poll">How often its status is read meanwhile; the spike saw a stdio server connect within about 0.5 s (O1).</param>
@@ -307,8 +308,50 @@ internal sealed class OpenCodeServices(IOpenCodeClient oc, ServiceTimings timing
     /// <summary>Eight hex digits of a keyed hash of the config, header and environment values included.</summary>
     private string Tag(McpConfigBody config)
     {
-        var canonical = JsonSerializer.Serialize(new object?[] { config.Type, config.Url, config.Command, Sorted(config.Headers), Sorted(config.Environment) });
-        return Convert.ToHexStringLower(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(canonical)))[..8];
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+            WriteNullable(writer, config.Type);
+            WriteNullable(writer, config.Url);
+            if (config.Command is null)
+                writer.WriteNullValue();
+            else
+                WriteStrings(writer, config.Command);
+            WritePairs(writer, Sorted(config.Headers));
+            WritePairs(writer, Sorted(config.Environment));
+            writer.WriteEndArray();
+        }
+        return Convert.ToHexStringLower(HMACSHA256.HashData(_key, buffer.ToArray()))[..8];
+    }
+
+    private static void WriteNullable(Utf8JsonWriter writer, string? value)
+    {
+        if (value is null)
+            writer.WriteNullValue();
+        else
+            writer.WriteStringValue(value);
+    }
+
+    private static void WriteStrings(Utf8JsonWriter writer, IReadOnlyList<string> values)
+    {
+        writer.WriteStartArray();
+        foreach (var value in values)
+            writer.WriteStringValue(value);
+        writer.WriteEndArray();
+    }
+
+    private static void WritePairs(Utf8JsonWriter writer, string[][]? pairs)
+    {
+        if (pairs is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+        writer.WriteStartArray();
+        foreach (var pair in pairs)
+            WriteStrings(writer, pair);
+        writer.WriteEndArray();
     }
 
     private static string[][]? Sorted(IReadOnlyDictionary<string, string>? values) =>

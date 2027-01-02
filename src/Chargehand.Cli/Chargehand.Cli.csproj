@@ -41,7 +41,7 @@
     <ProjectReference Include="..\Chargehand.Acp\Chargehand.Acp.csproj" />
     <ProjectReference Include="..\Runtimes\Chargehand.Runtimes.ClaudeCode\Chargehand.Runtimes.ClaudeCode.csproj" />
     <ProjectReference Include="..\Chargehand.Mcp\Chargehand.Mcp.csproj" />
-    <ProjectReference Include="..\Chargehand.OpenCode\Chargehand.OpenCode.csproj" />
+    <ProjectReference Include="..\Runtimes\Chargehand.Runtimes.OpenCode\Chargehand.Runtimes.OpenCode.csproj" />
     <ProjectReference Include="..\Chargehand.Server\Chargehand.Server.csproj" />
     <ProjectReference Include="..\Modules\Chargehand.Modules.Economics\Chargehand.Modules.Economics.csproj" />
     <ProjectReference Include="..\Modules\Chargehand.Modules.Research\Chargehand.Modules.Research.csproj" />

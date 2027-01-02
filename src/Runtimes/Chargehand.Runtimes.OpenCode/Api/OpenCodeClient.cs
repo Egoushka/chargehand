@@ -1,12 +1,13 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
+using Chargehand.Runtimes.OpenCode.Core;
 
-namespace Chargehand.OpenCode;
+namespace Chargehand.Runtimes.OpenCode.Api;
 
 /// <summary>An OpenCode error response: HTTP status plus the tagged error body (e.g. InstructionEntryValueTooLargeError).</summary>
 public sealed class OpenCodeException(HttpStatusCode status, string? tag, string message)
@@ -37,11 +38,6 @@ public sealed class OpenCodeException(HttpStatusCode status, string? tag, string
 /// <summary>Hand-written client for the adapter's operations (docs/opencode-adapter-ops.json).</summary>
 public sealed class OpenCodeClient : IOpenCodeClient
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
-
     private readonly HttpClient _http;
 
     /// <param name="http">BaseAddress = the server URL; no timeout (wait long-polls; callers pass deadlines).</param>
@@ -53,55 +49,57 @@ public sealed class OpenCodeClient : IOpenCodeClient
     }
 
     public async Task<string> VersionAsync(CancellationToken ct) =>
-        (await Send<JsonElement>(HttpMethod.Get, "/api/info", null, ct)).GetProperty("version").GetString()!;
+        (await SendRequiredAsync(HttpMethod.Get, "/api/info", null, ct)).GetProperty("version").GetString()!;
 
-    public async Task<SessionInfo> CreateSessionAsync(CreateSessionBody body, CancellationToken ct) =>
-        await Data<SessionInfo>(HttpMethod.Post, "/api/session", body, ct,
+    public Task<SessionInfo> CreateSessionAsync(CreateSessionBody body, CancellationToken ct) =>
+        DataAsync(HttpMethod.Post, "/api/session", Body(body, OpenCodeJsonContext.Default.CreateSessionBody), OpenCodeJsonContext.Default.SessionInfo, ct,
             body.Route is { } route ? new Dictionary<string, string> { ["x-route"] = route } : null);
 
     public Task<SessionInfo> GetSessionAsync(string sessionId, CancellationToken ct) =>
-        Data<SessionInfo>(HttpMethod.Get, $"/api/session/{sessionId}", null, ct);
+        DataAsync(HttpMethod.Get, $"/api/session/{sessionId}", null, OpenCodeJsonContext.Default.SessionInfo, ct);
 
     public Task PromptAsync(string sessionId, string text, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Post, $"/api/session/{sessionId}/prompt", new { text }, ct);
+        SendVoidAsync(HttpMethod.Post, $"/api/session/{sessionId}/prompt", Body(new PromptBody(text), OpenCodeJsonContext.Default.PromptBody), ct);
 
     public Task WaitAsync(string sessionId, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Post, $"/api/experimental/session/{sessionId}/wait", null, ct);
+        SendVoidAsync(HttpMethod.Post, $"/api/experimental/session/{sessionId}/wait", null, ct);
 
     public async Task<IReadOnlyList<JsonElement>> MessagesAsync(string sessionId, CancellationToken ct) =>
-        [.. (await Data<JsonElement>(HttpMethod.Get, $"/api/session/{sessionId}/message", null, ct)).EnumerateArray()];
+        [.. (await DataElementAsync(HttpMethod.Get, $"/api/session/{sessionId}/message", null, ct)).EnumerateArray()];
 
     public async Task<bool> InterruptAsync(string sessionId, CancellationToken ct) =>
-        (await Send<JsonElement>(HttpMethod.Post, $"/api/session/{sessionId}/interrupt", null, ct)).GetProperty("interrupted").GetBoolean();
+        (await SendRequiredAsync(HttpMethod.Post, $"/api/session/{sessionId}/interrupt", null, ct)).GetProperty("interrupted").GetBoolean();
 
     public Task<SessionInfo> ForkAsync(string sessionId, string? beforeMessageId, CancellationToken ct) =>
-        Data<SessionInfo>(HttpMethod.Post, $"/api/session/{sessionId}/fork", new { before = beforeMessageId }, ct);
+        DataAsync(HttpMethod.Post, $"/api/session/{sessionId}/fork", Body(new ForkBody(beforeMessageId), OpenCodeJsonContext.Default.ForkBody), OpenCodeJsonContext.Default.SessionInfo, ct);
 
     public Task CompactAsync(string sessionId, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Post, $"/api/session/{sessionId}/compact", new { delivery = "steer" }, ct);
+        SendVoidAsync(HttpMethod.Post, $"/api/session/{sessionId}/compact", Body(new CompactBody("steer"), OpenCodeJsonContext.Default.CompactBody), ct);
 
     public async Task<IReadOnlyList<JsonElement>> PermissionsAsync(string sessionId, CancellationToken ct) =>
-        [.. (await Data<JsonElement>(HttpMethod.Get, $"/api/session/{sessionId}/permission", null, ct)).EnumerateArray()];
+        [.. (await DataElementAsync(HttpMethod.Get, $"/api/session/{sessionId}/permission", null, ct)).EnumerateArray()];
 
     public Task ReplyPermissionAsync(string sessionId, string requestId, string decision, string? message, CancellationToken ct) =>
         decision is "once" or "reject"
-            ? Send<JsonElement>(HttpMethod.Post, $"/api/session/{sessionId}/permission/{requestId}/reply", new { decision, message }, ct)
+            ? SendVoidAsync(HttpMethod.Post, $"/api/session/{sessionId}/permission/{requestId}/reply",
+                Body(new ReplyBody(decision, message), OpenCodeJsonContext.Default.ReplyBody), ct)
             : throw new ArgumentException("only 'once' or 'reject' (ADR 0006)", nameof(decision));
 
     public async Task<IReadOnlyList<JsonElement>> DiffAsync(string sessionId, CancellationToken ct) =>
-        [.. (await Data<JsonElement>(HttpMethod.Get, $"/api/session/{sessionId}/diff", null, ct)).EnumerateArray()];
+        [.. (await DataElementAsync(HttpMethod.Get, $"/api/session/{sessionId}/diff", null, ct)).EnumerateArray()];
 
     public Task PutInstructionAsync(string sessionId, string key, string value, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Put, $"/api/experimental/session/{sessionId}/instructions/entries/{Uri.EscapeDataString(key)}", new { value }, ct);
+        SendVoidAsync(HttpMethod.Put, $"/api/experimental/session/{sessionId}/instructions/entries/{Uri.EscapeDataString(key)}",
+            Body(new ValueBody(value), OpenCodeJsonContext.Default.ValueBody), ct);
 
     public Task PutMcpServerAsync(string name, string directory, McpConfigBody config, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Put, McpPath(name, directory), new { config }, ct);
+        SendVoidAsync(HttpMethod.Put, McpPath(name, directory), Body(new ConfigBody(config), OpenCodeJsonContext.Default.ConfigBody), ct);
 
     public Task RemoveMcpServerAsync(string name, string directory, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Delete, McpPath(name, directory), null, ct);
+        SendVoidAsync(HttpMethod.Delete, McpPath(name, directory), null, ct);
 
     public async Task<IReadOnlyList<McpServerStatus>> McpServersAsync(string directory, CancellationToken ct) =>
-        [.. (await Send<JsonElement>(HttpMethod.Get, $"/api/mcp?{Location(directory)}", null, ct)).GetProperty("data").EnumerateArray().Select(s =>
+        [.. (await SendRequiredAsync(HttpMethod.Get, $"/api/mcp?{Location(directory)}", null, ct)).GetProperty("data").EnumerateArray().Select(s =>
         {
             var status = s.GetProperty("status");
             return new McpServerStatus(s.GetProperty("name").GetString()!, status.GetProperty("status").GetString()!,
@@ -114,7 +112,7 @@ public sealed class OpenCodeClient : IOpenCodeClient
     private static string McpPath(string name, string directory) => $"/api/experimental/mcp/{Uri.EscapeDataString(name)}?{Location(directory)}";
 
     public Task MoveAsync(string sessionId, string directory, CancellationToken ct) =>
-        Send<JsonElement>(HttpMethod.Post, $"/api/session/{sessionId}/move", new { directory }, ct);
+        SendVoidAsync(HttpMethod.Post, $"/api/session/{sessionId}/move", Body(new DirectoryBody(directory), OpenCodeJsonContext.Default.DirectoryBody), ct);
 
     /// <summary>
     /// Stateless, so safe to repeat: a bounded number of retries when OpenCode relays a provider failure (502, 503 or 504; the
@@ -127,8 +125,9 @@ public sealed class OpenCodeClient : IOpenCodeClient
         for (var attempt = 1; ; attempt++)
             try
             {
-                return (await Data<JsonElement>(HttpMethod.Post, "/api/experimental/generate", new { prompt, model }, ct))
-                    .GetProperty("text").GetString()!;
+                var root = await SendRequiredAsync(HttpMethod.Post, "/api/experimental/generate",
+                    Body(new GenerateBody(prompt, model), OpenCodeJsonContext.Default.GenerateBody), ct);
+                return GetData(root).GetProperty("text").GetString()!;
             }
             catch (OpenCodeException e) when (attempt < GenerateRetryAttempts && e.Code == ErrorCode.ProviderUnavailable)
             {
@@ -143,7 +142,7 @@ public sealed class OpenCodeClient : IOpenCodeClient
     public async IAsyncEnumerable<JsonElement> EventsAsync([EnumeratorCancellation] CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/event");
-        using var res = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var res = await TransportAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         await EnsureOk(res, ct);
         using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct));
         while (await reader.ReadLineAsync(ct) is { } line)
@@ -151,24 +150,47 @@ public sealed class OpenCodeClient : IOpenCodeClient
                 yield return JsonDocument.Parse(line.AsMemory(5)).RootElement.Clone();
     }
 
-    private async Task<T> Data<T>(HttpMethod method, string path, object? body, CancellationToken ct, IReadOnlyDictionary<string, string>? headers = null) =>
-        (await Send<JsonElement>(method, path, body, ct, headers)).GetProperty("data").Deserialize<T>(Json)!;
+    private async Task<T> DataAsync<T>(HttpMethod method, string path, byte[]? body, JsonTypeInfo<T> info, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? headers = null) =>
+        GetData(await SendRequiredAsync(method, path, body, ct, headers)).Deserialize(info)!;
+
+    private async Task<JsonElement> DataElementAsync(HttpMethod method, string path, byte[]? body, CancellationToken ct) =>
+        GetData(await SendRequiredAsync(method, path, body, ct));
+
+    private static JsonElement GetData(JsonElement root) => root.GetProperty("data");
+
+    private static byte[] Body<T>(T value, JsonTypeInfo<T> info) => JsonSerializer.SerializeToUtf8Bytes(value, info);
+
+    private static ByteArrayContent JsonBody(byte[] bytes)
+    {
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new("application/json") { CharSet = "utf-8" };
+        return content;
+    }
+
+    private async Task SendVoidAsync(HttpMethod method, string path, byte[]? body, CancellationToken ct) =>
+        await SendAsync(method, path, body, ct);
+
+    private async Task<JsonElement> SendRequiredAsync(HttpMethod method, string path, byte[]? body, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? headers = null) =>
+        await SendAsync(method, path, body, ct, headers) ?? throw new JsonException("OpenCode returned no body");
 
     /// <summary>
     /// The first request to a location that is still booting sees no providers and fails with
     /// 400 "Model unavailable" about a second before they load (observed on 2.0.16); that one case is retried.
     /// </summary>
-    private async Task<T> Send<T>(HttpMethod method, string path, object? body, CancellationToken ct, IReadOnlyDictionary<string, string>? headers = null)
+    private async Task<JsonElement?> SendAsync(HttpMethod method, string path, byte[]? body, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             using var req = new HttpRequestMessage(method, path);
             if (body is not null)
-                req.Content = JsonContent.Create(body, options: Json);
+                req.Content = JsonBody(body);
             if (headers is not null)
                 foreach (var (k, v) in headers)
                     req.Headers.TryAddWithoutValidation(k, v);
-            using var res = await SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
+            using var res = await TransportAsync(req, HttpCompletionOption.ResponseContentRead, ct);
             try
             {
                 await EnsureOk(res, ct);
@@ -178,14 +200,18 @@ public sealed class OpenCodeClient : IOpenCodeClient
                 await Task.Delay(ModelBootDelay, ct);
                 continue;
             }
-            if (res.StatusCode == HttpStatusCode.NoContent || res.Content.Headers.ContentLength == 0)
-                return default!;
-            return (await res.Content.ReadFromJsonAsync<T>(Json, ct))!;
+            if (res.StatusCode == HttpStatusCode.NoContent)
+                return null;
+            var text = await res.Content.ReadAsStringAsync(ct);
+            if (text.Length == 0)
+                return null;
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement.Clone();
         }
     }
 
     /// <summary>A refused connection means no OpenCode server listens at the URL: the action says how to start one.</summary>
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, HttpCompletionOption completion, CancellationToken ct)
+    private async Task<HttpResponseMessage> TransportAsync(HttpRequestMessage req, HttpCompletionOption completion, CancellationToken ct)
     {
         try
         {
@@ -216,6 +242,7 @@ public sealed class OpenCodeClient : IOpenCodeClient
         }
         catch (JsonException)
         {
+            // An error body that is not JSON (e.g. a proxy HTML page) is still reported by status and raw text.
         }
         throw new OpenCodeException(res.StatusCode, tag, message ?? "");
     }

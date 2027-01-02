@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 
-namespace Chargehand.OpenCode;
+namespace Chargehand.Runtimes.OpenCode.Api;
 
 /// <summary>
 /// The OpenCode server chargehand starts when the profile has no opencode block (ADR 0030), the way

@@ -76,12 +76,12 @@ Error code `invalid_request`. Claude Code takes one credential. Unset one, or ad
 
 ### `opencode serve exited N before answering` or `opencode serve did not answer on ... within Ns`
 
-Error code `runtime_unavailable`. With no `opencode` block, chargehand starts its own `opencode serve` on `127.0.0.1` and a free port. It exited or never answered. Run `opencode serve` by hand and fix what it reports (usually a provider variable such as `ANTHROPIC_API_KEY` is missing), or add an `opencode` block that points at a server you run. `doctor` warns `none of ANTHROPIC_API_KEY, OPENAI_API_KEY, ... is set` in the same case. <!-- cites: src/Chargehand.OpenCode/OpenCodeServerProcess.cs -->
+Error code `runtime_unavailable`. With no `opencode` block, chargehand starts its own `opencode serve` on `127.0.0.1` and a free port. It exited or never answered. Run `opencode serve` by hand and fix what it reports (usually a provider variable such as `ANTHROPIC_API_KEY` is missing), or add an `opencode` block that points at a server you run. `doctor` warns `none of ANTHROPIC_API_KEY, OPENAI_API_KEY, ... is set` in the same case. <!-- cites: src/Runtimes/Chargehand.Runtimes.OpenCode/Api/OpenCodeServerProcess.cs -->
 <!-- cites: src/Chargehand/Onboarding/Doctor.cs -->
 
 ### `the OpenCode server at ... is not reachable`
 
-Error code `runtime_unavailable`. The profile has an `opencode` block with a `url`, and nothing answers there. Start the server (`scripts/opencode-serve.sh <opencode-binary> profiles/local.opencode.json 4296` from a checkout) or fix the `url`. chargehand starts nothing when it is given a URL. <!-- cites: src/Chargehand.OpenCode/OpenCodeClient.cs -->
+Error code `runtime_unavailable`. The profile has an `opencode` block with a `url`, and nothing answers there. Start the server (`scripts/opencode-serve.sh <opencode-binary> profiles/local.opencode.json 4296` from a checkout) or fix the `url`. chargehand starts nothing when it is given a URL. <!-- cites: src/Runtimes/Chargehand.Runtimes.OpenCode/Api/OpenCodeClient.cs -->
 
 ### `... did not start within N seconds` or `... could not start as an ACP agent`
 

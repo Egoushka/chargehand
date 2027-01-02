@@ -4,7 +4,7 @@ using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Ledger.Api;
-using Chargehand.OpenCode;
+using Chargehand.Runtimes.OpenCode.Api;
 
 namespace Chargehand.Tests;
 

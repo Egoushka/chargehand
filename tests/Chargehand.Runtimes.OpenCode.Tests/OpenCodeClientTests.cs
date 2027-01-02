@@ -4,9 +4,9 @@ using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
-using Chargehand.OpenCode;
+using Chargehand.Runtimes.OpenCode.Api;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Runtimes.OpenCode.Tests;
 
 public class OpenCodeClientTests
 {

@@ -3,8 +3,9 @@ using System.Text.Json;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Research.Api;
+using Chargehand.Runtimes.OpenCode.Core;
 
-namespace Chargehand.OpenCode;
+namespace Chargehand.Runtimes.OpenCode.Api;
 
 /// <summary>
 /// IWorkerRuntime over OpenCode V2 (ADR 0004). Create with <see cref="ConnectAsync"/>, which pins the version. It hands a
@@ -119,40 +120,60 @@ public sealed class OpenCodeWorkerRuntime : IWorkerRuntime, IRunCleanup, IServic
         var time = m.GetProperty("time");
         var created = DateTimeOffset.FromUnixTimeMilliseconds(time.GetProperty("created").GetInt64());
         DateTimeOffset? completed = time.TryGetProperty("completed", out var c) ? DateTimeOffset.FromUnixTimeMilliseconds(c.GetInt64()) : null;
-        switch (type)
+        return type switch
         {
-            case "assistant":
-                var text = new StringBuilder();
-                var tools = new StringBuilder();
-                var results = new List<string>();
-                if (m.TryGetProperty("content", out var parts))
-                    foreach (var p in parts.EnumerateArray())
-                    {
-                        var pt = p.GetProperty("type").GetString();
-                        if (pt == "text")
-                            text.Append(p.GetProperty("text").GetString());
-                        else if (pt == "tool" && p.TryGetProperty("state", out var state))
-                        {
-                            tools.Append(state.GetRawText()).Append('\n');
-                            if (state.TryGetProperty("output", out var output) && output.ValueKind != JsonValueKind.Null)
-                                results.Add(output.ValueKind == JsonValueKind.String ? output.GetString()! : output.GetRawText());
-                        }
-                    }
-                return new WorkerMessage(
-                    m.GetProperty("id").GetString()!, WorkerMessageKind.Assistant, created, text.ToString(), Tokens(m), completed,
-                    m.TryGetProperty("model", out var model) ? $"{model.GetProperty("providerID").GetString()}/{model.GetProperty("id").GetString()}" : null,
-                    tools.ToString(),
-                    m.TryGetProperty("error", out var err) && err.ValueKind != JsonValueKind.Null ? err.GetRawText() : null,
-                    ToolResults: results);
-            case "idle":
-                var outcome = m.TryGetProperty("outcome", out var o) ? o.GetString() : null;
-                return new WorkerMessage(m.GetProperty("id").GetString()!, WorkerMessageKind.Idle, created, null, null,
-                    Outcome: outcome switch { "succeeded" => IdleOutcome.Succeeded, "interrupted" => IdleOutcome.Interrupted, _ => IdleOutcome.Failed });
-            default:
-                var kind = type switch { "user" => WorkerMessageKind.User, "compaction" => WorkerMessageKind.Compaction, _ => WorkerMessageKind.Other };
-                return new WorkerMessage(m.GetProperty("id").GetString()!, kind, created,
-                    m.TryGetProperty("text", out var t) ? t.GetString() : null, kind == WorkerMessageKind.Compaction ? Tokens(m) : null, completed);
+            "assistant" => MapAssistant(m, created, completed),
+            "idle" => MapIdle(m, created),
+            _ => MapOther(m, type, created, completed),
+        };
+    }
+
+    private static WorkerMessage MapAssistant(JsonElement m, DateTimeOffset created, DateTimeOffset? completed)
+    {
+        var text = new StringBuilder();
+        var tools = new StringBuilder();
+        var results = new List<string>();
+        if (m.TryGetProperty("content", out var parts))
+            AddParts(parts, text, tools, results);
+        return new WorkerMessage(
+            m.GetProperty("id").GetString()!, WorkerMessageKind.Assistant, created, text.ToString(), Tokens(m), completed,
+            m.TryGetProperty("model", out var model) ? $"{model.GetProperty("providerID").GetString()}/{model.GetProperty("id").GetString()}" : null,
+            tools.ToString(),
+            m.TryGetProperty("error", out var err) && err.ValueKind != JsonValueKind.Null ? err.GetRawText() : null,
+            ToolResults: results);
+    }
+
+    private static void AddParts(JsonElement parts, StringBuilder text, StringBuilder tools, List<string> results)
+    {
+        foreach (var p in parts.EnumerateArray())
+        {
+            var pt = p.GetProperty("type").GetString();
+            if (pt == "text")
+                text.Append(p.GetProperty("text").GetString());
+            else if (pt == "tool" && p.TryGetProperty("state", out var state))
+                AddTool(state, tools, results);
         }
+    }
+
+    private static void AddTool(JsonElement state, StringBuilder tools, List<string> results)
+    {
+        tools.Append(state.GetRawText()).Append('\n');
+        if (state.TryGetProperty("output", out var output) && output.ValueKind != JsonValueKind.Null)
+            results.Add(output.ValueKind == JsonValueKind.String ? output.GetString()! : output.GetRawText());
+    }
+
+    private static WorkerMessage MapIdle(JsonElement m, DateTimeOffset created)
+    {
+        var outcome = m.TryGetProperty("outcome", out var o) ? o.GetString() : null;
+        return new WorkerMessage(m.GetProperty("id").GetString()!, WorkerMessageKind.Idle, created, null, null,
+            Outcome: outcome switch { "succeeded" => IdleOutcome.Succeeded, "interrupted" => IdleOutcome.Interrupted, _ => IdleOutcome.Failed });
+    }
+
+    private static WorkerMessage MapOther(JsonElement m, string? type, DateTimeOffset created, DateTimeOffset? completed)
+    {
+        var kind = type switch { "user" => WorkerMessageKind.User, "compaction" => WorkerMessageKind.Compaction, _ => WorkerMessageKind.Other };
+        return new WorkerMessage(m.GetProperty("id").GetString()!, kind, created,
+            m.TryGetProperty("text", out var t) ? t.GetString() : null, kind == WorkerMessageKind.Compaction ? Tokens(m) : null, completed);
     }
 
     private static TokenCounts? Tokens(JsonElement m)
