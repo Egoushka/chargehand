@@ -1,6 +1,6 @@
-using Chargehand.Workspace;
+using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Modules.Research.Tests;
 
 /// <summary>issue #509: a clone per (repository, commit) under worker_root/.checkouts is otherwise kept forever.</summary>
 public class CheckoutSweepTests
@@ -9,7 +9,7 @@ public class CheckoutSweepTests
     public void Prune_removes_the_oldest_clones_past_the_count()
     {
         using var dir = new TempDir();
-        var clock = new ManualTimeProvider();
+        var clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var now = clock.GetUtcNow().UtcDateTime;
         for (var i = 0; i < CheckoutSweep.MaxCheckouts; i++)
             Seed(dir, $"repo-{i:D4}", now.AddMinutes(-i - 1));
@@ -28,7 +28,7 @@ public class CheckoutSweepTests
     public void Prune_removes_a_clone_idle_past_the_age_and_leaves_a_fresh_one()
     {
         using var dir = new TempDir();
-        var clock = new ManualTimeProvider();
+        var clock = new FixedClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var now = clock.GetUtcNow().UtcDateTime;
         Seed(dir, "repo-fresh", now.AddMinutes(-5));
         Seed(dir, "repo-stale", now.AddDays(-200));
@@ -52,5 +52,10 @@ public class CheckoutSweepTests
     {
         var file = dir.Write($".checkouts/{repo}/abc123/README", "clone");
         File.SetLastWriteTimeUtc(file, written);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

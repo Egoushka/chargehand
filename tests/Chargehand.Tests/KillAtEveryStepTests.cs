@@ -5,9 +5,9 @@ using Chargehand.Contracts;
 using Chargehand.Driven;
 using Chargehand.Modules.Journal.Api;
 using Chargehand.Modules.Ledger.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 using Chargehand.TestEnvironment;
-using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
 

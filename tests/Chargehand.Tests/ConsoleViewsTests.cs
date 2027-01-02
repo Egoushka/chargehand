@@ -14,12 +14,12 @@ using Chargehand.Modules.Intake.Api;
 using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.Oversight.Api;
 using Chargehand.Modules.Pool.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 using Chargehand.Server;
-using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
 

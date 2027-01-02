@@ -6,11 +6,11 @@ using Chargehand.Driven;
 using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Batches.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
 using Chargehand.Server;
-using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
 

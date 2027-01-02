@@ -16,7 +16,6 @@ using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
-using Chargehand.Workspace;
 
 namespace Chargehand.Driven;
 

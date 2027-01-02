@@ -259,6 +259,38 @@ public class CheckoutTests
         Assert.NotNull(r.Error!.Action);
     }
 
+    [Fact]
+    public async Task An_unknown_repository_name_fails_with_the_names_the_server_knows()
+    {
+        using var root = new TempDir();
+        var repo = Runs.GitRepo(root.Path);
+        var runtime = new ScriptedRuntime(Runs.WorkerReply);
+
+        var r = await Runs.Orchestrator(runtime, root.Path, new JsonlRunLog(Path.Combine(root.Path, "log.jsonl")))
+            .RunAsync(Runs.CheapRequest(repo with { Path = "someone/elsewhere" }), CancellationToken.None);
+
+        Assert.Equal(ErrorCode.CheckoutInvalid, r.Error?.Code);
+        Assert.Contains("known: repo", r.Summary, StringComparison.Ordinal);
+        Assert.Contains("repositories tool", r.Error!.Action, StringComparison.Ordinal);
+        Assert.Empty(runtime.Created);
+    }
+
+    [Fact]
+    public async Task A_repository_name_whose_origin_is_another_repository_is_refused()
+    {
+        using var root = new TempDir();
+        var repo = Runs.GitRepo(root.Path);
+        Runs.SetOrigin(repo, "https://github.com/acme/repo.git");
+        var runtime = new ScriptedRuntime(Runs.WorkerReply);
+
+        var r = await Runs.Orchestrator(runtime, root.Path, new JsonlRunLog(Path.Combine(root.Path, "log.jsonl")))
+            .RunAsync(Runs.CheapRequest(repo with { Path = "someone/repo" }), CancellationToken.None);
+
+        Assert.Equal(ErrorCode.CheckoutInvalid, r.Error?.Code);
+        Assert.Contains("whose origin is acme/repo", r.Summary, StringComparison.Ordinal);
+        Assert.Empty(runtime.Created);
+    }
+
     [Theory]
     [InlineData("tests/options.env.test.js")]
     [InlineData("src/config.env.spec.ts")]

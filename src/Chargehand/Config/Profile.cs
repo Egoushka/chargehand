@@ -84,6 +84,12 @@ public sealed record Profile(
     [JsonIgnore]
     public string ClonesRoot => Path.Combine(WorkerRoot, AutomationGitHub.ClonesDirectory);
 
+    /// <summary>The checkouts this profile reads, for <see cref="RepositoryNames.List"/>: its roots, managed clone root and GitHub repository map.</summary>
+    public IReadOnlyList<KnownRepository> KnownRepositories() =>
+        RepositoryNames.List(Roots,
+            Automation?.Github is null ? null : ClonesRoot,
+            Automation?.Github?.Repositories is { } repositories ? repositories.ToDictionary(r => r.Key, r => r.Value.Path) : null);
+
     /// <summary>The services a preset's node may use: the profile's list for the preset (<c>preset_services</c>), else the preset's own (ADR 0034).
     /// A shipped preset names no server of anyone's profile, so the profile maps its own.</summary>
     public IReadOnlyList<ServiceUse>? ServicesFor(string preset, IReadOnlyList<ServiceUse>? presetServices) =>

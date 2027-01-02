@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using Chargehand.Config;
 
-namespace Chargehand.Workspace;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>A checkout the server reads: its folder name, its path, and its forge name (<c>owner/name</c>) when the profile's GitHub intake maps one to it or it is a managed clone.</summary>
 public sealed record KnownRepository(string Name, string Path, string? Forge);
@@ -15,9 +14,9 @@ public sealed record NameResolution(string? Path, string? Refusal);
 
 /// <summary>
 /// Callers name a repository the way they know it: <c>owner/name</c>, a GitHub URL, a folder name, or a path from their own machine. A
-/// <c>context.repository.path</c> that is not a checkout on this server resolves through the profile: the GitHub intake's repository map
-/// (<c>automation.github.repositories</c>), then the checkouts at or directly under <c>repository_roots</c> by folder name, and the managed
-/// clones by <c>owner/name</c>. One match only; none or several leave the request to fail with the known names listed.
+/// <c>context.repository.path</c> that is not a checkout on this server resolves through the server's roots: the GitHub intake's repository
+/// map (<c>automation.github.repositories</c>), then the checkouts at or directly under <c>repository_roots</c> by folder name, and the
+/// managed clones by <c>owner/name</c>. One match only; none or several leave the request to fail with the known names listed.
 /// </summary>
 public static partial class RepositoryNames
 {
@@ -27,7 +26,10 @@ public static partial class RepositoryNames
     /// <summary>The most names an error lists.</summary>
     private const int MaxListed = 30;
 
-    public static IReadOnlyList<KnownRepository> List(Profile profile)
+    /// <param name="roots">The directories scanned for checkouts.</param>
+    /// <param name="clonesRoot">The managed clones root; null when the server manages none.</param>
+    /// <param name="forgePaths">The configured forge name (<c>owner/name</c>) to checkout path map; null when none is configured.</param>
+    public static IReadOnlyList<KnownRepository> List(IReadOnlyList<string> roots, string? clonesRoot = null, IReadOnlyDictionary<string, string>? forgePaths = null)
     {
         var known = new List<KnownRepository>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -37,12 +39,12 @@ public static partial class RepositoryNames
             if (IsCheckout(full) && seen.Add(full))
                 known.Add(new(Path.GetFileName(full), full, forge));
         }
-        if (profile.Automation?.Github?.Repositories is { } map)
-            foreach (var (forge, repository) in map)
-                Add(repository.Path, forge);
-        foreach (var root in profile.Roots.Where(Directory.Exists))
+        if (forgePaths is not null)
+            foreach (var (forge, path) in forgePaths)
+                Add(path, forge);
+        foreach (var root in roots.Where(Directory.Exists))
         {
-            var managed = profile.Automation?.Github is not null && SamePath(root, profile.ClonesRoot);
+            var managed = clonesRoot is not null && SamePath(root, clonesRoot);
             if (IsCheckout(root))
                 Add(root, null);
             foreach (var child in Children(root))

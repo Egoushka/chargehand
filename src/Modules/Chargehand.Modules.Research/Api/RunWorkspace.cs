@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace Chargehand.Workspace;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>A temporary copy of the workspace's content for one verification run; deleted when disposed.</summary>
 public sealed class ExportedTree(string directory) : IDisposable

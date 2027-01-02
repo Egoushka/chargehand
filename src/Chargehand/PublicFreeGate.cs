@@ -3,7 +3,6 @@ using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Research.Api;
-using Chargehand.Workspace;
 
 namespace Chargehand;
 
@@ -57,7 +56,7 @@ public static class RepositoryIdentity
     {
         if (string.IsNullOrWhiteSpace(given))
             return (null, null);
-        var known = RepositoryNames.List(profile);
+        var known = profile.KnownRepositories();
         var direct = Path.IsPathRooted(given) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(given)) : null;
         var match = known.FirstOrDefault(k => direct is not null && string.Equals(k.Path, direct, StringComparison.Ordinal))
             ?? ((await RepositoryNames.ResolveAsync(given, known, ct)).Path is { } resolved ? known.FirstOrDefault(k => k.Path == resolved) : null);

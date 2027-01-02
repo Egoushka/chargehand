@@ -1,9 +1,9 @@
-namespace Chargehand.Workspace;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>
 /// Deletes the oldest clones under <c>worker_root/.checkouts/&lt;repository&gt;/&lt;commit&gt;</c> (issue #509): a clone per (repository, commit) is
-/// reused and otherwise never deleted (<see cref="Chargehand.Orchestrator"/>'s <c>Checkout</c>, ADR 0015), and PR review makes one per head commit. Mirrors
-/// <see cref="Chargehand.Modules.Batches.Api.BatchRecords.Prune"/>: past <see cref="MaxCheckouts"/>, or idle longer than <see cref="MaxAge"/>, oldest first.
+/// reused and otherwise never deleted (the orchestrator's <c>Checkout</c>, ADR 0015), and PR review makes one per head commit. Mirrors
+/// <c>BatchRecords.Prune</c>: past <see cref="MaxCheckouts"/>, or idle longer than <see cref="MaxAge"/>, oldest first.
 /// Run once, at start, before any run can make or read a checkout, so none is ever in use when this runs.
 /// </summary>
 public static class CheckoutSweep
@@ -53,7 +53,7 @@ public static class CheckoutSweep
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>The idle time of a clone: the newest write among its top-level files, or the directory's own if it has none (as <see cref="Chargehand.Modules.Batches.Api.BatchRecords"/> reads a batch's age).</summary>
+    /// <summary>The idle time of a clone: the newest write among its top-level files, or the directory's own if it has none (as <c>BatchRecords</c> reads a batch's age).</summary>
     private static DateTimeOffset LastWrite(DirectoryInfo d)
     {
         var files = d.EnumerateFiles().Select(f => f.LastWriteTimeUtc).ToList();

@@ -77,6 +77,25 @@ public class ReviewPresetTests
     }
 
     [Fact]
+    public async Task A_file_the_change_adds_and_the_preset_denies_reading_is_left_out_of_the_checkout()
+    {
+        using var root = new TempDir();
+        var repo = Runs.GitRepo(root.Path);
+        const string diff = "diff --git a/.env b/.env\nnew file mode 100644\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+TOKEN=[masked:assignment]\n"
+            + "diff --git a/src/New.cs b/src/New.cs\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ b/src/New.cs\n@@ -0,0 +1,2 @@\n+class New { }\n+// second\n";
+        var runtime = new ScriptedRuntime(FindingReply.Replace("README.md:1", "src/New.cs:1", StringComparison.Ordinal));
+
+        var r = await Runs.Orchestrator(runtime, root.Path, new JsonlRunLog(Path.Combine(root.Path, "log.jsonl")))
+            .RunAsync(Review(repo, diff), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Completed, r.Status);
+        var directory = Assert.Single(runtime.Created).Directory;
+        Assert.False(File.Exists(Path.Combine(directory, ".env")));
+        Assert.True(File.Exists(Path.Combine(directory, "src", "New.cs")));
+        Assert.Contains(".env", Assert.Single(runtime.Prompts)[Assert.Single(runtime.Prompts).IndexOf("left out of your checkout", StringComparison.Ordinal)..], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_failed_review_returns_its_error_with_an_action()
     {
         using var root = new TempDir();

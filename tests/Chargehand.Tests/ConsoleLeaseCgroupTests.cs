@@ -3,9 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Chargehand.Config;
 using Chargehand.Driven;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
-using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
 

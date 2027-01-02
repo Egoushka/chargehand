@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Chargehand.Workspace;
+namespace Chargehand.Modules.Research.Api;
 
 /// <param name="Directory">The checkout the worker reads: the base checkout itself when nothing was applied.</param>
 /// <param name="Commit">The commit at <paramref name="Directory"/>: a commit of the clone, not of the caller's repository, when something was applied.</param>
@@ -30,36 +30,30 @@ public sealed record ReviewedChange(string Directory, string Commit, IReadOnlyLi
         if (files.Count == 0)
             return new ReviewedChange(checkout, commit, [], []);
         var dir = $"{checkout}.change-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(diff)))[..12]}";
-        if (System.IO.Directory.Exists(Path.Combine(dir, ".git")) && await Git(dir, null, ct, "rev-parse", "--verify", "HEAD") is { } kept)
-            return Result(dir, kept, files, SkippedIn(await Git(dir, null, ct, "log", "-1", "--format=%b") ?? ""));
+        if (await ReuseAsync(dir, files, ct) is { } kept)
+            return kept;
         var temp = $"{dir}.tmp-{Guid.NewGuid():N}";
         try
         {
-            var parent = Path.GetDirectoryName(dir)!;
-            if ((await Git(parent, null, ct, "clone", "-q", "--local", "--no-checkout", "--", checkout, temp) is null
-                 && await Git(parent, null, ct, "clone", "-q", "--no-hardlinks", "--no-checkout", "--", checkout, temp) is null)
-                || await Git(temp, null, ct, "checkout", "-q", "--detach", commit) is null)
+            if (!await CloneAsync(checkout, temp, commit, Path.GetDirectoryName(dir)!, ct))
                 return new ReviewedChange(checkout, commit, [], files.Select(f => f.Path).ToList());
             var changed = 0;
             var skipped = new List<string>();
             foreach (var file in files)
             {
-                // A header with no hunk (a caller's stub) has no content to read: applying it would leave an empty file that looks like the change.
-                if (file.Patch.Contains("\n@@ ", StringComparison.Ordinal) && await Git(temp, file.Patch, ct, "apply", "--check", "--reverse", "-") is not null)
-                    continue;
-                if (file.Patch.Contains("\n@@ ", StringComparison.Ordinal) && !file.Symlink && await Git(temp, file.Patch, ct, "apply", "--whitespace=nowarn", "-") is not null)
-                    changed++;
-                else
-                    skipped.Add(file.Path);
+                switch (await ApplyFileAsync(temp, file, ct))
+                {
+                    case FileOutcome.Applied:
+                        changed++;
+                        break;
+                    case FileOutcome.Skipped:
+                        skipped.Add(file.Path);
+                        break;
+                }
             }
             if (changed == 0)
                 return Result(checkout, commit, files, skipped);
-            await Git(temp, null, ct, "add", "-A");
-            // Hooks stay off and signing is not attempted: the repository's own hooks are not ours to run. The message records what was skipped, for a later reuse.
-            var message = "the diff input applied\n\n" + string.Concat(skipped.Select(s => $"skipped: {s}\n"));
-            if (await Git(temp, null, ct, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=chargehand", "-c", "user.email=chargehand@localhost",
-                    "commit", "-q", "-m", message) is null
-                || await Git(temp, null, ct, "rev-parse", "HEAD") is not { } head)
+            if (await CommitAsync(temp, skipped, ct) is not { } head)
                 return Result(checkout, commit, files, files.Select(f => f.Path).ToList());
             try
             {
@@ -79,6 +73,51 @@ public sealed record ReviewedChange(string Directory, string Commit, IReadOnlyLi
             if (System.IO.Directory.Exists(temp))
                 System.IO.Directory.Delete(temp, recursive: true);
         }
+    }
+
+    private static async Task<ReviewedChange?> ReuseAsync(string dir, List<FilePatch> files, CancellationToken ct)
+    {
+        if (!System.IO.Directory.Exists(Path.Combine(dir, ".git")) || await Git(dir, null, ct, "rev-parse", "--verify", "HEAD") is not { } kept)
+            return null;
+        return Result(dir, kept, files, SkippedIn(await Git(dir, null, ct, "log", "-1", "--format=%b") ?? ""));
+    }
+
+    private static async Task<bool> CloneAsync(string checkout, string temp, string commit, string parent, CancellationToken ct)
+    {
+        if (await Git(parent, null, ct, "clone", "-q", "--local", "--no-checkout", "--", checkout, temp) is null
+            && await Git(parent, null, ct, "clone", "-q", "--no-hardlinks", "--no-checkout", "--", checkout, temp) is null)
+            return false;
+        return await Git(temp, null, ct, "checkout", "-q", "--detach", commit) is not null;
+    }
+
+    private static async Task<FileOutcome> ApplyFileAsync(string temp, FilePatch file, CancellationToken ct)
+    {
+        // A header with no hunk (a caller's stub) has no content to read: applying it would leave an empty file that looks like the change.
+        if (!file.Patch.Contains("\n@@ ", StringComparison.Ordinal))
+            return FileOutcome.Skipped;
+        if (await Git(temp, file.Patch, ct, "apply", "--check", "--reverse", "-") is not null)
+            return FileOutcome.Already;
+        return !file.Symlink && await Git(temp, file.Patch, ct, "apply", "--whitespace=nowarn", "-") is not null
+            ? FileOutcome.Applied
+            : FileOutcome.Skipped;
+    }
+
+    private static async Task<string?> CommitAsync(string temp, IReadOnlyList<string> skipped, CancellationToken ct)
+    {
+        await Git(temp, null, ct, "add", "-A");
+        // Hooks stay off and signing is not attempted: the repository's own hooks are not ours to run. The message records what was skipped, for a later reuse.
+        var message = "the diff input applied\n\n" + string.Concat(skipped.Select(s => $"skipped: {s}\n"));
+        return await Git(temp, null, ct, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=chargehand", "-c", "user.email=chargehand@localhost",
+            "commit", "-q", "-m", message) is null
+            ? null
+            : await Git(temp, null, ct, "rev-parse", "HEAD");
+    }
+
+    private enum FileOutcome
+    {
+        Applied,
+        Already,
+        Skipped,
     }
 
     private static ReviewedChange Result(string directory, string commit, List<FilePatch> files, IReadOnlyList<string> skipped) =>

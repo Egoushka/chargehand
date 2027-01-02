@@ -1,27 +1,16 @@
-using System.Diagnostics;
-using Chargehand.Workspace;
+using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Modules.Research.Tests;
 
 /// <summary>Goal 0.7 (ADR 0035): the per-run clone and branch a writing node works in.</summary>
 public class RunWorkspaceTests
 {
-    private static string Git(string dir, params string[] args)
-    {
-        var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true };
-        foreach (var a in args)
-            psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var output = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        Assert.Equal(0, p.ExitCode);
-        return output.Trim();
-    }
+    private static string Git(string dir, params string[] args) => TestGit.Git(dir, args).Trim();
 
-    private static async Task<(TempDir Root, Chargehand.Contracts.RepositoryRef Source, RunWorkspace Workspace)> Make()
+    private static async Task<(TempDir Root, TempRepo Source, RunWorkspace Workspace)> Make()
     {
         var root = new TempDir();
-        var source = Runs.GitRepo(root.Path);
+        var source = TestGit.Repo(root.Path);
         // The orchestrator passes the cached checkout; the source works as one for these tests.
         var ws = await RunWorkspace.CreateAsync(source.Path, source.Commit, Path.Combine(root.Path, "work"), "run-1", "n1", default);
         return (root, source, ws);
@@ -63,9 +52,9 @@ public class RunWorkspaceTests
     public async Task A_file_the_checkout_leaves_out_stays_out_of_the_workspace_and_its_commits()
     {
         using var root = new TempDir();
-        var repo = Runs.GitRepo(root.Path);
+        var repo = TestGit.Repo(root.Path);
         File.WriteAllText(Path.Combine(repo.Path, ".env"), "TOKEN=x\n");
-        var source = Runs.Commit(repo, ".env");
+        var source = TestGit.Commit(repo, ".env");
         File.WriteAllLines(Path.Combine(source.Path, ".git", "info", "sparse-checkout"), ["/*", "!/.env"]);
         Git(source.Path, "config", "core.sparseCheckout", "true");
         Git(source.Path, "read-tree", "-mu", "HEAD");

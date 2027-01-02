@@ -8,10 +8,10 @@ using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Forge.Api;
 using Chargehand.Modules.Handover.Api;
 using Chargehand.Modules.Oversight.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Tasks.Api;
 using Chargehand.Server;
-using Chargehand.Workspace;
 
 namespace Chargehand.Tests;
 

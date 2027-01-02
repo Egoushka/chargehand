@@ -97,7 +97,8 @@ Research is the module the answer pipeline lands in; ADR 0060 names it, and it a
 - [x] Prompt enhancer: `IPromptEnhancer`, `GuardedPromptEnhancer`, `McpPromptEnhancer` and `PromptEnhancers` are in `Modules.Research.Api` (Research now references Memory for the MCP pool). `PromptEnhancers.From` takes the profile's `PromptEnhancerSettings`, not the `Profile`. Tests stay in `Chargehand.Tests` beside `FakeMcpServer`.
 - [ ] Services per preset: `Chargehand.Mcp/ServiceResolver.cs` (needs the MCP client, section 2).
 - [ ] Intake (request to Task Spec): `src/Chargehand/Intake/*` (`IIntake`, `GenerateIntake`, `StructuredSpec`).
-- [ ] Workspace: `src/Chargehand/Workspace/*` (`DrivenCheckout`, `RepositoryNames`, `ReviewedChange`, `RunWorkspace`).
+- [x] Workspace: `src/Chargehand/Workspace/*` (`DrivenCheckout`, `CheckoutSweep`, `RepositoryNames`, `ReviewedChange`, `RunWorkspace`) is
+  in `Modules.Research.Api`; `RepositoryNames.List` takes its roots instead of `Profile`, and the module tests moved to `Chargehand.Modules.Research.Tests`.
 - [ ] Verification and support check: `src/Chargehand/Verification/*` (`Verifier`, `CitedText`, `GitEvidenceResolver`,
   `SupportCheck`, `SupportJudge`).
 - [x] Signing: `src/Chargehand/Signing/ResultSigner.cs` (with `SigningSettings`) is in `Modules.Research.Api`. `VerifyCli.cs` goes to

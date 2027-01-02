@@ -7,7 +7,6 @@ using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Sessions.Api;
 using Chargehand.Verification;
-using Chargehand.Workspace;
 
 namespace Chargehand;
 

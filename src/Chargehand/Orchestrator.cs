@@ -22,7 +22,6 @@ using Chargehand.Nodes;
 using Chargehand.Plans;
 using Chargehand.Results;
 using Chargehand.Verification;
-using Chargehand.Workspace;
 
 namespace Chargehand;
 
@@ -447,7 +446,7 @@ public sealed class Orchestrator(
         }
     }
 
-    public Task<IReadOnlyList<RepositoryHead>> RepositoriesAsync(CancellationToken ct) => RepositoryNames.HeadsAsync(RepositoryNames.List(profile), ct);
+    public Task<IReadOnlyList<RepositoryHead>> RepositoriesAsync(CancellationToken ct) => RepositoryNames.HeadsAsync(profile.KnownRepositories(), ct);
 
     /// <summary>Deletes the oldest clones under worker_root/.checkouts (<see cref="CheckoutSweep.Prune"/>, issue #509). Call once, at start, before any run can make or read one.</summary>
     public IReadOnlyList<string> SweepCheckouts() => CheckoutSweep.Prune(profile.WorkerRoot);
@@ -908,7 +907,7 @@ public sealed class Orchestrator(
     /// Fails with every name this server knows, so a caller does not guess spellings.</summary>
     private async Task<string> ByName(string given, CancellationToken ct)
     {
-        var known = RepositoryNames.List(profile);
+        var known = profile.KnownRepositories();
         var resolved = await RepositoryNames.ResolveAsync(given, known, ct);
         var why = resolved.Refusal is { } refusal ? $" ({refusal})" : "";
         return (resolved.Path is { } path ? await Git(path, ct, "rev-parse", "--show-toplevel") : null)

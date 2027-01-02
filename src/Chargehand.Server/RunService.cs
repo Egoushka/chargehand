@@ -8,8 +8,8 @@ using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Batches.Api;
 using Chargehand.Modules.Events.Api;
 using Chargehand.Modules.Ledger.Api;
+using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Tasks.Api;
-using Chargehand.Workspace;
 using Microsoft.AspNetCore.Http;
 
 namespace Chargehand.Server;
