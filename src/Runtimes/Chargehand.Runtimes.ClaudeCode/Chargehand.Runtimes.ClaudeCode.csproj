@@ -7,6 +7,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Chargehand.Contracts\Chargehand.Contracts.csproj" />
     <ProjectReference Include="..\..\Shared\Chargehand.Kernel\Chargehand.Kernel.csproj" />
+    <ProjectReference Include="..\..\Modules\Chargehand.Modules.Accounts\Chargehand.Modules.Accounts.csproj" />
+    <ProjectReference Include="..\..\Modules\Chargehand.Modules.Research\Chargehand.Modules.Research.csproj" />
+    <ProjectReference Include="..\..\Modules\Chargehand.Modules.Sessions\Chargehand.Modules.Sessions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Chargehand.Tests" />
   </ItemGroup>
 
 </Project>

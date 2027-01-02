@@ -124,8 +124,8 @@ Each needs the Research worker runtime port (section 3) unless it says otherwise
 
 - [ ] Runtimes.OpenCode: `Chargehand.OpenCode/*` (`IOpenCodeClient`, `OpenCodeClient`, `OpenCodeServerProcess`,
   `OpenCodeServices`, `OpenCodeWorkerRuntime`).
-- [ ] Runtimes.ClaudeCode: `Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs` (895 lines; splits as it moves),
-  `AccountRuntimes.cs`.
+- [x] Runtimes.ClaudeCode: `Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs` (895 lines; splits as it moves),
+  `AccountRuntimes.cs`. Done in `Chargehand.Runtimes.ClaudeCode.Api` and `.Core`; JSON via source-generated contexts; tests moved to `Chargehand.Runtimes.ClaudeCode.Tests`.
 - [ ] Runtimes.Acp: `Chargehand.Acp/*` (`AcpWorkerRuntime`, `AcpConnection`, `AcpNode`, `AcpTranscript`, `AcpGit`,
   `AcpSandboxLauncher`), folded in as ADR 0086's amendment says; needs the sandbox too.
 - [ ] Intake: GitHub intake `Chargehand.Automation/GitHubIntake.cs` (904 lines; splits), `GitHubIntakeHost.cs`,

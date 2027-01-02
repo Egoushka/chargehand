@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Chargehand;
-using Chargehand.ClaudeCode;
 using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Evals;
@@ -849,7 +848,7 @@ IConversationRuntime? ConversationRuntime(ConversationSettings? conversations, O
 /// <summary>The free-model pool for public repositories (ADR 0093), or null without a <c>public_free</c> block. Its key is resolved on the first pool run; the GitHub token, if any, now.</summary>
 PublicFreeGate? PublicFree(IWorkerRuntime runtime)
 {
-    if (profile.PublicFree is not { } settings || runtime is not Chargehand.ClaudeCode.ClaudeCodeWorkerRuntime claude)
+    if (profile.PublicFree is not { } settings || runtime is not Chargehand.Runtimes.ClaudeCode.Api.ClaudeCodeWorkerRuntime claude)
         return null;
     var token = settings.GithubTokenSecret is { } item ? profile.Secret(item) : null;
     var pool = new PublicFreePool(settings, new GitHubRepositoryVisibility(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }, token),
@@ -859,7 +858,7 @@ PublicFreeGate? PublicFree(IWorkerRuntime runtime)
         try
         {
             var key = profile.Secret(settings.ApiKeySecret!);
-            return claude.WithCredential(new Chargehand.ClaudeCode.ClaudeCodeCredential(key, Subscription: false), new Uri(settings.BaseUrl!), PublicFreeSettings.KeyHeaderLine(key), prefixProvider: true);
+            return claude.WithCredential(new Chargehand.Runtimes.ClaudeCode.Api.ClaudeCodeCredential(key, Subscription: false), new Uri(settings.BaseUrl!), PublicFreeSettings.KeyHeaderLine(key), prefixProvider: true);
         }
         catch (InvalidOperationException e)
         {
@@ -900,15 +899,15 @@ async Task<int> Serve()
     foreach (var deprecated in profile.Automation?.Deprecations() ?? [])
         Console.Error.WriteLine($"chargehand serve: {deprecated}");
     var (runtime, runtimeVersion) = await Connect();
-    if (Chargehand.ClaudeCode.AccountRuntimes.Unsupported(runtime, http.Accounts) is { } unsupported)
+    if (Chargehand.Runtimes.ClaudeCode.Api.AccountRuntimes.Unsupported(runtime, http.Accounts) is { } unsupported)
     {
         Console.Error.WriteLine(unsupported);
         return 2;
     }
     // An account's runs use its own model credential, or are refused (ADR 0053).
     Func<string?, IWorkerRuntime>? runtimeFor = http.Accounts is { Count: > 0 } accounts
-        ? new Chargehand.ClaudeCode.AccountRuntimes(runtime, new AccountCredentials(accounts), profile.Secret).For : null;
-    if (profile.PublicFree is not null && runtime is not Chargehand.ClaudeCode.ClaudeCodeWorkerRuntime)
+        ? new Chargehand.Runtimes.ClaudeCode.Api.AccountRuntimes(runtime, new AccountCredentials(accounts), profile.Secret).For : null;
+    if (profile.PublicFree is not null && runtime is not Chargehand.Runtimes.ClaudeCode.Api.ClaudeCodeWorkerRuntime)
     {
         Console.Error.WriteLine("public_free needs the claude_code runtime: OpenCode holds its provider credentials in its own server");
         return 2;

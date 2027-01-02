@@ -20,6 +20,9 @@ public class UpwardPortTests
         "Chargehand.Modules.Conversations.Api.IConversationRuntime",
         // Best-of-N (wiring slice, 2026-12-07): Evaluation decorates the task runner for tasks that opted in; the host wires it.
         "Chargehand.Modules.Tasks.Api.ITaskRunner",
+        // Layer 10 runtimes implement the Research worker runtime and service health ports; hosts wire them.
+        "Chargehand.Modules.Research.Api.IWorkerRuntime",
+        "Chargehand.Modules.Research.Api.IServiceHealth",
     ];
 
     [Fact]

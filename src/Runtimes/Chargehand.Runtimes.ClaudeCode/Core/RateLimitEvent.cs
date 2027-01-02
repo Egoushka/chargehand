@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Chargehand.Contracts;
 
-namespace Chargehand.ClaudeCode;
+namespace Chargehand.Runtimes.ClaudeCode.Core;
 
 /// <summary>
 /// Reads the subscription's usage windows from a stream-json <c>rate_limit_event</c> (ADR 0098). The CLI (2.1.283 and later) emits one when a window's rounded

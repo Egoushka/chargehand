@@ -1,11 +1,10 @@
 using System.Collections.Concurrent;
-using Chargehand.Config;
 using Chargehand.Contracts;
 using Chargehand.Kernel;
 using Chargehand.Modules.Accounts.Api;
 using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.ClaudeCode;
+namespace Chargehand.Runtimes.ClaudeCode.Api;
 
 /// <summary>The worker runtime a run of an account uses (ADR 0053): the server's own, or one over the account's API key (and gateway), made on the account's first run and kept. Each
 /// account's runtime has its own sessions and its own environment, so no run sees another account's key.</summary>

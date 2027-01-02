@@ -105,7 +105,7 @@ public class PublicFreeRuntimeTests
     [Fact]
     public void TheCredentialAndAMissingSecretNeverShowTheKey()
     {
-        var credential = new Chargehand.ClaudeCode.ClaudeCodeCredential("sk-secret-value", Subscription: false);
+        var credential = new Chargehand.Runtimes.ClaudeCode.Api.ClaudeCodeCredential("sk-secret-value", Subscription: false);
         Assert.DoesNotContain("sk-secret-value", credential.ToString());
         Assert.DoesNotContain("sk-secret-value", $"{credential}");
 

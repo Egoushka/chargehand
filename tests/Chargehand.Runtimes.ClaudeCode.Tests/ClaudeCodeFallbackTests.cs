@@ -1,10 +1,10 @@
-using Chargehand.ClaudeCode;
 using Chargehand.Contracts;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
+using Chargehand.Tests;
 using Xunit;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Runtimes.ClaudeCode.Tests;
 
 /// <summary>Subscription first, then the API credit (issue #632): a turn the subscription's limit ends runs again on the fallback key within the day's cap, and the first turn after
 /// the reset goes on the subscription again. The fake CLI answers the subscription with Claude Code 2.1.303's limit while a marker file exists.</summary>

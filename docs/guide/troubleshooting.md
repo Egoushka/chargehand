@@ -60,15 +60,15 @@ Error code `runtime_ambiguous`. Both `claude` and `opencode` are installed and n
 
 ### `Claude Code CLI is X; this adapter is pinned to Y.` or `OpenCode server runs X; ...`
 
-Error code `runtime_version_mismatch`. The installed runtime is not the version the adapter was built and tested against. Install the pinned version (OpenCode 2.0.18, Claude Code 2.1.283 in the quickstart table), or set the version you run in the profile's `claude_code.version` or `opencode.version`. For Claude Code, `>=2.1.283` accepts that version and newer ones of major 2; with no `claude_code` block the same range applies ([install](install.md#if-something-fails)). <!-- cites: src/Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs -->
+Error code `runtime_version_mismatch`. The installed runtime is not the version the adapter was built and tested against. Install the pinned version (OpenCode 2.0.18, Claude Code 2.1.283 in the quickstart table), or set the version you run in the profile's `claude_code.version` or `opencode.version`. For Claude Code, `>=2.1.283` accepts that version and newer ones of major 2; with no `claude_code` block the same range applies ([install](install.md#if-something-fails)). <!-- cites: src/Runtimes/Chargehand.Runtimes.ClaudeCode/Api/ClaudeCodeWorkerRuntime.cs -->
 
 ### `cannot start claude: ...` or `cannot start opencode: ...`
 
-Error code `runtime_unavailable`. The binary is not on `PATH` for the process that runs chargehand. Install it, or set `claude_code.binary` in the profile; for OpenCode, either put `opencode` on `PATH` or add an `opencode` block with `url`, `password_secret` and `version`. If the message is `claude --version exited N: ...`, run `claude --version` by hand and fix what it reports. <!-- cites: src/Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs -->
+Error code `runtime_unavailable`. The binary is not on `PATH` for the process that runs chargehand. Install it, or set `claude_code.binary` in the profile; for OpenCode, either put `opencode` on `PATH` or add an `opencode` block with `url`, `password_secret` and `version`. If the message is `claude --version exited N: ...`, run `claude --version` by hand and fix what it reports. <!-- cites: src/Runtimes/Chargehand.Runtimes.ClaudeCode/Api/ClaudeCodeWorkerRuntime.cs -->
 
 ### `claude is not signed in and no Claude Code credential is set`
 
-Error code `runtime_unavailable`. chargehand runs `claude auth status` before the first call and it exited non-zero. Run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY`. In Docker there is no interactive login, so one of the two variables is required, and the server exits at start without one ([install](install.md#5-bring-it-up)). <!-- cites: src/Chargehand.ClaudeCode/ClaudeCodeWorkerRuntime.cs -->
+Error code `runtime_unavailable`. chargehand runs `claude auth status` before the first call and it exited non-zero. Run `claude` once and sign in, or set `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY`. In Docker there is no interactive login, so one of the two variables is required, and the server exits at start without one ([install](install.md#5-bring-it-up)). <!-- cites: src/Runtimes/Chargehand.Runtimes.ClaudeCode/Api/ClaudeCodeWorkerRuntime.cs -->
 
 ### `both ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN are set`
 

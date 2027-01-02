@@ -1,4 +1,4 @@
-using Chargehand.ClaudeCode;
+using Chargehand.Runtimes.ClaudeCode.Api;
 using Xunit;
 
 namespace Chargehand.Tests;

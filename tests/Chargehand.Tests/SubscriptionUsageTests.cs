@@ -1,8 +1,9 @@
 using System.Text.Json;
-using Chargehand.ClaudeCode;
 using Chargehand.Contracts;
 using Chargehand.Modules.Ledger.Api;
 using Chargehand.Modules.Research.Api;
+using Chargehand.Runtimes.ClaudeCode.Api;
+using Chargehand.Runtimes.ClaudeCode.Core;
 
 namespace Chargehand.Tests;
 
