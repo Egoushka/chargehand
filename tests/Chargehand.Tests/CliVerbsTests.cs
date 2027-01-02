@@ -13,6 +13,7 @@ public class CliVerbsTests
     [InlineData("verify-branch", "usage: chargehand verify-branch ")]
     [InlineData("incident", "usage: chargehand incident ")]
     [InlineData("release-notes", "usage: chargehand release-notes ")]
+    [InlineData("setup-prompt", "usage: chargehand setup-prompt ", "--bad")]
     public void A_profile_free_verb_is_dispatched_in_the_cli(string verb, string ownComplaint, params string[] args)
     {
         var (code, _, error) = CliEntryTests.Run([verb, .. args]);
@@ -27,6 +28,7 @@ public class CliVerbsTests
     [InlineData("runs")]
     [InlineData("incident")]
     [InlineData("release-notes")]
+    [InlineData("setup-prompt")]
     public void A_verb_a_person_types_is_in_the_usage(string verb)
     {
         var (code, _, error) = CliEntryTests.Run([]);

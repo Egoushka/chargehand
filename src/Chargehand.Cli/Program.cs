@@ -111,6 +111,9 @@ const string Usage = """
       init [<repo path>] [--profile <out path>] [--force]
                                    reads a repository's marker files, prints its ecosystems, the proposed context.verify and the
                                    package hosts the driven egress allowlist lacks, and writes a starter profile (never over a file without --force)
+      setup-prompt [<repo path>] [--profile <path>]
+                                   prints a markdown setup prompt for your own coding AI to install chargehand, create a profile,
+                                   check the setup with doctor and try one read-only request; needs no profile or network
       adopt <owner/repo> [--path <checkout>] [--image <ref>] [--write] [--canary] [--canary-preset <name>] [--url <server>] [--timeout <seconds>]
                                    runs the detected setup, build, test and lint commands in the session image on a copy of the checkout, proposes
                                    driven.services.verify (--write sets it), starts one read-only canary run with --canary, and lists what is missing
@@ -134,9 +137,11 @@ var argv = args.ToList();
 // What the issue sweep shares with intake (its GitHub host, heads and state), set by GitHubIntake below; the server composes the sweep from it.
 Chargehand.Automation.SweepParts? sweepParts = null;
 var profilePath = Environment.GetEnvironmentVariable("CHARGEHAND_PROFILE") ?? "profiles/local.json";
+var profileGiven = Environment.GetEnvironmentVariable("CHARGEHAND_PROFILE") is { Length: > 0 };
 if (argv.Count >= 2 && argv[0] == "--profile")
 {
     profilePath = argv[1];
+    profileGiven = true;
     argv.RemoveRange(0, 2);
 }
 // `bench run <set> --profile <path>` reads like the other verbs' global option.
@@ -243,6 +248,9 @@ if (argv is ["bench", ..])
 // Profile-free: init writes the profile, and doctor reports one that does not load.
 if (argv is ["init", .. var initArgs])
     return Chargehand.Onboarding.InitCli.Run(initArgs, Directory.GetCurrentDirectory(), profilePath, DrivenPresetAllow(), Console.Out, Console.Error);
+// Profile-free: it prints instructions for a person's own AI, and reads no profile.
+if (argv is ["setup-prompt", .. var setupPromptArgs])
+    return Chargehand.Onboarding.SetupPromptCli.Run(setupPromptArgs, Directory.GetCurrentDirectory(), profileGiven ? profilePath : null, Console.Out, Console.Error);
 // Profile-free: it maps an alert to a request for `run` (CHARGEHAND-192).
 if (argv is ["incident", .. var incidentArgs])
     return await Chargehand.Modules.Intake.Api.IncidentCli.RunAsync(incidentArgs, Directory.GetCurrentDirectory(), Console.In, Console.Out, Console.Error, DateTimeOffset.UtcNow, CancellationToken.None);

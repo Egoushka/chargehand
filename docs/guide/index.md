@@ -52,6 +52,8 @@ Sources: [README](../../README.md#how-it-works), [ADR 0009](../adr/0009-result-c
 - [What it does, and how we know](capabilities.md): each capability with its status and the evidence behind it.
 - [Get started in 10 minutes](get-started.md): install the tool, check the setup, ask one question, and send a report if it breaks.
 <!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
+- [Set up with your own AI](setup-prompt.md): generate a setup prompt for your coding AI.
+<!-- cites: src/Chargehand/Onboarding/SetupPromptCli.cs -->
 - [Troubleshooting](troubleshooting.md): every first-run error with its fix, and what `chargehand report` leaves out.
 <!-- cites: src/Chargehand/Onboarding/ReportCli.cs -->
 - [Quickstart](quickstart.md): one question from a checkout, end to end.
