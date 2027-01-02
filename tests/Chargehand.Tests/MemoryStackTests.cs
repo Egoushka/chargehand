@@ -168,16 +168,23 @@ public class MemoryStackTests
     [Fact]
     public async Task A_source_that_blocks_before_its_first_await_does_not_hold_up_the_others()
     {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stack = new MemoryStack([
-            Source("blocking", new Blocking(TimeSpan.FromSeconds(2)), new MemoryLimits(Timeout: TimeSpan.FromMilliseconds(100))),
+            Source("blocking", new Blocking(gate.Task), new MemoryLimits(Timeout: TimeSpan.FromMilliseconds(100))),
             Source("notes", new Fake(_ => [F("a", "fast")]))]);
 
-        var started = DateTimeOffset.UtcNow;
-        var outcome = await stack.RecallAsync("q", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var outcome = await stack.RecallAsync("q", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(1.5));
-        Assert.Contains("timed out", outcome.Sources[0].SkippedReason);
-        Assert.Contains("- [notes] fast", outcome.Prompt);
+            Assert.False(gate.Task.IsCompleted);
+            Assert.Contains("timed out", outcome.Sources[0].SkippedReason);
+            Assert.Contains("- [notes] fast", outcome.Prompt);
+        }
+        finally
+        {
+            gate.SetResult();
+        }
     }
 
     [Fact]
@@ -251,12 +258,12 @@ public class MemoryStackTests
         public Task InvalidateAsync(string id, string reason, MemoryScope scope, CancellationToken ct) => Task.CompletedTask;
     }
 
-    /// <summary>Holds its thread for a while before it returns a task.</summary>
-    private sealed class Blocking(TimeSpan hold) : IMemoryProvider
+    /// <summary>Blocks its thread before returning a task until the gate opens.</summary>
+    private sealed class Blocking(Task gate) : IMemoryProvider
     {
         public Task<IReadOnlyList<RecalledMemory>> RecallAsync(string query, MemoryScope scope, CancellationToken ct)
         {
-            Thread.Sleep(hold);
+            gate.Wait(CancellationToken.None);
             return Task.FromResult<IReadOnlyList<RecalledMemory>>([]);
         }
 
