@@ -243,7 +243,7 @@ public sealed partial class LandingService
             {
                 // Whatever a landing throws ends that landing, never the queue: an escaped exception used to leave Running set with nobody draining,
                 // and every later submitter of the repository waited on a task nobody completed.
-                result = Fail(next.Sub, LandOutcome.Held, "error", e.GetType().Name);
+                result = await DrainFailureAsync(repo, next.Sub, running, e);
             }
             lock (_lock)
                 q.Current = null;
@@ -258,6 +258,44 @@ public sealed partial class LandingService
                 next.Done.SetResult(result);
             running.Ended.SetResult();
         }
+    }
+
+    /// <summary>An exception that escapes <see cref="LandAsync"/> still gets one verdict row, and reports landed when service main already contains the change.</summary>
+    private async Task<LandResult> DrainFailureAsync(string repo, LandSubmission sub, Running running, Exception e)
+    {
+        var result = running.Verdict ?? Fail(sub, LandOutcome.Held, "error", e.GetType().Name);
+        try
+        {
+            var rows = Ledger.Rows(id: sub.Id);
+            for (var i = rows.Count - 1; i >= 0; i--)
+            {
+                var kind = rows[i]["kind"][0];
+                if (kind == "submission")
+                    break;
+                if (kind == "verdict")
+                    return LandingRows.Result(sub.Id, rows[i]);
+            }
+            if (running.Verdict is null)
+            {
+                var state = OpenRepo(repo);
+                var main = await state.MainAsync(CancellationToken.None);
+                if (await state.IsAncestorAsync(sub.Head, main, CancellationToken.None))
+                    result = new LandResult(sub.Id, LandOutcome.Landed, "landed", main, [], "", [], [], e.GetType().Name, 0, _mirror is null ? "none" : "pushed");
+            }
+        }
+        catch (Exception check) when (check is not OutOfMemoryException)
+        {
+            // The ledger or main could not be read: keep the verdict already computed.
+        }
+        try
+        {
+            Ledger.Append("verdict", sub.Id, sub.Repo, LandingRows.Fields(result));
+        }
+        catch (Exception write) when (write is not OutOfMemoryException)
+        {
+            // A ledger that cannot be written must not leave the queue with nobody draining.
+        }
+        return result;
     }
 
     /// <summary>One landing to its recorded verdict; null when a service stop ended it first, so it has none and runs again on the next start.</summary>
@@ -290,6 +328,7 @@ public sealed partial class LandingService
             Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = ["service-stopped"], ["detail"] = ["runs again when the service starts"] });
             return null;
         }
+        running.Verdict = result;
         if (result is not { Outcome: LandOutcome.Rejected, Reason: "invalid" })     // a refused name has no store to tidy
             await TidyAsync(repo, sub);
         await SettleStoresAsync(repo, sub, result);

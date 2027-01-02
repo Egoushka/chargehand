@@ -35,6 +35,8 @@ public sealed partial class LandingService
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool CancelledByOwner { get; set; }
+
+        public LandResult? Verdict { get; set; }
     }
 
     private sealed class RepoQueue

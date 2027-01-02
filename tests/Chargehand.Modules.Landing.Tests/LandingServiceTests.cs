@@ -333,6 +333,23 @@ public sealed partial class LandingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_drain_exception_after_main_moved_writes_a_landed_verdict_row()
+    {
+        var clock = new ThrowNextClock();
+        var svc = new LandingService(new LandingOptions(Path.Combine(_dir.Path, "svc")), new ArmClockOnPush(new GitMirror(), clock.Arm), _runner, clock: clock);
+        await svc.InitRepoAsync(Repo, _remote);
+        var change = Change("drain-after-main", ("c.txt", "c\n"));
+
+        var result = await svc.SubmitAsync(change).WaitAsync(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(LandOutcome.Landed, result.Outcome);
+        Assert.Equal(ServiceMain(), result.Commit);
+        var row = Assert.Single(svc.Ledger.Rows("verdict", change.Id));
+        Assert.Equal("landed", row["outcome"][0]);
+        Assert.Equal(ServiceMain(), row["commit"][0]);
+    }
+
+    [Fact]
     public async Task A_held_landing_runs_again_when_the_same_id_is_submitted_again()
     {
         var change = Change("k1", ("c.txt", "c\n"));
@@ -916,6 +933,37 @@ public sealed partial class LandingServiceTests : IDisposable
             }
             return new CheckRun(true, [], "ok", null, TimeSpan.Zero);
         }
+    }
+
+    /// <summary>Throws once on the next clock read, then behaves normally: makes one ledger write fail at a chosen moment.</summary>
+    private sealed class ThrowNextClock : TimeProvider
+    {
+        private int _armed;
+
+        public void Arm() => Volatile.Write(ref _armed, 1);
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Interlocked.Exchange(ref _armed, 0) == 1)
+                throw new IOException("clock failed");
+            return DateTimeOffset.UtcNow;
+        }
+    }
+
+    /// <summary>Arms the clock once the saved copy has taken the landing, so the next ledger write fails after service main moves.</summary>
+    private sealed class ArmClockOnPush(ILandingMirror inner, Action arm) : ILandingMirror
+    {
+        public Task<string?> FetchAsync(string repoDir, string branch, CancellationToken ct) => inner.FetchAsync(repoDir, branch, ct);
+
+        public async Task<PushResult> PushAsync(string repoDir, string commit, string branch, CancellationToken ct)
+        {
+            var push = await inner.PushAsync(repoDir, commit, branch, ct);
+            if (push.State == PushState.Pushed)
+                arm();
+            return push;
+        }
+
+        public Task DeleteAsync(string repoDir, string branch, CancellationToken ct) => inner.DeleteAsync(repoDir, branch, ct);
     }
 
     /// <summary>Stands in for the repository's test command: red when <see cref="FailWith"/> is set, or when the checkout holds <see cref="RedFile"/> (its lines are the failing ids).</summary>
