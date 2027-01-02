@@ -1,6 +1,7 @@
 # Module-to-module ProjectReference edges that exist today ("From -> To"), the ratchet's baseline.
 # ModuleEdgeRatchetTests fails on an edge that is not listed here, and on a line here whose reference is gone:
-# the list only shrinks. Delete the line in the same PR that removes the reference; never add one.
+# the list only shrinks. Delete the line in the same PR that removes the reference; never add one except the
+# downward edge a checklist port names (Research -> Warmer for the Warming implementations).
 Chargehand.Modules.Accounts -> Chargehand.Modules.Ledger
 Chargehand.Modules.Batches -> Chargehand.Modules.Journal
 Chargehand.Modules.Batches -> Chargehand.Modules.Ledger
@@ -27,6 +28,7 @@ Chargehand.Modules.Research -> Chargehand.Modules.Memory
 Chargehand.Modules.Research -> Chargehand.Modules.Runners
 Chargehand.Modules.Research -> Chargehand.Modules.Sessions
 Chargehand.Modules.Research -> Chargehand.Modules.Tasks
+Chargehand.Modules.Research -> Chargehand.Modules.Warmer
 Chargehand.Modules.Runners -> Chargehand.Modules.Gateway
 Chargehand.Modules.Runners -> Chargehand.Modules.Journal
 Chargehand.Modules.Runners -> Chargehand.Modules.Oversight

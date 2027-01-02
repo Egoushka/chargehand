@@ -1,6 +1,6 @@
-using Chargehand.Warming;
+using Chargehand.Modules.Research.Api;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Modules.Research.Tests;
 
 public sealed class DotnetProcessTests
 {

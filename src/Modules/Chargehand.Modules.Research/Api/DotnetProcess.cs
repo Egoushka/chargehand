@@ -1,6 +1,4 @@
-using Chargehand.Modules.Research.Api;
-
-namespace Chargehand.Warming;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>Runs <c>dotnet</c> as a plain child process, for the checks the warmer does outside the sandbox on files it chose itself.</summary>
 public static class DotnetProcess

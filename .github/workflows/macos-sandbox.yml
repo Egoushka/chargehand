@@ -8,7 +8,7 @@ on:
       - src/Modules/Chargehand.Modules.Research/**
       - tests/Chargehand.Modules.Research.Tests/**
       - src/Chargehand.Acp/AcpSandboxLauncher.cs
-      - src/Chargehand/Warming/SandboxedStepRunner.cs
+      - src/Modules/Chargehand.Modules.Research/Api/SandboxedStepRunner.cs
       - .github/workflows/macos-sandbox.yml
   push:
     branches: [main]
@@ -16,7 +16,7 @@ on:
       - src/Modules/Chargehand.Modules.Research/**
       - tests/Chargehand.Modules.Research.Tests/**
       - src/Chargehand.Acp/AcpSandboxLauncher.cs
-      - src/Chargehand/Warming/SandboxedStepRunner.cs
+      - src/Modules/Chargehand.Modules.Research/Api/SandboxedStepRunner.cs
       - .github/workflows/macos-sandbox.yml
 
 permissions:
