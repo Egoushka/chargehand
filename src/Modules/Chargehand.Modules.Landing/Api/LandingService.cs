@@ -100,37 +100,6 @@ public sealed partial class LandingService
         return repo!;
     }
 
-    /// <summary>Lands the change or says why not. Returns when the landing has its verdict.</summary>
-    public Task<LandResult> SubmitAsync(LandSubmission sub, CancellationToken ct = default) => SubmitAsync(sub, recovered: false, ct);
-
-    private Task<LandResult> SubmitAsync(LandSubmission sub, bool recovered, CancellationToken ct)
-    {
-        // "pending" is a verdict from before a landing had to reach GitHub to count: it runs again, which pushes it
-        if (Recorded(sub.Id) is { Outcome: not LandOutcome.Held, Mirror: not "pending" } done)
-            return Task.FromResult(done);
-        var pending = new Pending(sub, new TaskCompletionSource<LandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
-        lock (_lock)
-        {
-            // The same id again (a client that lost its connection asks again) is the same landing: it gets the same verdict, no second run.
-            // Only while it is in flight: a finished landing answers from the ledger, and a held one must run again when asked again.
-            if (_known.TryGetValue(sub.Id, out var existing))
-                return existing.WaitAsync(ct);
-            // Written before the queue can reach it: its "started" and verdict rows must come after these. And before the id is known: a
-            // write that throws must leave nothing behind, or every later send of the id waits on a landing that is in no queue.
-            if (!recovered)
-                Ledger.Append("submission", sub.Id, sub.Repo, LandingRows.Fields(sub));
-            Ledger.Append("stage", sub.Id, sub.Repo, new Dictionary<string, string[]> { ["what"] = [recovered ? "recovered" : "submitted"], ["detail"] = [sub.Head] });
-            _known[sub.Id] = pending.Done.Task;
-            var lane = sub.Forced ? _forced : _queues;
-            if (!lane.TryGetValue(sub.Repo, out var q))
-                lane[sub.Repo] = q = new RepoQueue();
-            q.Add(pending);
-            Wake(sub.Repo, q);
-        }
-        _run.Ahead?.Changed(sub.Repo);
-        return pending.Done.Task.WaitAsync(ct);
-    }
-
     /// <summary>Starts the queue when it stands still; the caller holds the lock.</summary>
     private void Wake(string repo, RepoQueue q)
     {

@@ -152,8 +152,9 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
             if (check.Under.Count > 0)
                 EndGroup(p, mark, grouped);   // nothing it left behind may write its records once they are read
             // The check has exited, so what it wrote is already in the pipes. A child it left behind (a build server, a gradle daemon) holds the
-            // pipes open and the end of the stream never comes: read on only while chunks still arrive, then stop reading. Not a deadline on the check.
-            for (var before = -1L; !readers.IsCompleted && before != Interlocked.Read(ref seen);)
+            // pipes open and the end of the stream never comes: read while chunks arrive, at most DrainLimit, so a talking child cannot hold the verdict. Not a deadline on the check.
+            var exitedAt = clock.Elapsed;
+            for (var before = -1L; !readers.IsCompleted && before != Interlocked.Read(ref seen) && clock.Elapsed - exitedAt < DrainLimit;)
             {
                 before = Interlocked.Read(ref seen);
                 await Task.WhenAny(readers, Task.Delay(DrainSlack, CancellationToken.None));
@@ -174,8 +175,9 @@ public sealed partial class ProcessCheckRunner : ICheckRunner
         }
     }
 
-    /// <summary>Scheduler slack for a reader to pick up bytes that are already in a pipe whose writer has exited; the wait repeats while bytes arrive.</summary>
+    /// <summary>Scheduler slack for a reader to pick up bytes that are already in a pipe whose writer has exited; the wait repeats while bytes arrive, at most DrainLimit (a child left behind cannot hold the verdict).</summary>
     private static readonly TimeSpan DrainSlack = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(2);
 
     private static async Task PumpAsync(StreamReader from, StringBuilder into, Action progressed, CancellationToken stop)
     {
