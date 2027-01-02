@@ -362,3 +362,14 @@ public sealed partial class ReviewScriptsTests : IDisposable
     [GeneratedRegex(@"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")]
     private static partial Regex PinnedUse();
 }
+
+/// <summary>Runs a test of a script that calls curl only where curl is installed. CI always runs it: a runner without curl fails there.</summary>
+public sealed class CurlFactAttribute : FactAttribute
+{
+    public CurlFactAttribute()
+    {
+        var hasCurl = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries).Any(d => File.Exists(Path.Combine(d, "curl")));
+        if (!hasCurl && Environment.GetEnvironmentVariable("CI") != "true")
+            Skip = "requires curl on PATH";
+    }
+}

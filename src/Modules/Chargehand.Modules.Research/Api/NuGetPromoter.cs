@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Chargehand.Modules.Warmer.Api;
 
-namespace Chargehand.Warming;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>Runs <c>dotnet</c> outside the sandbox: the exit code and the combined output.</summary>
 public delegate Task<(int ExitCode, string Output)> DotnetRunner(IReadOnlyList<string> args, string workDirectory, CancellationToken ct);

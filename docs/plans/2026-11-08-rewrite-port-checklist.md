@@ -109,9 +109,9 @@ Research is the module the answer pipeline lands in; ADR 0060 names it, and it a
 - [ ] `Chargehand.Server/RunService.cs` (the run admission and lifecycle the server and MCP tools share). The earlier
   proposal (service to Research) does not fit the layers: it uses Batches, which is the same layer as Research. Proposal now:
   the service to Hosts.Server, with `Caps`, `Approval` and `PublicFree` to Accounts.
-- [ ] Warming (not listed before): `src/Chargehand/Warming/*` (`DotnetProcess`, `NuGetPromoter`, `SandboxedStepRunner`,
+- [x] Warming (not listed before): `src/Chargehand/Warming/*` (`DotnetProcess`, `NuGetPromoter`, `SandboxedStepRunner`,
   about 320 lines). Warmer (layer 3) holds the ports; these implement them with the Research sandbox, so they go to
-  Research. Proposal.
+  Research. Done in `Chargehand.Modules.Research.Api`; tests moved to `Chargehand.Modules.Research.Tests`.
 
 Batches, same layer, independent of the Research boxes:
 

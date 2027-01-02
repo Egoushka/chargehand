@@ -24,6 +24,9 @@ public class UpwardPortTests
         "Chargehand.Modules.Research.Api.IWorkerRuntime",
         "Chargehand.Modules.Research.Api.IRunCleanup",
         "Chargehand.Modules.Research.Api.IServiceHealth",
+        // Warmer holds the warming ports; Research implements them with its sandbox.
+        "Chargehand.Modules.Warmer.Api.IStepRunner",
+        "Chargehand.Modules.Warmer.Api.IPackagePromoter",
     ];
 
     [Fact]

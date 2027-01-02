@@ -1,7 +1,6 @@
-using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Warmer.Api;
 
-namespace Chargehand.Warming;
+namespace Chargehand.Modules.Research.Api;
 
 /// <summary>Runs a warm step through the sandbox agent sessions use (ADR 0035): the checkout and the shared caches are the only writable
 /// places, credential locations are hidden, the network is the profile's own switch, and the environment is the sandbox's cut one plus

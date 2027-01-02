@@ -1,8 +1,7 @@
 using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Warmer.Api;
-using Chargehand.Warming;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Modules.Research.Tests;
 
 public sealed class SandboxedStepRunnerTests
 {
@@ -208,12 +207,3 @@ public sealed class BwrapFactAttribute : FactAttribute
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':', StringSplitOptions.RemoveEmptyEntries).Any(d => File.Exists(Path.Combine(d, name)));
 }
 
-/// <summary>Runs a test of a script that calls curl only where curl is installed. CI always runs it: a runner without curl fails there.</summary>
-public sealed class CurlFactAttribute : FactAttribute
-{
-    public CurlFactAttribute()
-    {
-        if (!BwrapFactAttribute.OnPath("curl") && Environment.GetEnvironmentVariable("CI") != "true")
-            Skip = "requires curl on PATH";
-    }
-}
