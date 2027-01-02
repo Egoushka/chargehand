@@ -207,9 +207,10 @@ From the [roadmap](ROADMAP.md).
 
 ## Help and feedback
 
-- **Something broke or surprised you:** [open an issue](https://github.com/Egoushka/chargehand/issues/new/choose). The
-  bug form asks for the version, your agent and the run id; `dnx Chargehand@<version> --yes -- show <run-id>` prints
-  the run record to paste (scrub hostnames, keys and session ids).
+- **Something broke or surprised you:** [open an issue](https://github.com/Egoushka/chargehand/issues/new/choose). Run
+  `chargehand doctor` to check your setup, then `chargehand report` (or `chargehand report --stdout`) and paste the
+  bundle the bug form asks for; keys, home paths, hosts and request text are taken out. Read it before posting, and
+  scrub anything else private.
 - **A question, or you tried it and have thoughts:** [Discussions](https://github.com/Egoushka/chargehand/discussions).
   Hearing "I got stuck at step 2" is worth as much as a bug report.
 - **A security problem:** follow [SECURITY.md](SECURITY.md), not a public issue.

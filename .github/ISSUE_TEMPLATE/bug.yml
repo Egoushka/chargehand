@@ -25,7 +25,7 @@ body:
       label: How to make it happen again
       description: The smallest set of steps you know. "It happened once" is fine to say.
   - type: textarea
-    id: report
+    id: diagnostics
     attributes:
       label: Output of `chargehand report`
       description: |
