@@ -3,11 +3,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using Chargehand.Contracts;
 using Chargehand.Driven;
+using Chargehand.Hosts.Runner;
 using Chargehand.Kernel;
 using Chargehand.Modules.Gateway.Api;
 using Chargehand.Modules.Runners.Api;
 using Chargehand.Modules.Sessions.Api;
-using Chargehand.Server;
 
 namespace Chargehand.Tests;
 

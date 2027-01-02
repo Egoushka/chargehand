@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Runtimes\Chargehand.Runtimes.ClaudeCode\Chargehand.Runtimes.ClaudeCode.csproj" />
     <ProjectReference Include="..\..\src\Chargehand.Mcp\Chargehand.Mcp.csproj" />
     <ProjectReference Include="..\..\src\Runtimes\Chargehand.Runtimes.OpenCode\Chargehand.Runtimes.OpenCode.csproj" />
+    <ProjectReference Include="..\..\src\Hosts\Chargehand.Hosts.Runner\Chargehand.Hosts.Runner.csproj" />
     <ProjectReference Include="..\..\src\Chargehand.Server\Chargehand.Server.csproj" />
     <ProjectReference Include="..\..\src\Chargehand.Cli\Chargehand.Cli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

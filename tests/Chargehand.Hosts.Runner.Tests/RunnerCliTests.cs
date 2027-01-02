@@ -1,7 +1,8 @@
+using Chargehand.Hosts.Runner;
 using Chargehand.Modules.Runners.Api;
-using Chargehand.Server;
+using Chargehand.Tests;
 
-namespace Chargehand.Tests;
+namespace Chargehand.Hosts.Runner.Tests;
 
 public class RunnerCliTests
 {

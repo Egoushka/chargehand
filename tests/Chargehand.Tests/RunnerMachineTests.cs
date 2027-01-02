@@ -1,9 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Chargehand.Driven;
+using Chargehand.Hosts.Runner;
 using Chargehand.Kernel;
 using Chargehand.Modules.Runners.Api;
-using Chargehand.Server;
 
 namespace Chargehand.Tests;
 

@@ -1,11 +1,9 @@
-using Chargehand.Config;
 using Chargehand.Modules.Runners.Api;
-using Chargehand.Modules.Sessions.Api;
 
-namespace Chargehand.Driven;
+namespace Chargehand.Modules.Sessions.Api;
 
 /// <summary>One runner as the server holds it (ADR 0058): its settings from the profile and the clients that reach its engine. A profile with <c>driven.runner</c> has one, named
-/// <see cref="DrivenSettings.DefaultRunnerName"/>.</summary>
+/// <c>default</c>.</summary>
 /// <param name="Config">What the profile says about it.</param>
 /// <param name="Engine">The engine that runs its containers, volumes and networks.</param>
 /// <param name="Workspace">Fills a workspace volume on that engine: from a directory both machines see, or from a bundle the server sends.</param>

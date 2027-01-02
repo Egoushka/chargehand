@@ -58,19 +58,22 @@ public static class RunnerJson
     };
 }
 
-internal sealed record IdReply(string Id);
+public sealed record IdReply(string Id);
 
-internal sealed record LogsReply(string Logs);
+public sealed record LogsReply(string Logs);
 
-internal sealed record CountReply(int Count);
+public sealed record CountReply(int Count);
 
 /// <summary>The reply of <c>GET /images</c>: the session images the runner starts (<see cref="RunnerPolicy.Images"/>).</summary>
 public sealed record RunnerImages(List<string> Images);
 
 /// <summary>The body of a call that carries no fields: <c>{}</c>.</summary>
-internal sealed record RunnerEmpty;
+public sealed record RunnerEmpty;
 
-/// <summary>The runner client's bodies and replies without reflection (ADR 0060), with the options of <see cref="RunnerJson.Options"/>, which the runner server still uses.</summary>
+/// <summary>A refusal or failure reply: <c>{"error":"..."}</c>.</summary>
+public sealed record ErrorReply(string Error);
+
+/// <summary>The runner client and server bodies and replies without reflection (ADR 0060), with the options of <see cref="RunnerJson.Options"/>.</summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(RunnerStart))]
@@ -90,4 +93,5 @@ internal sealed record RunnerEmpty;
 [JsonSerializable(typeof(CountReply))]
 [JsonSerializable(typeof(RunnerImages))]
 [JsonSerializable(typeof(RunnerEmpty))]
-internal sealed partial class RunnerJsonContext : JsonSerializerContext;
+[JsonSerializable(typeof(ErrorReply))]
+public sealed partial class RunnerJsonContext : JsonSerializerContext;

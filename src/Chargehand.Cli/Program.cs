@@ -18,6 +18,7 @@ using Chargehand.Modules.Memory.Api;
 using Chargehand.Modules.PeerClones.Api;
 using Chargehand.Modules.Research.Api;
 using Chargehand.Modules.Runners.Api;
+using Chargehand.Modules.Sessions.Api;
 using Chargehand.Modules.Warmer.Api;
 using Chargehand.Runtimes.Acp.Api;
 using Chargehand.Runtimes.ClaudeCode.Api;
@@ -188,7 +189,7 @@ if (argv is ["runner", .. var runnerArgs])
     using var stop = new CancellationTokenSource();
     using var sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, _ => stop.Cancel());
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-    return await Chargehand.Server.RunnerCli.RunAsync(runnerArgs, Console.Error, stop.Token);
+    return await Chargehand.Hosts.Runner.RunnerCli.RunAsync(runnerArgs, Console.Error, stop.Token);
 }
 // The command a driven-session container runs (ADR 0039); not listed in the usage: it is not for a person to type.
 if (argv is ["session", .. var sessionArgs])
@@ -566,7 +567,7 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
     Chargehand.Modules.Runners.Api.IContainerEngine engine;
     Chargehand.Modules.Runners.Api.IWorkspaceEngine workspace;
     Chargehand.Modules.Runners.Api.IHostSource hostSource;
-    IReadOnlyList<Chargehand.Driven.RunnerSite>? sites = null;
+    IReadOnlyList<RunnerSite>? sites = null;
     Chargehand.Modules.Runners.Api.RunnerClient RunnerClientFor(Chargehand.Modules.Runners.Api.DrivenRunnerEntry runner)
     {
         // The client times each call out itself (a control call, or a transfer of repository size), so the HttpClient's 100 seconds must not cut a transfer short (ADR 0058).
@@ -594,7 +595,7 @@ Chargehand.Driven.DrivenRun? DrivenRunFor(Orchestrator orchestrator)
         sites = [.. driven.ResolvedRunners().Select(entry =>
         {
             var client = RunnerClientFor(entry);
-            return new Chargehand.Driven.RunnerSite(entry, client, entry.Workspace == Chargehand.Modules.Runners.Api.WorkspaceMode.Bundle ? new Chargehand.Modules.Runners.Api.BundleWorkspaceEngine(client, client, bundles) : client, driven.Images is { Count: > 0 } list
+            return new RunnerSite(entry, client, entry.Workspace == Chargehand.Modules.Runners.Api.WorkspaceMode.Bundle ? new Chargehand.Modules.Runners.Api.BundleWorkspaceEngine(client, client, bundles) : client, driven.Images is { Count: > 0 } list
                 ? new Chargehand.Modules.Sessions.Api.EngineSessionVolumes(client, driven.ImageFor(list[0], entry.Platform))
                 : new Chargehand.Modules.Sessions.Api.UnavailableSessionVolumes(), client);
         })];

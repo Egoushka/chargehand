@@ -36,6 +36,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Chargehand\Chargehand.csproj" />
     <ProjectReference Include="..\Chargehand.Driven\Chargehand.Driven.csproj" />
+    <Compile Include="..\Hosts\Chargehand.Hosts.Runner\RunnerCli.cs" Link="RunnerCli.cs" />
+    <Compile Include="..\Hosts\Chargehand.Hosts.Runner\RunnerServer.cs" Link="RunnerServer.cs" />
+    <Compile Include="..\Hosts\Chargehand.Hosts.Runner\RunnerServer.Routes.cs" Link="RunnerServer.Routes.cs" />
     <Compile Include="..\Hosts\Chargehand.Hosts.Session\VerifyBranchCli.cs" Link="VerifyBranchCli.cs" />
     <Compile Include="..\Hosts\Chargehand.Hosts.Session\VerifyBranchCli.Blind.cs" Link="VerifyBranchCli.Blind.cs" />
     <ProjectReference Include="..\Chargehand.Acp\Chargehand.Acp.csproj" />

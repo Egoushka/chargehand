@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Chargehand.Kernel\Chargehand.Kernel.csproj" />
+    <ProjectReference Include="..\..\Modules\Chargehand.Modules.Gateway\Chargehand.Modules.Gateway.csproj" />
+    <ProjectReference Include="..\..\Modules\Chargehand.Modules.Runners\Chargehand.Modules.Runners.csproj" />
   </ItemGroup>
 
 </Project>

@@ -174,7 +174,7 @@ The checkout is not owned by uid 1654, the image's user. Clone it as in [install
 
 ### The runner exits at start with a usage line
 
-`CHARGEHAND_RUNNER_KEY` is missing, or the session image is given as a tag. The runner starts only images given by digest: run `./pin-digests.sh <version>`. <!-- cites: src/Chargehand.Server/Runner/RunnerCli.cs -->
+`CHARGEHAND_RUNNER_KEY` is missing, or the session image is given as a tag. The runner starts only images given by digest: run `./pin-digests.sh <version>`. <!-- cites: src/Hosts/Chargehand.Hosts.Runner/RunnerCli.cs -->
 <!-- cites: deploy/compose/pin-digests.sh -->
 
 ### `container_unavailable`, `credential_unavailable`, `session_failed`, `push_rejected` on a driven batch

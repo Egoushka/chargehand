@@ -4,7 +4,7 @@ using Chargehand.Modules.Runners.Api;
 
 namespace Chargehand.Modules.Runners.Tests;
 
-/// <summary>ADR 0060: the runner client writes and reads the runner's bodies without reflection, byte for byte as <see cref="RunnerJson.Options"/> did, which the runner server still uses.</summary>
+/// <summary>ADR 0060: the runner client and server write and read the runner's bodies without reflection, byte for byte as <see cref="RunnerJson.Options"/> did.</summary>
 public sealed class RunnerJsonContextTests
 {
     // Characters the default encoder escapes, so a difference in encoders shows.
@@ -25,6 +25,10 @@ public sealed class RunnerJsonContextTests
         Same(new RunnerEgress("b1", "n1", []), RunnerJsonContext.Default.RunnerEgress);
         Same(new RunnerWorkspace("r1", "i", "/src", "w", "main", new string('0', 40)), RunnerJsonContext.Default.RunnerWorkspace);
         Same(new RunnerBundleWorkspace("r1", "i", "w", "main", new string('0', 40)), RunnerJsonContext.Default.RunnerBundleWorkspace);
+        Same(new IdReply("c1"), RunnerJsonContext.Default.IdReply);
+        Same(new LogsReply(Text), RunnerJsonContext.Default.LogsReply);
+        Same(new CountReply(3), RunnerJsonContext.Default.CountReply);
+        Same(new ErrorReply(Text), RunnerJsonContext.Default.ErrorReply);
         Assert.Equal(JsonSerializer.Serialize(new { }, RunnerJson.Options), JsonSerializer.Serialize(new RunnerEmpty(), RunnerJsonContext.Default.RunnerEmpty));
     }
 
